@@ -1,0 +1,29 @@
+# Build output and fetched third-party sources (never commit generated content)
+/build/
+/third_party/
+/out/
+*.o
+*.a
+*.so
+*.so.*
+*.stripped
+*.log
+
+# Firmware, dumps, extracted IFS trees, and other proprietary vendor files
+/fw/
+*.dump
+*.ifs
+*.cpio
+*.kwi
+*.tar.gz
+*.tar.bz2
+*.tar.xz
+*.zip
+/libacua.so
+/libcpp.so*
+
+# Toolchain and local editor/OS clutter
+/qnx650/
+.DS_Store
+*.swp
+*~

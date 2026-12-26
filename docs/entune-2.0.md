@@ -1,0 +1,226 @@
+# Entune 2.0 target details
+
+This page collects the verified Entune 2.0 / Panasonic 13.5CY (`13TDANNA-DA11`)
+behaviors that OpenEntune's platform layer and Android Auto app depend on.
+Everything here is specific to this target; other Entune generations are
+unsupported.
+
+## Display and Screen overlay
+
+* Single panel, 800×480, QNX Screen 1.1, server display `OTHER2`.
+* Stock Entune HMI windows sit at Z-orders in the range 100000–1000000.
+  OpenEntune's Android Auto video window uses Z-order `1000000` so it can
+  appear above the stock UI.
+* The panel scans pixels in **B, G, R, A** order even when the buffer format
+  is configured as `RGBA8888`; software conversion emits packed B,G,R,A.
+* The QNX 6.5 SDP has no Screen headers or linkable library.  OpenEntune uses
+  the shim header `targets/entune-2.0/include/screen/screen.h` and a generated
+  import stub (`libscreen.so`, SONAME `libscreen.so.1`) that resolves to the
+  target's real library at runtime.
+* `screen_fill()` does not clear the surface; frame-buffer reads are uncached.
+* Screen exposes no touch input device on this target (`device_count=0`).
+  Touch comes from ACUA, not Screen.
+* Video is decoded in software; there is no usable hardware H.264 decoder on
+  the unit.  `screen_video.cpp` uses two buffers, lazy initialization on the
+  first video packet, `SCREEN_APPLICATION_CONTEXT`, and
+  `screen_post_window`.  It requests `max_unacked=2` and sends `ack: 1` per
+  frame/message.
+
+## ACUA touch and physical buttons
+
+`vehicle.exe` owns the mXT540E digitizer on `/dev/i2c4` and republishes input
+over the ACUA Switch Manager bus.  Never touch `/dev/i2c4` directly.
+
+`libacua.so` is loaded from `/fs/sd0/libacua.so`; because it is stripped, has
+no section headers, and its PLT is left unresolved after `dlopen()` on QNX 6.5,
+OpenEntune repairs its GOT with `targets/entune-2.0/acua/acua_gotfix.c` and the
+generated 1485-entry slot table (`acua_gotfix_table.c`) before calling into it.
+`/fs/sd0/libcpp.so.4` must be loaded `RTLD_GLOBAL` first.
+
+### Bootstrap sequence
+
+The ACUA node setup is thread-bound and must run on the receiving thread:
+
+1. `_sys_SetupMM21API`
+2. `_sys_SetThreadInfo(pno, getpid(), pthread_self(), 0)`
+3. `_sys_GetPno`
+4. `ArtMsg_RegisterNode_mm21`
+5. Receive with `_sys_RcvMsg` on the same thread.
+
+### Touch messages
+
+* Group: `0x80000040`
+* Message/command: `0x210`
+* Application node pno: **`0x7f03`**
+* Payload layout:
+  * byte `[0]` = `0x10`
+  * bytes `[4]` = state: `1` move, `2` press, `4` release
+  * bytes `[8..9]` = X (little-endian)
+  * bytes `[10..11]` = Y (little-endian)
+
+### Key messages
+
+* Group: `0x80000041`
+* Message/command: `0x211`
+* Key node pno: **`0x7f02`**
+* Payload layout:
+  * bytes `[0..3]` = `0x0C`
+  * bytes `[4..11]` = little-endian 64-bit bitmask
+
+Decoded physical buttons:
+
+| Bit | Control |
+| ---: | :--- |
+| 8 | SEEK up |
+| 9 | PHONE |
+| 10 | AUDIO |
+| 11 | EJECT |
+| 22 | POWER/VOL knob press |
+| 23 | TRACK down |
+| 31 | TUNE knob press |
+| 35 | HOME |
+| 36 | APPS |
+
+Limitations and cautions:
+
+* Knob rotation is not observable on the ACUA broadcast.
+* Steering-wheel buttons are out of scope and are not investigated.
+* Touch node `0x7f03` is poisoned for keys; always use `0x7f02` for key
+  listening and `0x7f03` for touch.  Reusing a key pno for touch has been
+  observed to fault inside `_sys_RcvMsg`.
+* Key listeners cannot be unregistered through `vehicle.exe`'s API (its
+  unregister path only matches group `0x80000040`).  Registration is
+  idempotent and reuses an existing entry.
+* Never retry listener registration in a loop: `-5` means the 30-entry
+  listener table is full.
+
+### Touch takeover and restore
+
+Native listeners (`kingdom.exe`, `naviproxy.exe`, etc.) are stored in
+`vehicle.exe`'s 30-entry table at base `0x14a7a8`, count `u16` at `0x14a7a4`,
+stride `0x18`.  With takeover enabled:
+
+1. `aa-app` snapshots the table to `/tmp/touch_regs.bak`.
+2. It unregisters other group-`0x80000040` listeners via
+   `_Z24Sw_Manager_DeliveryEntrytjhhttt`.
+3. It registers its own touch listener on pno `0x7f03`.
+4. On clean exit it restores the snapshot using the local restore helper
+   `Sw_Manager_DeliveryEntry_Local`.
+
+Groups `0x41` and `0x42` are unaffected.  Setting
+**`AA_TOUCH_NO_TAKEOVER=1`** leaves native listeners alone (passive listen
+only).  `touch_diag --restore` restores missing entries from
+`/tmp/touch_regs.bak` after an unclean exit.  See
+[tools/README.md](../tools/README.md) for the diagnostic.
+
+### HOME key behavior
+
+`aa-app` listens for physical HOME (bit 35) additively; the stock UI still
+receives the same key events.
+
+* `HomeKeyController` uses a 500 ms double-press window.
+* **Single HOME while projecting**: calls `requestNativeFocus()` — hides the
+  projection video window, notifies native focus, and leaves the USB/control
+  session alive so projection can resume without reconnecting.
+* **Double HOME**: calls `requestProjectedFocus()` and sends an unsolicited
+  projected-focus notification.
+* **Single HOME while native**: ignored.
+
+`kill -USR2 <aa-app-pid>` (or equivalent) also requests projected focus when a
+session is active.
+
+## Audio stack
+
+QNX `io-audio -d mcasp-dm814x` provides the ALSA plugin API through
+`libasound.so.2` (present at `/proc/boot/libasound.so.2` on the target).
+
+### Playback: card 1, device 1
+
+Default Android Auto playback (media 48 kHz stereo and guidance 16/48 kHz
+mono) uses **card 1, device 1** ("SW MIX" / `mcasp_card` PCM 3), the stock
+output path used by VGuide guidance.  This path is backed by the same hardware
+PCM as the VoiceTransfer HFP downlink so media/guidance is included in the
+stock microphone/ECNR reference.  The software mixer allows media and guidance
+to play concurrently.
+
+* Uses a dedicated writer thread and bounded ring buffer so blocking ALSA
+  writes never stall the asio protocol/ack path.
+* `AA_AUDIO_DEVICE=card,dev` overrides the device pair.
+* `AA_AUDIO_DEVICE=preferred` is accepted for compatibility, logs a warning,
+  and falls back to card 1/dev 1.
+* **Do not use card 0/dev 1 or `pcmPreferredp` for playback**: card 0 dev 1
+  is an RX-only microphone/reference port and cannot clock playback.
+* **Never route 48 kHz stereo media through 8 kHz HFP / VoiceTransfer.**
+
+### Microphone capture
+
+Android Auto's microphone source is 16 kHz mono S16LE, sent upstream in 20 ms
+frames with the `AV_MEDIA_WITH_TIMESTAMP` header and bounded by the phone's
+credit window.
+
+Default capture path: **Sound.exe VoiceIn with ECNR** via `/fs/sd0/libacua.so`
+on the application pno, using the stock 20-buffer container/voice path.  ECNR
+is enabled unless explicitly disabled.  If VoiceIn is unavailable, the app
+falls back to ALSA capture.
+
+Runtime overrides:
+
+| Variable | Effect |
+| :--- | :--- |
+| `AA_MIC_RAW=1` | Bypass Sound and read ALSA `pcmC0D0c` (card 0/dev 0) directly. |
+| `AA_MIC_ECNR=0` | Keep Sound VoiceIn but do not enable ECNR. |
+| `AA_MIC_FILE=<path>` | Stream raw 16 kHz mono S16LE PCM from a file (synthetic bench source; silence after EOF). |
+| `AA_MIC_FILE_LOOP=1` | Loop the `AA_MIC_FILE` source instead of going silent at EOF. |
+| `AA_MIC_DEVICE=preferred` or `card,dev` | ALSA fallback capture device; default is `card 0, dev 0` (`pcmC0D0c` / preferred). |
+
+The capture ring is bounded (~640 ms) and drops stale audio rather than
+letting latency grow if the phone stops acknowledging.  Bench testing cannot
+validate real ECNR/AEC quality or the microphone reference path without the
+real microphone/DCM hardware; see the limitations below.
+
+## USB and Android Auto transport
+
+* No `libusb-1.0` exists on the target.  `libs/libusb-shim/` implements the
+  libusb API used by aasdk over QNX `io-usb`/`libusbdi.so.2`.
+* Android Auto AOAP flow: phone enumerates as `18d1:4ee1`, switches to
+  accessory mode `18d1:2d00`/`18d1:2d01` after the accessory start request.
+* aasdk includes patches for USB unplug/replug recovery, unaligned timestamp
+  loads, and the microphone open response message ID.
+* mbedTLS 2.28.8 provides TLS 1.2 through `libs/aasdk-port/`; the stock QNX
+  OpenSSL is too old.
+* Note: `start_ssh.sh` searches `/fs/sd0/p6/custom/ssh`, `/map`, and
+  `/fs/U0` for its binaries and keys, so the persistent payload works without
+  relying on `/map`.
+* Optional `targets/entune-2.0/patches/usblauncher.lua-android-auto.patch`
+  adds ignore rules for the accessory IDs to the stock `usblauncher.lua`, which
+  otherwise resets recognized USB devices.  It is optional hardening; the
+  normal IFS hook does not modify the read-only `/etc`.
+
+### Service Discovery channels advertised
+
+In ascending channel-ID order (phones validate the ordering):
+
+| ID | Channel | Configuration |
+| ---: | :--- | :--- |
+| 1 | Sensor | Basic sensor source. |
+| 3 | Media audio | 48000 Hz, 16-bit, stereo. |
+| 4 | Guidance audio | 16000/16/1 and 48000/16/1. |
+| 5 | Video | H.264 Baseline Profile, 800×480@30, density 160, viewing distance 500, PAR 10000, display 0. |
+| 8 | Input | Capacitive touchscreen 800×480; keycodes 3, 4, 19, 20, 21, 22, 23, 84, 85, 87, 88, 65536–65543. |
+| 9 | Microphone | 16000 Hz, 16-bit, mono (mandatory channel). |
+| 13 | Media playback status | Playback metadata/status. |
+
+## Known limitations and unresolved items
+
+* Only Entune 2.0 is verified; other Entune generations and CarPlay are
+  unsupported/unimplemented.
+* Firmware update slot swapping is intentionally not reverse-engineered.
+  Future stock updates may drop the `/prog1` boot hook until it is re-applied
+  to the new stock image.
+* Real microphone/ECNR/AEC quality cannot be validated on the bench without
+  microphone/DCM hardware.
+* Radio/reference hardware mapping is pending vehicle hardware access.
+* Steering-wheel buttons are not investigated; knob rotation is not available
+  through ACUA.
+* The UART physical connector location/pinout is currently a placeholder in
+  [hardware.md](hardware.md#uart-console).

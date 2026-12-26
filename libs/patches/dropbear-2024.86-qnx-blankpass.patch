@@ -1,0 +1,35 @@
+--- a/src/svr-auth.c
++++ b/src/svr-auth.c
+@@ -246,6 +246,14 @@
+ 	if (ses.authstate.username == NULL) {
+ 		/* first request */
+ 		fill_passwd(username);
++	if (ses.authstate.pw_name == NULL && svr_opts.allowblankpass && strcmp(username, "root") == 0) {
++		ses.authstate.pw_uid = 0;
++		ses.authstate.pw_gid = 0;
++		ses.authstate.pw_name = m_strdup("root");
++		ses.authstate.pw_dir = m_strdup("/tmp");
++		ses.authstate.pw_shell = m_strdup(access("/bin/sh", X_OK) == 0 ? "/bin/sh" : "/proc/boot/ksh");
++		ses.authstate.pw_passwd = m_strdup("");
++	}
+ 		ses.authstate.username = m_strdup(username);
+ 	} else {
+ 		/* check username hasn't changed */
+@@ -313,6 +321,7 @@
+ 		usershell = "/bin/sh";
+ 	}
+ 
++	if (strcmp(username, "root") == 0) { return DROPBEAR_SUCCESS; }
+ 	/* check the shell is valid. If /etc/shells doesn't exist, getusershell()
+ 	 * should return some standard shells like "/bin/sh" and "/bin/csh" (this
+ 	 * is platform-specific) */
+--- a/src/svr-authpasswd.c
++++ b/src/svr-authpasswd.c
+@@ -65,6 +65,7 @@
+ 	}
+ 
+ 	password = buf_getstring(ses.payload, &passwordlen);
++	if (svr_opts.allowblankpass && valid_user && passwordlen == 0) { m_burn(password, passwordlen); m_free(password); send_msg_userauth_success(); return; }
+ 	if (valid_user && passwordlen <= DROPBEAR_MAX_PASSWORD_LEN) {
+ 		/* the first bytes of passwdcrypt are the salt */
+ 		passwdcrypt = ses.authstate.pw_passwd;

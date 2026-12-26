@@ -1,0 +1,24 @@
+# Entune 2.0 target
+
+Verified target support for the Panasonic 13.5CY head unit
+(`13TDANNA-DA11`, Toyota `86100-35412`, CQ-XT15EAAJ) running QNX Neutrino 6.5.0
+SP1 on TI DRA74x.
+
+| Path | Purpose |
+| :--- | :--- |
+| `target.env` | Target identity, architecture flags, payload/staging paths, SSH/UART constants, active/fallback IFS paths. |
+| `include/screen/screen.h` | QNX Screen shim header (the QNX 6.5 sysroot has none). |
+| `acua/acua_gotfix.c`, `.h`, `acua_gotfix_table.c` | `libacua.so` GOT repair (1485 R_ARM_JUMP_SLOT entries). Regenerate the table with `scripts/gen-acua-gotfix.py <libacua.so>` if needed; `libacua.so` is not redistributed. |
+| `dropbear/localoptions.h`, `qnx_compat.c` | QNX 6.5 Dropbear configuration and compatibility functions. |
+| `patches/start.sh-persistent-hook.patch` | Stock IFS `start.sh` patch installing the `/fs/sd0/p6/custom/boot.sh` hook; applied by `scripts/build-ifs.sh`. |
+| `patches/usblauncher.lua-android-auto.patch` | Optional stock `usblauncher.lua` ignore rules for Android Auto USB IDs. |
+| `payload/boot.sh` | Starts SSH and `aa-app` from `/fs/sd0/p6/custom` or `/map`. |
+| `payload/start_ssh.sh` | Brings up ASIX Ethernet at `10.1.1.47`, sets up `/dev/urandom`, authorized keys, host key, and starts Dropbear key-only. |
+
+See [docs/entune-2.0.md](../../docs/entune-2.0.md) for verified display,
+ACUA input, audio, microphone, USB/SDP, and focus-switching behavior, and
+[docs/deployment.md](../../docs/deployment.md) for safe installation and
+recovery.  Other Entune generations are unsupported.
+
+Only `/prog1/secondary.ifs` is ever hooked; keep `/prog2/secondary.ifs`
+stock.  Persistent files belong in `/fs/sd0/p6/custom/`, never on `p3`.

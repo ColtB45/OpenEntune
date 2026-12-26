@@ -1,25 +1,30 @@
 #!/usr/bin/env python3
-"""Generate tools/acua_gotfix_table.c from the target's libacua.so.
+"""Generate targets/entune-2.0/acua/acua_gotfix_table.c from libacua.so.
 
 libacua.so is stripped and has no section headers, so we parse PT_DYNAMIC
 (DT_JMPREL / DT_SYMTAB / DT_STRTAB) by hand and emit one entry per
 R_ARM_JUMP_SLOT relocation: the GOT slot vaddr and the symbol name.
 
-Usage: scripts/gen-acua-gotfix.py [path/to/libacua.so]
+Usage:
+    scripts/gen-acua-gotfix.py [path/to/libacua.so]
+
+The library is not distributed with OpenEntune; extract it from the
+Entune 2.0 firmware image or copy /fs/sd0/libacua.so from the unit.
+The default path is $OPENENTUNE_ROOT/fw/ifs/fs/sd0/libacua.so.
 """
 import os
 import struct
 import sys
 
-DEFAULT = os.path.join(
-    os.path.dirname(os.path.abspath(__file__)),
-    "..", "..", "fw", "ifs", "fs", "sd0", "libacua.so")
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DEFAULT = os.path.join(ROOT, "fw", "ifs", "fs", "sd0", "libacua.so")
 
 R_ARM_JUMP_SLOT = 22
 
 
 def main():
-    path = sys.argv[1] if len(sys.argv) > 1 else DEFAULT
+    path = sys.argv[1] if len(sys.argv) > 1 else os.environ.get(
+        "OPENENTUNE_LIBACUA", DEFAULT)
     data = open(path, "rb").read()
 
     e_phoff = struct.unpack_from("<I", data, 0x1C)[0]
@@ -75,8 +80,8 @@ def main():
             "    sizeof(acua_got_slots) / sizeof(acua_got_slots[0]);",
             ""]
 
-    dest = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                        "..", "tools", "acua_gotfix_table.c")
+    dest = os.path.join(ROOT, "targets", "entune-2.0", "acua",
+                        "acua_gotfix_table.c")
     with open(dest, "w") as f:
         f.write("\n".join(out))
     print("wrote %s (%d slots)" % (os.path.normpath(dest), len(rows)))

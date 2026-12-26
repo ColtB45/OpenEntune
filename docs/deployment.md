@@ -1,0 +1,313 @@
+# Root access, installation, deployment, and recovery
+
+This document is for **Entune 2.0 only**.  Review
+[hardware.md](hardware.md) and [entune-2.0.md](entune-2.0.md) first.
+
+## 1. Root access
+
+### UART root console
+
+The stock QNX console on UART `/dev/ser3` (115200 8N1) provides a root shell
+(uid 0) once boot reaches the shell prompt.  No login prompt is required on
+that console.  This is the primary recovery and bring-up access path.
+
+Use the physical UART connection described in
+[hardware.md](hardware.md#uart-console) — the physical connector location and
+pinout are a **placeholder** awaiting user input.  Send a newline to get a
+prompt; connect through `tools/uart_exec.py` once your host serial bridge is
+configured.
+
+### SSH root access
+
+OpenEntune includes Dropbear built from `targets/entune-2.0/dropbear/` and a
+boot payload script `targets/entune-2.0/payload/start_ssh.sh`.  When started:
+
+* It brings up the ASIX USB Ethernet adapter as `en0` at **`10.1.1.47/24`**.
+* It installs `dropbear`, `dbclient`, `dropbearkey`, `scp`, and `ssh`
+  symlinks in `/tmp` pointing to `dropbearmulti`.
+* It ensures `/dev/urandom` exists (`/fs/sd0/random -p -t`) and starts
+  `devc-pty` if needed.
+* It copies authorized keys from `/fs/sd0/p6/custom/ssh/authorized_keys`,
+  `/map/ssh/authorized_keys`, or `/fs/U0/ssh/authorized_keys` to
+  `/tmp/root/.ssh/authorized_keys` (0700 dir, 0600 file).
+* It persists the Ed25519 host key at
+  `/map/ssh/dropbear_ed25519_host_key` when `/map/ssh` exists, so the host
+  fingerprint is stable across reboots.
+* It starts Dropbear in root key-only mode:
+
+  ```sh
+  /tmp/dropbear -s -g -p 22 -r "$HOST_KEY"
+  ```
+
+Log in from the host with a standard OpenSSH client using your private key:
+
+```sh
+ssh -p 22 -i ~/.ssh/your_key root@10.1.1.47
+```
+
+Passphrase/password login is disabled by `-s -g`.  A `-B` (blank password)
+fallback is supported by the patched Dropbear source if you need recovery
+console access and have physical UART access, but it is commented out in
+`start_ssh.sh` and should not be left enabled on a daily-driven unit.
+
+`start_ssh.sh` also stops the noisy `dumper` process (`slay -f dumper`).  On
+the stock unit, `dumper` is the Panasonic crash handler that can trigger a
+hardware reset when a process crashes.  Stopping it avoids surprise reboots
+while developing, at the cost of losing stock crash-dump handling until the
+next boot.
+
+### Starting SSH manually over UART
+
+If the persistent hook/payload is not installed yet and the binaries are
+staged under `/map`:
+
+```sh
+# On the target over UART:
+sh /map/ssh/start_ssh.sh &
+```
+
+If `dropbearmulti` is on the persistent payload, `/map`, or a USB stick, the
+script also looks under `/fs/sd0/p6/custom`, `/fs/sd0/p6/custom/ssh`,
+`/fs/U0`, and `/fs/U0/ssh`.  Remember `/fs/U0` disappears when the stick is
+unplugged.
+
+## 2. Build and stage artifacts
+
+Build the full stack per [building.md](building.md).  The payload packaging
+step produces `$OPENENTUNE_BUILD/payload/`:
+
+* `payload/custom/` — install at `/fs/sd0/p6/custom/`.
+* `payload/map/` — stage at `/map/`.
+* `$OPENENTUNE_BUILD/secondary.ifs.hook` — hooked IFS for `/prog1`.
+
+Both `custom` and `map` trees contain:
+
+```
+boot.sh
+aa-app
+ssh/start_ssh.sh
+ssh/dropbearmulti
+ssh/authorized_keys   (if built with AUTHORIZED_KEYS)
+```
+
+### Transferring files
+
+Use one of:
+
+* **SSH `scp -O`** (legacy SCP protocol; the target Dropbear has no SFTP
+  server):
+
+  ```sh
+  scp -O -r -i ~/.ssh/your_key payload/map/. root@10.1.1.47:/map/
+  ```
+
+* **UART + `b64recv`** (build `tools/build-tools.sh`; see
+  [tools/README.md](../tools/README.md)):
+
+  ```sh
+  tools/uart_exec.py --timeout 60 \
+      "/map/b64recv /map/aa-app.new 755" < build/aa-app/aa-app.stripped
+  ```
+
+  Stage `b64recv` on `/map/b64recv` first for a new unit.
+
+**Never overwrite a running executable in place.**  On FAT32 and while a binary
+is executing, transfer to a temporary name and then `mv`:
+
+```sh
+tools/uart_exec.py --timeout 60 "/map/b64recv /map/aa-app.new 755" \
+    < build/aa-app/aa-app.stripped
+tools/uart_exec.py --timeout 5 "mv /map/aa-app.new /map/aa-app"
+```
+
+Stop a running app with `slay -f aa-app` before replacing/restarting it if
+needed.  Do not kill or restart `vehicle.exe` or `kingdom.exe`.
+
+## 3. Temporarily stage on `/map` (safe bring-up)
+
+`/map` is the persistent internal eMMC FAT32 partition (~7.4 GB).  The payload
+scripts prefer `/fs/sd0/p6/custom/`, then fall back to `/map`:
+
+* `boot.sh` looks for `/fs/sd0/p6/custom/aa-app`, then `/map/aa-app`.
+* `boot.sh` looks for `/fs/sd0/p6/custom/ssh/start_ssh.sh`, then
+  `/map/ssh/start_ssh.sh`.
+* `start_ssh.sh` finds `dropbearmulti` under `/fs/sd0/p6/custom/ssh`,
+  `/fs/sd0/p6/custom`, `/map/ssh`, `/map`, `/fs/U0/ssh`, or `/fs/U0`.
+
+So you can test the entire payload on `/map` without modifying the boot image:
+
+1. Stage `payload/map/.` to `/map/` (via SSH `scp -O` or UART).
+2. Ensure `/map/ssh/authorized_keys` contains your public key and
+   `/map/ssh/start_ssh.sh` and `/map boot.sh` are executable.
+3. Start it over UART:
+
+   ```sh
+   sh /map/ssh/start_ssh.sh &
+   /map/aa-app &
+   ```
+
+   or run `/map/boot.sh &` to start both the same way the boot hook does.
+
+This path is easy to recover: files live on `/map`, and a unit reboot with no
+persistent hook simply returns to the stock boot flow.
+
+## 4. Persistent installation
+
+Persistent installation has two independent pieces:
+
+1. **Persistent payload** on internal eMMC `/fs/sd0/p6/custom/`.
+2. **Boot hook** in `/prog1/secondary.ifs` that runs
+   `/fs/sd0/p6/custom/boot.sh &` during stock boot.
+
+### 4.1 Install the payload on `/fs/sd0/p6/custom/`
+
+Create `/fs/sd0/p6/custom/` (and `custom/ssh/`) if needed, then copy
+`payload/custom/` there.  Keep the same permissions (`755` for scripts and
+`dropbearmulti`, `600` for `authorized_keys`).  The files are:
+
+```
+/fs/sd0/p6/custom/boot.sh
+/fs/sd0/p6/custom/aa-app
+/fs/sd0/p6/custom/ssh/start_ssh.sh
+/fs/sd0/p6/custom/ssh/dropbearmulti
+/fs/sd0/p6/custom/ssh/authorized_keys
+```
+
+`boot.sh` backgrounds `start_ssh.sh` (first match wins) and then `aa-app`
+(backgrounded).  Keeping the payload in `p6/custom` survives reboots and USB
+stick removal.
+
+**Do not install custom files on `p3`.**  Do not modify unrelated `/fs/sd0`
+stock files (`USRCONF`, `start.sh`, `SPID_*`, etc.).
+
+### 4.2 Build and flash the boot hook
+
+`scripts/build-ifs.sh` takes the stock `secondary.ifs` and produces
+`build/secondary.ifs.hook` (SHA-256 verified for the known Entune 2.0 stock
+image; see [building.md](building.md#scriptsbuild-ifssh)).  The hook inserts
+this block into `fs/sd0/start.sh` before the USB `HfofshbSnnk.ti` block:
+
+```sh
+# Persistent custom hook: run internal p6 payload if present.
+if test -f /fs/sd0/p6/custom/boot.sh ;then
+	sh /fs/sd0/p6/custom/boot.sh &
+fi
+```
+
+The stock boot flow continues unchanged when the payload is absent.
+
+**Write only to `/prog1/secondary.ifs`, the active slot.  Keep
+`/prog2/secondary.ifs` stock as the fallback.  Never patch both slots.**
+
+Before writing, verify:
+
+* The image you built is from the correct stock `secondary.ifs` for your unit
+  and firmware version.
+* The SHA-256 of your generated image matches the expected output (for the
+  verified stock image:
+  `a4356883ed0468325432e6baddc1ade0b34c24ab68ff9313d458437d4b594de1`).
+* You have a copy of the stock image safely stored on `/map` or your host.
+
+Transfer the hooked image (it is ~160 MB; UART is slow, so use SSH `scp -O`
+when available or plan a long UART transfer with `--timeout` sized
+appropriately) to a temporary file such as `/map/secondary.ifs.hook`.  Then,
+with explicit intent, copy it to the active slot using a temporary file and
+rename where the target filesystem permits, or a properly sized `dd`:
+
+```sh
+# Example target-side command; run only after verifying the source image.
+cp /map/secondary.ifs.hook /prog1/secondary.ifs.new
+mv /prog1/secondary.ifs.new /prog1/secondary.ifs
+```
+
+Check the written image with `md5sum`/`cksum` or by pulling it back if your
+target tools permit; do not modify `/prog2`.  File system and boot-slot update
+details are firmware-version dependent; confirm the active slot before
+writing.
+
+### 4.3 Boot-slot rules
+
+* Active slot: `/prog1/secondary.ifs` — hooked image.
+* Fallback slot: `/prog2/secondary.ifs` — stock image, never patched.
+* Only one slot is ever modified.  If the active image fails and the unit
+  falls back to `/prog2`, you still have the stock boot flow and can reflash
+  or recover over UART.
+
+## 5. Recovery
+
+### App or SSH failure
+
+* Log in over UART (or SSH if it is still up) and inspect the console log.
+* Restart the app/SSH manually from `/map` or `/fs/sd0/p6/custom`.
+* If the payload on `p6/custom` is bad, move/test a known-good payload on
+  `/map` (or remove/rename `/fs/sd0/p6/custom/boot.sh`) so the hook does
+  nothing on the next boot.  The stock boot flow still runs when the hook
+  finds no `boot.sh`.
+* If the hooked `/prog1` image fails to boot, rely on the stock `/prog2`
+  fallback.  Do not modify `/prog2`.
+
+### Touch listener recovery
+
+`aa-app` snapshots the native `vehicle.exe` touch listeners to
+`/tmp/touch_regs.bak` before taking over touch and restores them on clean exit.
+If it crashes or is killed, native touch may stay unregistered until restored.
+Use the diagnostic:
+
+```sh
+touch_diag --restore      # restore missing touch listeners from snapshot
+touch_diag --regtest      # verify snapshot/unregister/restore path
+```
+
+`touch_diag` is built into `$OPENENTUNE_BUILD/tools/touch_diag`.  Stage it on
+`/map` as needed.  Never attempt to fix this by killing/restarting
+`vehicle.exe` or by touching `/dev/i2c4`.  Key listeners cannot be
+unregistered; the app and diagnostic detect and reuse existing entries.  See
+[tools/README.md](../tools/README.md) for all options and ACUA cautions.
+
+### Stale Android Auto accessory mode
+
+If a phone was interrupted during AOAP negotiation and stays stuck in
+accessory mode (`18d1:2d00` or `18d1:2d01`) and does not re-enumerate, reset
+stale accessory devices with:
+
+```sh
+aa-app reset
+```
+
+This resets matching accessory USB devices and returns; see
+[android-auto.md](android-auto.md).
+
+### Audio/touch/display recovery checklist
+
+* Touch not working: check `aa-app` log for takeover/restore and pno errors;
+  run `touch_diag --restore`; verify no stale `0x7f03` entries were poisoned by
+  key use (use `0x7f02` for keys, `0x7f03` for touch).
+* No audio: default AA playback must be card 1/dev 1; check log for
+  `AA_AUDIO_DEVICE` overrides and ALSA open errors.  Card 0/dev 1 is RX-only
+  mic/reference and cannot clock playback.
+* No microphone: default is Sound.exe VoiceIn/ECNR on the ACUA pno; fallback
+  is ALSA `pcmC0D0c` (card 0/dev 0).  Check `AA_MIC_*` overrides and whether
+  the Sound service is available.
+* No video: check H.264 packets/log, Screen stub linkage (`libscreen.so.1` is
+  provided by the target at runtime), and whether `/map/video.h264` capture
+  works with `AA_CAPTURE=1`.
+
+## 6. Firmware updates
+
+**Firmware update slot swapping is intentionally not reverse-engineered.**
+OpenEntune does not implement or automate manufacturer firmware updates and
+does not know how a given stock update selects or swaps `/prog1`/`prog2`.
+
+Consequences:
+
+* A stock/factory firmware update may overwrite `/prog1/secondary.ifs`,
+  remove the persistent boot hook, or change boot slots.
+* After any firmware update, do not assume the hook survived.  Verify the
+  unit boots normally first, preserve a copy of the new stock image, and only
+  then rebuild and re-apply the hook if the patch applies cleanly to that
+  version.
+* Never patch both `/prog1` and `/prog2`; keep a stock fallback slot at all
+  times.
+* Keep the persistent payload in `/fs/sd0/p6/custom/`; a stock update may
+  leave `p6` intact or may not — keep a copy of your payload/keys on `/map` or
+  your host.

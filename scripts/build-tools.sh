@@ -1,0 +1,46 @@
+#!/bin/sh
+# Cross-build the curated target-side diagnostics and transfer tools.
+#
+# Output: $OPENENTUNE_BUILD/tools/{b64recv,b64send,touch_diag}
+set -eu
+
+ROOT=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
+if [ -z "${OPENENTUNE_ROOT:-}" ]; then
+    . "$ROOT/scripts/env.sh"
+fi
+
+: "${OPENENTUNE_BUILD:?source scripts/env.sh first}"
+: "${OPENENTUNE_PREFIX:?source scripts/env.sh first}"
+
+CC=${CC:-ntoarmv7-gcc}
+AR=${AR:-ntoarmv7-ar}
+OUT=${TOOLS_OUT:-$OPENENTUNE_BUILD/tools}
+PREFIX=$OPENENTUNE_PREFIX
+
+# Make sure the libscreen link stub exists.
+if [ ! -f "$PREFIX/lib/libscreen.so" ]; then
+    echo "ERROR: $PREFIX/lib/libscreen.so not found (run scripts/gen-screen-stub.sh)" >&2
+    exit 1
+fi
+
+# b64recv needs the ACUA GOT fixer compiled alongside touch_diag, but
+# b64recv itself is self-contained.
+mkdir -p "$OUT/obj"
+
+echo "==> building b64recv"
+$CC -O2 -Wall -Wextra -s "$ROOT/tools/b64recv.c" -o "$OUT/b64recv"
+
+echo "==> building b64send"
+$CC -O2 -Wall -Wextra -s "$ROOT/tools/b64send.c" -o "$OUT/b64send" -lz
+
+echo "==> building touch_diag"
+$CC -O2 -mfpu=neon -mfloat-abi=softfp -include stddef.h \
+    -I"$ROOT/targets/entune-2.0/include" \
+    -I"$ROOT/targets/entune-2.0/acua" \
+    "$ROOT/tools/touch_diag.c" \
+    "$ROOT/targets/entune-2.0/acua/acua_gotfix.c" \
+    "$ROOT/targets/entune-2.0/acua/acua_gotfix_table.c" \
+    -o "$OUT/touch_diag" \
+    -L"$PREFIX/lib" -lscreen -lsocket
+
+ls -l "$OUT/b64recv" "$OUT/b64send" "$OUT/touch_diag"

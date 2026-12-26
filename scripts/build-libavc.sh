@@ -2,20 +2,31 @@
 # Cross-build AOSP libavc (the H.264 decoder Android uses) for QNX 6.5
 # ARMv7-A with the NEON assembly enabled.
 #
-# Produces $AA_PREFIX/lib/libavcdec.a and installs the headers under
-# $AA_PREFIX/include/libavc.
-set -e
+# Produces $OPENENTUNE_PREFIX/lib/libavcdec.a and installs headers under
+# $OPENENTUNE_PREFIX/include/libavc.
+set -eu
 
-ROOT=$(cd "$(dirname "$0")/.." && pwd)
-: "${AA_TP:?source env.sh first}"
-: "${AA_PREFIX:?source env.sh first}"
-SRC=${LIBAVC_SRC:-$AA_TP/libavc}
-COMPAT=${LIBAVC_COMPAT:-$AA_TP/libavc-qnx-compat}
-BUILD=${LIBAVC_BUILD:-$AA_ROOT/build/libavc-arm}
-PREFIX=$AA_PREFIX
+ROOT=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
+if [ -z "${OPENENTUNE_ROOT:-}" ]; then
+    . "$ROOT/scripts/env.sh"
+fi
+
+: "${OPENENTUNE_TP:?source scripts/env.sh first}"
+: "${OPENENTUNE_BUILD:?source scripts/env.sh first}"
+: "${OPENENTUNE_PREFIX:?source scripts/env.sh first}"
+
+SRC=${LIBAVC_SRC:-$OPENENTUNE_TP/libavc}
+COMPAT=${LIBAVC_COMPAT:-$ROOT/libs/libavc-compat}
+BUILD=${LIBAVC_BUILD:-$OPENENTUNE_BUILD/libavc-arm}
+PREFIX=$OPENENTUNE_PREFIX
 
 CC=${CC:-ntoarmv7-gcc}
 AR=${AR:-ntoarmv7-ar}
+
+if [ ! -f "$SRC/decoder/ih264d_api.c" ]; then
+    echo "ERROR: libavc source not found at $SRC (run scripts/fetch-deps.sh)" >&2
+    exit 1
+fi
 
 # CFLAGS="-march=armv7-a -mfpu=neon -mfloat-abi=softfp -O3 -fno-strict-aliasing"
 CFLAGS="-mcpu=cortex-a15 -mtune=cortex-a15 -mfpu=neon-vfpv4 -mfloat-abi=softfp -O3 -fomit-frame-pointer"

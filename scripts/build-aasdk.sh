@@ -1,45 +1,59 @@
 #!/bin/sh
 # Cross-build aasdk (libaasdk.a) for the Panasonic 13.5CY target.
 #
-#   source ~/Android_Auto_on_QNX/env.sh
+#   source scripts/env.sh
 #   scripts/build-aasdk.sh
 #
-# Inputs (all outside the repo, see .gitignore):
-#   $AA_TP/aasdk            aasdk source
-#   $AA_TP/boost            Boost 1.83.0 headers
-#   $AA_PREFIX              sysroot with protobuf + mbedtls
-#   $AA_ROOT/build/protobuf-host/protoc   host protoc 3.19.6
+# Inputs:
+#   $OPENENTUNE_TP/aasdk          patched aasdk source
+#   $OPENENTUNE_TP/boost          Boost 1.83.0 headers
+#   $OPENENTUNE_PREFIX            sysroot with protobuf + mbedtls
+#   $OPENENTUNE_BUILD/protobuf-host/protoc   host protoc 3.19.6
 #
-# mbedtls must carry scripts/patches/mbedtls-2.28.8-x509-timezone.patch;
+# mbedTLS must carry libs/patches/mbedtls-2.28.8-x509-timezone.patch;
 # without it the AA head-unit certificate fails to parse at runtime.
 #
 # Output:
-#   $AA_ROOT/build/aasdk-arm/libaasdk.a
-set -e
+#   $OPENENTUNE_BUILD/aasdk-arm/libaasdk.a
+set -eu
 
-: "${AA_ROOT:?source env.sh first}"
-: "${AA_TP:?source env.sh first}"
-: "${AA_PREFIX:?source env.sh first}"
+ROOT=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
+if [ -z "${OPENENTUNE_ROOT:-}" ]; then
+    . "$ROOT/scripts/env.sh"
+fi
 
-AASDK_SRC=${AASDK_SRC:-$AA_TP/aasdk}
-PROTOC=${PROTOC:-$AA_ROOT/build/protobuf-host/protoc}
-OUT=${OUT:-$AA_ROOT/build/aasdk-arm}
-JOBS=${JOBS:-$(nproc)}
+: "${OPENENTUNE_TP:?source scripts/env.sh first}"
+: "${OPENENTUNE_BUILD:?source scripts/env.sh first}"
+: "${OPENENTUNE_PREFIX:?source scripts/env.sh first}"
+
+AASDK_SRC=${AASDK_SRC:-$OPENENTUNE_TP/aasdk}
+PROTOC=${PROTOC:-$OPENENTUNE_BUILD/protobuf-host/protoc}
+OUT=${OUT:-$OPENENTUNE_BUILD/aasdk-arm}
+JOBS=${JOBS:-$(nproc 2>/dev/null || echo 2)}
 
 CXX=${CXX:-ntoarmv7-g++}
 AR=${AR:-ntoarmv7-ar}
 
 # QNX 6.5 defines PTHREAD_ONCE_INIT as {0x80000000}, which is an unsigned
 # value in an int brace-init; Boost.Asio trips -Wnarrowing on it.
-REPO=$(cd "$(dirname "$0")/.." && pwd)
+REPO=$ROOT
+
+if [ ! -f "$PROTOC" ]; then
+    echo "ERROR: host protoc not found at $PROTOC (run scripts/build-protobuf.sh)" >&2
+    exit 1
+fi
+if [ ! -f "$AASDK_SRC/CMakeLists.txt" ]; then
+    echo "ERROR: aasdk source not found at $AASDK_SRC (run scripts/fetch-deps.sh)" >&2
+    exit 1
+fi
 
 CXXFLAGS="-std=c++17 -O2 -fPIC -include stddef.h -DSA_RESTART=0 -Wno-narrowing"
-# src/aasdk-port/include must precede the SDP so that <openssl/ssl.h>
+# libs/aasdk-port/include must precede the SDP so that <openssl/ssl.h>
 # resolves to the mbedTLS-backed compatibility header, not OpenSSL 0.9.8m.
-CXXFLAGS="$CXXFLAGS -I$REPO/src/aasdk-port/include"
-CXXFLAGS="$CXXFLAGS -I$AASDK_SRC/include -I$OUT/gen -I$AA_PREFIX/include -I$AA_TP"
+CXXFLAGS="$CXXFLAGS -I$REPO/libs/aasdk-port/include"
+CXXFLAGS="$CXXFLAGS -I$AASDK_SRC/include -I$OUT/gen -I$OPENENTUNE_PREFIX/include -I$OPENENTUNE_TP"
 # aasdk includes <libusb.h>; resolve it to the QNX USB DDK shim.
-CXXFLAGS="$CXXFLAGS -I$REPO/src/libusb-shim/include"
+CXXFLAGS="$CXXFLAGS -I$REPO/libs/libusb-shim/include"
 
 mkdir -p "$OUT/gen" "$OUT/obj/proto" "$OUT/obj/aasdk"
 
@@ -68,7 +82,7 @@ done
 
 # SSLWrapper.cpp is the OpenSSL binding.  The QNX 6.5 SDP ships OpenSSL
 # 0.9.8m and the target firmware has 1.0.0e -- neither speaks TLS 1.2, which
-# Android Auto requires.  src/aasdk-port/ supplies an mbedTLS-backed
+# Android Auto requires.  libs/aasdk-port/ supplies an mbedTLS-backed
 # replacement, so the stock file is left out of the archive.
 for f in $(find "$AASDK_SRC/src" -name '*.cpp' ! -name '*.ut.cpp' \
 		! -path '*/Transport/SSLWrapper.cpp' | sort); do
@@ -80,8 +94,8 @@ for f in $(find "$AASDK_SRC/src" -name '*.cpp' ! -name '*.ut.cpp' \
 done
 
 # Local port sources: the mbedTLS-backed SSLWrapper and friends.
-for f in $(find "$REPO/src/aasdk-port/src" -name '*.cpp' | sort); do
-	rel=${f#$REPO/src/aasdk-port/src/}
+for f in $(find "$REPO/libs/aasdk-port/src" -name '*.cpp' | sort); do
+	rel=${f#$REPO/libs/aasdk-port/src/}
 	obj="$OUT/obj/port/$(echo "$rel" | tr '/' '_' | sed 's/\.cpp$/.o/')"
 	echo "OBJS += $obj" >> "$OBJS_FILE"
 	printf '%s: %s\n\t@mkdir -p $(dir $@)\n\t$(CXX) $(CXXFLAGS) -c -o $@ $<\n\n' \

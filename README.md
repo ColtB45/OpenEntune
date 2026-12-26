@@ -1,1 +1,98 @@
-# Android-Auto-on-Entune-13.5CY
+# OpenEntune
+
+OpenEntune is an open application platform for Toyota Entune head units running
+QNX Neutrino.  It provides shared, target-specific platform services (display,
+video overlay, ALSA audio, microphone capture, ACUA touch/button input,
+persistent storage, and optional SSH diagnostics) plus a common framework so
+multiple projection and native apps can run on the same unit.
+
+The first app is **Android Auto** (native ARMv7 C++ over USB/AOAP using aasdk,
+mbedTLS, protobuf, AOSP libavc, and QNX Screen).  CarPlay and a backup-camera
+app are reserved placeholders only.
+
+## Support status
+
+| Target / feature | Status |
+| :--- | :--- |
+| **Entune 2.0** — Panasonic 13.5CY (`13TDANNA-DA11`, Toyota `86100-35412`, CQ-XT15EAAJ) | **Verified** |
+| Android Auto app on Entune 2.0 | **Working / verified** |
+| Other Entune generations | **Unsupported / not implemented** |
+| Apple CarPlay | **Not implemented** (placeholder directory only) |
+| Backup camera app | **Not implemented** (placeholder directory only) |
+
+Only the Entune 2.0 target is validated.  Do not assume APIs, filesystem
+layout, boot images, audio routing, or input paths from this repository apply
+to other Entune generations.
+
+## Repository layout
+
+```
+apps/
+  android-auto/         Working Android Auto head-unit app (sources + README)
+  carplay/              Placeholder; no CarPlay implementation
+  backup-camera/        Placeholder; no backup-camera implementation
+framework/              App/platform service contracts and minimal runtime skeleton
+targets/
+  entune-2.0/           Entune 2.0 target definitions, ACUA support, Screen shim,
+                        Dropbear config, boot payload scripts, and patches
+libs/
+  aasdk-port/           mbedTLS-backed aasdk SSL wrapper and QNX random source
+  libusb-shim/          libusb-1.0 API over QNX io-usb/libusbdi
+  libavc-compat/        QNX libc compatibility for AOSP libavc
+  patches/              Maintained upstream and target patches
+tools/                  Curated UART/file-transfer tools and touch diagnostic
+scripts/                Dependency fetch, cross-build, IFS, and payload scripts
+docs/                   Hardware, build, deployment, target, and framework docs
+```
+
+Proprietary firmware, dumps, vendor libraries, and binaries (`libacua.so`,
+`libcpp.so*`, `libscreen.so.1`, `HfofshbSnnk.ti`, etc.) are **not** included.
+See [docs/building.md](docs/building.md) for how to obtain or extract the
+external inputs each build step needs from your own unit or firmware image.
+
+## Quick start
+
+1. Read [docs/hardware.md](docs/hardware.md) and
+   [docs/entune-2.0.md](docs/entune-2.0.md) before touching a unit.
+2. Set up the QNX 6.5 ARMv7 toolchain and build the full stack from scratch:
+   [docs/building.md](docs/building.md).
+3. Obtain root/SSH access and deploy safely:
+   [docs/deployment.md](docs/deployment.md).
+4. Review the Android Auto app and its runtime switches:
+   [docs/android-auto.md](docs/android-auto.md).
+5. For platform concepts and writing a new app:
+   [docs/framework.md](docs/framework.md).
+
+Minimal build command (after installing the toolchain and supplying the two
+external target libraries):
+
+```sh
+cd OpenEntune
+source scripts/env.sh
+export OPENENTUNE_LIBSCREEN=/path/to/target/libscreen.so.1
+export STOCK_IFS=/path/to/stock-secondary.ifs
+scripts/build-all.sh
+```
+
+The resulting binaries, payload tree, and hooked IFS image are written under
+`$OPENENTUNE_BUILD` (default `build/`, gitignored).
+
+## Safety summary
+
+* On Entune 2.0, only `/prog1/secondary.ifs` is ever hooked.  Keep
+  `/prog2/secondary.ifs` stock as the fallback and **never patch both slots**.
+* Persistent custom files belong in `/fs/sd0/p6/custom/`.  Do not store custom
+  files on `p3`, and do not touch stock `/fs/sd0` configuration files.
+* Never run `pidin fds` on the target and never touch `/dev/i2c4`.
+  See [docs/entune-2.0.md](docs/entune-2.0.md) for the full list of hardware
+  and resource-manager traps.
+* Firmware update slot swapping is intentionally not reverse-engineered.  A
+  stock firmware update may replace the hooked IFS; re-apply only after
+  verifying the new stock image.  See
+  [docs/deployment.md](docs/deployment.md#firmware-updates).
+
+## Legal
+
+Reverse engineering and integration here are intended for interoperability and
+personal use on hardware you own.  Firmware images, vendor binaries, extracted
+libraries, and dumps are not redistributed by OpenEntune.

@@ -1,0 +1,326 @@
+# Building OpenEntune from scratch
+
+Everything here cross-compiles on a Linux x86-64 host for QNX Neutrino 6.5.0
+on ARMv7-A (ARM EABI5, softfp).  Generated files, fetched dependencies, the
+toolchain, firmware images, and vendor libraries are kept outside git and are
+ignored by `.gitignore`.
+
+## 1. Host prerequisites
+
+Install standard build tools on the host:
+
+* `git`, `curl`, `tar`, `patch`, `make`, `python3`
+* `cmake` and `ninja`
+* a host C/C++ compiler for building host `protoc`
+* optionally Docker, if you build the QNX toolchain image yourself
+
+Approximate disk use: toolchain image/tree ~2 GB, fetched sources ~1 GB,
+build outputs ~1 GB, plus the stock IFS and firmware inputs you supply.
+
+## 2. Install the QNX 6.5 ARMv7 toolchain
+
+OpenEntune expects the `luka-dev/qnx65-armv7-toolchain` GCC 8.5.0 toolchain
+(GCC 8.5.0 + gas 2.38 + QNX 6.5 SDP binutils 2.19 + QNX 6.5.0 sysroot) in a
+directory laid out as:
+
+```
+$OPENENTUNE_TC/
+  sdp/
+    host/linux/x86/usr/bin/ntoarmv7-gcc, ntoarmv7-g++, ntoarmv7-ar, ...
+    target/qnx6/...
+    etc/qnx/...
+```
+
+Default `OPENENTUNE_TC` is `~/qnx650/qnx65-armv7-toolchain`.
+
+### Build the image and extract the host/target tree
+
+```sh
+git clone https://github.com/luka-dev/qnx65-armv7-toolchain.git \
+    ~/qnx650/qnx65-armv7-toolchain
+cd ~/qnx650/qnx65-armv7-toolchain
+
+# Compiler only (~771 MB image); build only what OpenEntune needs.
+# (Use the default "full" target if you also want Go/Rust.)
+./host-scripts/qnx-run.sh build 8.5
+
+# Copy the installed toolchain + SDP tree out of the image so it can be
+# invoked directly from the host.
+docker create --name qnx-tc-extract qnx65-armv7-toolchain:8.5 true
+docker cp qnx-tc-extract:/opt/qnx650/. \
+    ~/qnx650/qnx65-armv7-toolchain/sdp/
+docker rm qnx-tc-extract
+```
+
+If you already have a prebuilt `qnx65-armv7-toolchain` checkout or container
+tree, place or symlink it at `$OPENENTUNE_TC` instead.  Verify the wrappers:
+
+```sh
+source scripts/env.sh
+ntoarmv7-gcc --version        # GCC 8.5.0
+ntoarmv7-g++ --version
+```
+
+The target's own `libstdc++.so.6` is the old GCC 4.4.2 build and lacks
+`__cxx11` symbols, so OpenEntune links C++ apps statically against
+`libstdc++` and `libgcc`.  The toolchain's GCC 8 `libstdc++.a` and
+`libstdc++fs` archive are used automatically by the build scripts.
+
+### Environment variables
+
+`scripts/env.sh` defines the build contract.  Source it from the repository
+root before building:
+
+```sh
+source scripts/env.sh
+```
+
+| Variable | Default | Meaning |
+| :--- | :--- | :--- |
+| `OPENENTUNE_ROOT` | repository root | Repo location. |
+| `OPENENTUNE_TC` | `~/qnx650/qnx65-armv7-toolchain` | Toolchain/SDP tree. |
+| `QNX_HOST` | `$OPENENTUNE_TC/sdp/host/linux/x86` | Host tools (also added to `PATH`). |
+| `QNX_TARGET` | `$OPENENTUNE_TC/sdp/target/qnx6` | Target sysroot. |
+| `OPENENTUNE_TP` | `<repo>/third_party` | Fetched/patch upstream source trees. |
+| `OPENENTUNE_BUILD` | `<repo>/build` | Build tree and default outputs. |
+| `OPENENTUNE_PREFIX` | `$OPENENTUNE_BUILD/sysroot` | Cross install prefix (libraries/headers). |
+| `OPENENTUNE_LIBSCREEN` | `$OPENENTUNE_BUILD/target-libs/libscreen.so.1` | Target Screen library used to generate the link stub. |
+| `OPENENTUNE_CFLAGS` | `-include stddef.h` | Baseline C flags. |
+| `CC`/`CXX`/`AR`/`RANLIB`/`STRIP` | `ntoarmv7-*` | Cross tool aliases. |
+
+Override any variable before sourcing if you reuse an existing cache, for
+example:
+
+```sh
+OPENENTUNE_TP=/path/to/third_party \
+OPENENTUNE_BUILD=/path/to/build \
+source scripts/env.sh
+```
+
+## 3. External inputs you must supply
+
+These files come from hardware/firmware you own and are **not distributed**:
+
+1. **`libscreen.so.1`** — the target's QNX Screen library.  Copy it from the
+   unit (`/usr/lib/libscreen.so.1` or equivalent target path) or extract it
+   from the Entune 2.0 firmware image.  Set `OPENENTUNE_LIBSCREEN` to its path.
+   It is only read at build time to generate an import stub (`libscreen.so`
+   with SONAME `libscreen.so.1`); the real library is used at runtime on the
+   unit.  OpenEntune does not commit the vendor library or the generated stub.
+2. **Stock `secondary.ifs`** — the unmodified Entune 2.0 boot image, for
+   example copied from `/prog2/secondary.ifs` on the unit or extracted from a
+   firmware image.  Set `STOCK_IFS` to its path when running
+   `scripts/build-ifs.sh` / `scripts/build-all.sh`.  Keep the stock image
+   untouched as your reference and fallback.
+3. **`libacua.so`** (only if regenerating the checked-in ACUA GOT table) —
+   copy `/fs/sd0/libacua.so` from the unit or extract it from firmware.  The
+   generated `targets/entune-2.0/acua/acua_gotfix_table.c` is already checked
+   in for the verified Entune 2.0 library, so a normal build does not need the
+   binary.  To regenerate:
+
+   ```sh
+   scripts/gen-acua-gotfix.py /path/to/libacua.so
+   ```
+
+4. **`authorized_keys`** — your SSH public key(s), for package/deploy.  This is
+   not a build requirement for the binaries; see
+   [deployment.md](deployment.md).
+
+Place `libscreen.so.1` at `$OPENENTUNE_BUILD/target-libs/libscreen.so.1` if
+you want to use the default `OPENENTUNE_LIBSCREEN` path.
+
+## 4. One-shot build
+
+From the repository root:
+
+```sh
+source scripts/env.sh
+export OPENENTUNE_LIBSCREEN=/path/to/libscreen.so.1
+export STOCK_IFS=/path/to/stock-secondary.ifs
+export AUTHORIZED_KEYS=/path/to/authorized_keys   # optional; for payload packaging
+scripts/build-all.sh
+```
+
+`build-all.sh` runs, in order:
+
+1. `scripts/fetch-deps.sh`
+2. `scripts/build-framework.sh`
+3. `scripts/build-mbedtls.sh`
+4. `scripts/build-protobuf.sh`
+5. `scripts/gen-screen-stub.sh`
+6. `scripts/build-libavc.sh`
+7. `scripts/build-aasdk.sh`
+8. `scripts/build-aa-app.sh`
+9. `scripts/build-dropbear.sh`
+10. `scripts/build-tools.sh`
+11. `scripts/package-payload.sh`
+12. `scripts/build-ifs.sh "$STOCK_IFS"` (unless `SKIP_IFS=1`; skipped with a
+    note if `STOCK_IFS` is unset)
+
+Each script can be run individually after `source scripts/env.sh`.
+
+## 5. What each script does
+
+### `scripts/fetch-deps.sh`
+
+Downloads and verifies pinned third-party sources below `$OPENENTUNE_TP` and
+applies the maintained patches from `libs/patches/`:
+
+| Dependency | Version / commit | Purpose |
+| :--- | :--- | :--- |
+| Boost | 1.83.0 (headers only) | aasdk/Asio. |
+| mbedTLS | 2.28.8 (tag `v2.28.8`) | TLS 1.2 for Android Auto; X.509 timezone patch applied. |
+| protobuf | 3.19.6 | aasdk protobuf runtime and host `protoc`. |
+| aasdk | opencardev/aasdk `9bf6adf933665dee26532201719fac14a047ccf1` | Android Auto protocol stack; USB reconnect, unaligned timestamp, and microphone response patches applied. |
+| AOSP libavc | `platform/external/libavc` tag `android-13.0.0_r1`, commit `bf205b2249025635ce25384370bc54c6b4385600` | Software H.264 decoder with QNX ARMv7 NEON alignment patch. |
+| Dropbear | 2024.86 | Key-only SSH server for diagnostics; QNX blank-password fallback patch applied. |
+
+Re-running `fetch-deps.sh` is safe and reuses complete trees; patches already
+applied are detected and skipped.
+
+### `scripts/build-framework.sh`
+
+Compiles `framework/src/*.cpp` into
+`$OPENENTUNE_BUILD/framework/libopenentune_framework.a` for building new
+platform apps against the contracts in `framework/include/openentune/`.
+
+### `scripts/build-mbedtls.sh`
+
+CMake/Ninja cross build of mbedTLS 2.28.8 with `scripts/qnx-armv7.cmake`,
+static libraries only, programs/tests off, installed into `$OPENENTUNE_PREFIX`.
+Outputs `libmbedtls.a`, `libmbedx509.a`, `libmbedcrypto.a` and headers.
+
+### `scripts/build-protobuf.sh`
+
+Builds protobuf 3.19.6 twice:
+
+* Host `protoc` and host libraries in `$OPENENTUNE_BUILD/protobuf-host`
+  (installed to `$OPENENTUNE_BUILD/host`).
+* Cross ARMv7 static libraries and headers installed into `$OPENENTUNE_PREFIX`.
+
+### `scripts/gen-screen-stub.sh`
+
+Parses the target `libscreen.so.1` dynamic symbol table, emits stubs for every
+exported `screen_*` function, and compiles
+`$OPENENTUNE_PREFIX/lib/libscreen.so` with SONAME `libscreen.so.1`.  At runtime
+the target's real library is loaded.  The script does not modify or copy the
+input vendor library.
+
+### `scripts/build-libavc.sh`
+
+Compiles AOSP libavc with the NEON assembly enabled for Cortex-A15, using the
+QNX compatibility source in `libs/libavc-compat/` (for missing `strnlen` and
+headers).  Outputs `$OPENENTUNE_PREFIX/lib/libavcdec.a` and public headers
+under `$OPENENTUNE_PREFIX/include/libavc/`.
+
+### `scripts/build-aasdk.sh`
+
+Generates `aap_protobuf` C++ sources using the host `protoc`, excludes
+aasdk's stock OpenSSL `Transport/SSLWrapper.cpp`, and builds the mbedTLS-backed
+replacement and QNX random source from `libs/aasdk-port/`.  Includes
+`libs/libusb-shim/include` for `<libusb.h>` and `libs/aasdk-port/include`
+first for `<openssl/ssl.h>`.  Outputs
+`$OPENENTUNE_BUILD/aasdk-arm/libaasdk.a`.
+
+### `scripts/build-aa-app.sh`
+
+Builds `aa-app` from `apps/android-auto/src/` with the Cortex-A15/NEON flags,
+links static `libstdc++`/`libgcc`, aasdk, libusb shim, mbedTLS, protobuf,
+libavc, the libscreen link stub, and QNX `libasound.so.2`.  Also compiles the
+ACUA GOT fixer from `targets/entune-2.0/acua/`.  Outputs
+`$OPENENTUNE_BUILD/aa-app/aa-app` and `aa-app.stripped`.
+
+### `scripts/build-dropbear.sh`
+
+Applies `targets/entune-2.0/dropbear/localoptions.h`, compiles the QNX
+compatibility shim (`qnx_compat.c`), configures Dropbear for
+`arm-unknown-nto-qnx6.5.0eabi` with hardening/zlib/syslog/utmp/wtmp/lastlog
+disabled, and builds a single `dropbearmulti` containing `dropbear`,
+`dbclient`, `dropbearkey`, and `scp`.  Output:
+`$OPENENTUNE_BUILD/dropbear/dropbearmulti`.
+
+### `scripts/build-tools.sh`
+
+Cross-builds the curated target tools from `tools/`:
+
+* `b64recv` — UART Base64/zlib receiver.
+* `b64send` — UART Base64/zlib sender (links `-lz`).
+* `touch_diag` — ACUA touch/button diagnostic linked against the screen stub
+  and `targets/entune-2.0/acua/` GOT support.
+
+Outputs: `$OPENENTUNE_BUILD/tools/{b64recv,b64send,touch_diag}`.
+
+### `scripts/package-payload.sh`
+
+Assembles `$OPENENTUNE_BUILD/payload/` with identical ready-to-deploy trees for
+both locations searched by the boot scripts:
+
+```
+custom/                 # install to /fs/sd0/p6/custom/
+  boot.sh
+  aa-app
+  ssh/start_ssh.sh
+  ssh/dropbearmulti
+  ssh/authorized_keys   # if AUTHORIZED_KEYS was supplied
+map/                    # stage/copy to /map/
+  boot.sh
+  aa-app
+  ssh/start_ssh.sh
+  ssh/dropbearmulti
+  ssh/authorized_keys   # if AUTHORIZED_KEYS was supplied
+```
+
+It also writes a tar.gz archive
+`$OPENENTUNE_BUILD/openentune-entune-2.0-payload.tar.gz`.
+
+### `scripts/build-ifs.sh`
+
+Builds a hooked `secondary.ifs` from the stock image:
+
+1. Uses `ifsdump -v` (from `qnx_dumpers`, expected on `PATH`) to locate the
+   `fs/sd0/start.sh` offset and size.  If `ifsdump` is not available, set
+   `START_OFFSET` and `START_SIZE` explicitly; on the verified Entune 2.0
+   stock image they are `START_OFFSET=0x0a03a000` and
+   `START_SIZE=0x00000a28` (2600 bytes).
+2. Extracts `start.sh`, applies
+   `targets/entune-2.0/patches/start.sh-persistent-hook.patch` (inserts the
+   `/fs/sd0/p6/custom/boot.sh` hook before the stock USB/HfofshbSnnk block).
+3. Writes the patched script back into the same slot, padded with newlines to
+   the original size.
+4. Recomputes and writes the IFS trailing little-endian 32-bit checksum
+   (`-sum(preceding LE32 words) mod 2^32`).
+
+For the verified stock Entune 2.0 image the output SHA-256 is:
+
+```
+a4356883ed0468325432e6baddc1ade0b34c24ab68ff9313d458437d4b594de1
+```
+
+The stock input verified here has SHA-256
+`b6023a6980d9a4494b0a85cb9e17614fa087dabfdf38bb0b99ead7eb7aa4d86b`.
+A different stock image triggers a warning and is still patched only if
+`start.sh` is found and the patch applies cleanly.
+
+Output default: `$OPENENTUNE_BUILD/secondary.ifs.hook`.  **Only flash this to
+`/prog1/secondary.ifs`; leave `/prog2/secondary.ifs` stock.**
+
+## 6. Toolchain and build notes
+
+* QNX 6.5 headers leak `size_t` into several third-party headers, hence
+  `-include stddef.h`.
+* `PTHREAD_ONCE_INIT` is an unsigned brace initializer on QNX 6.5; Boost.Asio
+  trips `-Wnarrowing`, so C++ builds use `-Wno-narrowing`.
+* aasdk TLS needs mbedTLS's X.509 timezone patch; without it the Android Auto
+  head-unit certificate fails to parse at runtime (`MBEDTLS_ERR_X509_INVALID_DATE`).
+* The target has no usable Screen headers or linkable `libscreen`; the
+  generated import stub stands in at link time.
+* `libscreen.local` or other proprietary runtime files are not built here.
+* Rebuild individual components after changes:
+
+```sh
+source scripts/env.sh
+scripts/build-libavc.sh
+scripts/build-aasdk.sh
+scripts/build-aa-app.sh
+scripts/package-payload.sh
+```
