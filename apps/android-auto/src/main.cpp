@@ -949,6 +949,9 @@ struct AcuaRegEntry {
 
 sigjmp_buf g_acuaJmp;
 std::mutex g_acuaBootstrapMutex;
+unsigned g_acuaGotfixBase = 0;
+std::mutex g_vehiclePidMutex;
+int g_vehiclePid = 0;
 volatile sig_atomic_t g_acuaGuard = 0;
 volatile sig_atomic_t g_acuaGuardThread = 0;
 volatile sig_atomic_t g_acuaFaulted = 0;
@@ -1049,6 +1052,32 @@ int acuaReadRegs(int pid, AcuaRegEntry *out, int max) {
 }
 
 bool acuaPidLooksLikeVehicle(int pid) {
+  int fd = acuaAsOpen(pid);
+  if (fd < 0) {
+    return false;
+  }
+  unsigned char c[4];
+  unsigned char b[8];
+  bool ok = false;
+  if (acuaAsRead(fd, kAcuaRegCount, c, 4)) {
+    unsigned cnt;
+    memcpy(&cnt, c, 4);
+    if (cnt > 0 && cnt <= (unsigned)kAcuaRegMax &&
+        acuaAsRead(fd, kAcuaRegBase, b, 8)) {
+      unsigned group;
+      unsigned short pno;
+      memcpy(&group, b, 4);
+      memcpy(&pno, b + 4, 2);
+      ok = (group == kAcuaCmdTouch || group == kAcuaCmdKey ||
+            group == 0x80000042u) &&
+           pno != 0;
+    }
+  }
+  close(fd);
+  return ok;
+}
+
+bool acuaRegsLookLikeVehicle(int pid) {
   AcuaRegEntry e[kAcuaRegMax];
   int n = acuaReadRegs(pid, e, kAcuaRegMax);
   if (n <= 0) {
@@ -1062,20 +1091,19 @@ bool acuaPidLooksLikeVehicle(int pid) {
 }
 
 int acuaFindVehiclePid() {
-  FILE *f = popen("pidin ar 2>/dev/null", "r");
+  std::lock_guard<std::mutex> lock(g_vehiclePidMutex);
   int pid = 0;
-  if (f) {
-    char line[256];
-    while (fgets(line, sizeof(line), f)) {
-      if (strstr(line, "vehicle.exe")) {
-        pid = atoi(line);
-        break;
-      }
+
+  /* vehicle.exe never restarts on this head unit, so after the first lookup
+   * the PID can be reused.  Validate it cheaply in case the process went
+   * away, then rescan /proc directly.  Spawning "pidin ar" via popen blocked
+   * the touch/key listener threads for tens of milliseconds on every
+   * projection re-entry. */
+  if (g_vehiclePid > 0) {
+    if (acuaRegsLookLikeVehicle(g_vehiclePid)) {
+      return g_vehiclePid;
     }
-    pclose(f);
-  }
-  if (pid > 0) {
-    return pid;
+    g_vehiclePid = 0;
   }
 
   DIR *d = opendir("/proc");
@@ -1092,6 +1120,22 @@ int acuaFindVehiclePid() {
       }
     }
     closedir(d);
+  }
+  if (pid <= 0) {
+    FILE *f = popen("pidin ar 2>/dev/null", "r");
+    if (f) {
+      char line[256];
+      while (fgets(line, sizeof(line), f)) {
+        if (strstr(line, "vehicle.exe")) {
+          pid = atoi(line);
+          break;
+        }
+      }
+      pclose(f);
+    }
+  }
+  if (pid > 0) {
+    g_vehiclePid = pid;
   }
   return pid;
 }
@@ -1327,12 +1371,6 @@ class AcuaTouchSource
       return;
     }
 
-    drainStale();
-    if (g_acuaFaulted) {
-      cleanup(true);
-      return;
-    }
-
     takeoverNative();
     if (g_acuaFaulted) {
       cleanup(true);
@@ -1406,9 +1444,12 @@ class AcuaTouchSource
     }
 
     base_ = (unsigned)dlsym(H_, "_sys_GetPno") - kAcuaOffGetPno;
-    if (acua_gotfix_apply(H_, base_) < 0) {
-      logf("touch: GOT repair failed (base 0x%08x)", base_);
-      return;
+    if (base_ != g_acuaGotfixBase) {
+      if (acua_gotfix_apply(H_, base_) < 0) {
+        logf("touch: GOT repair failed (base 0x%08x)", base_);
+        return;
+      }
+      g_acuaGotfixBase = base_;
     }
 
     setup_ = reinterpret_cast<fn_setup>(dlsym(H_, "_sys_SetupMM21API"));
@@ -1931,9 +1972,12 @@ class AcuaKeySource {
     }
 
     base_ = (unsigned)dlsym(H_, "_sys_GetPno") - kAcuaOffGetPno;
-    if (acua_gotfix_apply(H_, base_) < 0) {
-      logf("keys: GOT repair failed (base 0x%08x)", base_);
-      return;
+    if (base_ != g_acuaGotfixBase) {
+      if (acua_gotfix_apply(H_, base_) < 0) {
+        logf("keys: GOT repair failed (base 0x%08x)", base_);
+        return;
+      }
+      g_acuaGotfixBase = base_;
     }
 
     setup_ = reinterpret_cast<fn_setup>(dlsym(H_, "_sys_SetupMM21API"));
