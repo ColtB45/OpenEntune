@@ -29,8 +29,9 @@ class ScreenVideo {
   ScreenVideo();
   ~ScreenVideo();
 
-  /* Creates the window and the decoder.  Safe to call twice. */
-  bool init(int width = 800, int height = 480);
+  /* Creates the window and the decoder.  Safe to call twice.
+   * visible=false creates the window hidden (e.g., when focus is native). */
+  bool init(int width = 800, int height = 480, bool visible = true);
 
   /* Feeds Annex-B H.264 bytes (codec config or media frames). */
   void feed(const uint8_t *data, size_t size);
@@ -45,7 +46,7 @@ class ScreenVideo {
   int frames() const { return frames_; }
 
  private:
-  bool createWindow();
+  bool createWindow(bool visible);
   bool startDecoder();
   bool decodeHeader();
   void decodePending();

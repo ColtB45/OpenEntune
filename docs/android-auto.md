@@ -12,7 +12,9 @@ and physical buttons.
   the phone.
 * Software H.264 decode on two Cortex-A15 cores (`AA_VIDEO_CORES=1` available
   for testing) with NEON conversion to packed B,G,R,A and QNX Screen overlay at
-  Z-order `1000000` above the stock UI.
+  Z-order `1000000` above the stock UI. Decode, colour conversion, and Screen
+  posting run on a dedicated video worker thread so touch, USB, and protocol
+  handling stay responsive while complex frames render.
 * 48 kHz stereo media audio and 16/48 kHz mono guidance audio on card 1/dev 1
   software mixer with low CPU/memory usage and bounded queue.
 * 16 kHz mono microphone upstream through Sound.exe VoiceIn/ECNR (ALSA

@@ -45,6 +45,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
 #include <memory>
 #include <mutex>
 #include <stdexcept>
@@ -262,27 +263,36 @@ class VideoSink
         capture_(getenv("AA_CAPTURE") != nullptr),
         videoStarted_(false),
         videoVisible_(false),
+        wantVisible_(true),
         focusProjected_(true),
         stopped_(false),
-        connection_(std::move(connection)) {
+        connection_(std::move(connection)),
+        workerStarted_(false),
+        workerQuit_(false) {
     service_ = std::make_shared<
         aasdk::channel::mediasink::video::VideoMediaSinkService>(
         strand_, messenger, aasdk::messenger::ChannelId::MEDIA_SINK_VIDEO);
   }
 
+  ~VideoSink() {
+    stopped_.store(true);
+    focusProjected_.store(false);
+    closeFile();
+    stopWorker();
+  }
+
   void start() {
+    startWorker();
     service_->receive(shared_from_this());
   }
 
   /* Destroy the AA Screen window (revealing the stock UI) and decoder.
    * Called on the asio thread during session teardown. */
   void stop() {
-    stopped_ = true;
-    focusProjected_ = false;
+    stopped_.store(true);
+    focusProjected_.store(false);
     closeFile();
-    video_.shutdown();
-    videoStarted_ = false;
-    videoVisible_ = false;
+    stopWorker();
   }
 
   /* Head-unit-initiated re-entry after the phone moved focus to native UI.
@@ -312,20 +322,21 @@ class VideoSink
   }
 
   /*
-   * The decoder and the Screen window are created on the first frame so
-   * that a failed display init never blocks the protocol handshake, and
-   * so the window only exists while a projection is actually running.
+   * The decoder and the Screen window are created on the video worker
+   * thread on the first frame so that display init never blocks the asio
+   * protocol/touch thread, and the window only exists while projection is
+   * actually running.
    */
-  void ensureVideo() {
-    if (videoStarted_ || stopped_) {
+  void ensureVideoOnWorker() {
+    if (videoStarted_ || stopped_.load()) {
       return;
     }
     videoStarted_ = true;
-    if (!video_.init(kDisplayWidth, kDisplayHeight)) {
+    if (!video_.init(kDisplayWidth, kDisplayHeight, wantVisible_)) {
       videoVisible_ = false;
       logf("video: display init failed; frames will be dropped");
     } else {
-      videoVisible_ = true;
+      videoVisible_ = wantVisible_;
     }
   }
 
@@ -453,10 +464,10 @@ class VideoSink
   void onMediaWithTimestampIndication(
       aasdk::messenger::Timestamp::ValueType timestamp,
       const aasdk::common::DataConstBuffer &buffer) override {
-    if (stopped_) {
+    if (stopped_.load()) {
       return;
     }
-    if (!focusProjected_) {
+    if (!focusProjected_.load()) {
       sendAck();
       service_->receive(shared_from_this());
       return;
@@ -469,28 +480,18 @@ class VideoSink
     }
 
     writeFrame(buffer);
-
-    ensureVideo();
-    if (!videoVisible_) {
-      showVideo("video frame");
-      notifyProjection(true, "video frame");
-    }
-    if (buffer.size > 0) {
-      video_.feed(buffer.cdata, buffer.size);
-    }
-
-    sendAck();
+    enqueueFrame(buffer);
     service_->receive(shared_from_this());
   }
 
   /* MEDIA_MESSAGE_CODEC_CONFIG: SPS/PPS ahead of the first frame. */
   void onMediaIndication(const aasdk::common::DataConstBuffer &buffer)
       override {
-    if (stopped_) {
+    if (stopped_.load()) {
       return;
     }
     logf("video: codec config %zu bytes", buffer.size);
-    if (!focusProjected_) {
+    if (!focusProjected_.load()) {
       sendAck();
       service_->receive(shared_from_this());
       return;
@@ -498,20 +499,13 @@ class VideoSink
     notifyProjection(true, "video config");
     writeFrame(buffer);
 
-    ensureVideo();
-    if (!videoVisible_) {
-      showVideo("video config");
-      notifyProjection(true, "video config");
-    }
-    if (buffer.size > 0) {
-      video_.feed(buffer.cdata, buffer.size);
-    }
-
     /*
      * The codec config consumes the single unacked credit, so the phone
-     * will not send frame 1 until we ack it.  The DHU acks here too.
+     * will not send frame 1 until we ack it.  The video worker acks it
+     * after feeding the config to libavc, preserving the old credit timing
+     * without blocking asio.
      */
-    sendAck();
+    enqueueFrame(buffer);
     service_->receive(shared_from_this());
   }
 
@@ -564,13 +558,159 @@ class VideoSink
   }
 
  private:
-  void notifyProjection(bool active, const char *why) {
-    if (connection_) {
-      connection_->notifyProjection(active, why);
+  enum class ControlKind { Show, Hide, Teardown };
+  struct ControlJob {
+    ControlKind kind;
+    std::string why;
+    bool done = false;
+  };
+  struct FrameJob {
+    std::vector<uint8_t> data;
+  };
+
+  void startWorker() {
+    std::lock_guard<std::mutex> lock(workerMutex_);
+    if (workerStarted_) {
+      return;
     }
+    workerQuit_ = false;
+    workerStarted_ = true;
+    workerThread_ = std::thread([this]() { workerLoop(); });
   }
 
-  void showVideo(const char *why) {
+  void stopWorker() {
+    {
+      std::lock_guard<std::mutex> lock(workerMutex_);
+      if (!workerStarted_) {
+        return;
+      }
+      workerQuit_ = true;
+    }
+    workerCv_.notify_all();
+    if (workerThread_.joinable()) {
+      workerThread_.join();
+    }
+    std::lock_guard<std::mutex> lock(workerMutex_);
+    workerStarted_ = false;
+    frameQueue_.clear();
+    controlQueue_.clear();
+  }
+
+  void enqueueFrame(const aasdk::common::DataConstBuffer &buffer) {
+    FrameJob job;
+    if (buffer.size > 0 && buffer.cdata != nullptr) {
+      job.data.assign(buffer.cdata, buffer.cdata + buffer.size);
+    }
+    {
+      std::lock_guard<std::mutex> lock(workerMutex_);
+      if (!workerStarted_ || workerQuit_) {
+        return;
+      }
+      frameQueue_.push_back(std::move(job));
+    }
+    workerCv_.notify_one();
+  }
+
+  void postAckFromWorker() {
+    auto self = shared_from_this();
+    strand_.post([self]() {
+      if (!self->stopped_.load()) {
+        self->sendAck();
+      }
+    });
+  }
+
+  void workerLoop() {
+    for (;;) {
+      std::shared_ptr<ControlJob> control;
+      FrameJob frame;
+      bool isControl = false;
+      {
+        std::unique_lock<std::mutex> lock(workerMutex_);
+        workerCv_.wait(lock, [this]() {
+          return workerQuit_ || !controlQueue_.empty() ||
+                 !frameQueue_.empty();
+        });
+        if (workerQuit_) {
+          break;
+        }
+        if (!controlQueue_.empty()) {
+          control = std::move(controlQueue_.front());
+          controlQueue_.pop_front();
+          isControl = true;
+        } else {
+          frame = std::move(frameQueue_.front());
+          frameQueue_.pop_front();
+        }
+      }
+      if (isControl) {
+        processControl(*control);
+      } else {
+        processFrame(frame);
+      }
+    }
+
+    if (videoStarted_ || video_.ready()) {
+      video_.shutdown();
+    }
+    videoStarted_ = false;
+    videoVisible_ = false;
+    wantVisible_ = true;
+    std::lock_guard<std::mutex> lock(workerMutex_);
+    frameQueue_.clear();
+    controlQueue_.clear();
+  }
+
+  void processControl(ControlJob &job) {
+    if (job.kind == ControlKind::Show) {
+      doShowVideo(job.why.c_str());
+    } else if (job.kind == ControlKind::Hide) {
+      doHideVideo(job.why.c_str());
+    } else {
+      {
+        std::lock_guard<std::mutex> lock(workerMutex_);
+        frameQueue_.clear();
+      }
+      doTeardownVideo(job.why.c_str());
+    }
+    {
+      std::lock_guard<std::mutex> lock(workerMutex_);
+      job.done = true;
+    }
+    workerCv_.notify_all();
+  }
+
+  void processFrame(FrameJob &job) {
+    if (stopped_.load()) {
+      return;
+    }
+    ensureVideoOnWorker();
+    if (!job.data.empty()) {
+      video_.feed(job.data.data(), job.data.size());
+    }
+    postAckFromWorker();
+  }
+
+  void runControl(ControlKind kind, const char *why) {
+    if (stopped_.load()) {
+      return;
+    }
+    auto job = std::make_shared<ControlJob>();
+    job->kind = kind;
+    job->why = why != nullptr ? why : "";
+    std::unique_lock<std::mutex> lock(workerMutex_);
+    if (!workerStarted_ || workerQuit_) {
+      return;
+    }
+    controlQueue_.push_back(job);
+    workerCv_.notify_all();
+    workerCv_.wait(lock, [this, &job]() {
+      return job->done || workerQuit_;
+    });
+  }
+
+  void doShowVideo(const char *why) {
+    wantVisible_ = true;
     if (videoStarted_ && video_.ready() && !videoVisible_) {
       logf("video: showing projection window (%s)", why);
       if (video_.setVisible(true)) {
@@ -579,7 +719,8 @@ class VideoSink
     }
   }
 
-  void hideVideo(const char *why) {
+  void doHideVideo(const char *why) {
+    wantVisible_ = false;
     if (videoStarted_ && video_.ready() && videoVisible_) {
       logf("video: hiding projection window (%s)", why);
       if (video_.setVisible(false)) {
@@ -588,14 +729,33 @@ class VideoSink
     }
   }
 
-  void teardownVideo(const char *why) {
-    closeFile();
+  void doTeardownVideo(const char *why) {
     if (videoStarted_ || video_.ready()) {
       logf("video: resetting projection pipeline (%s)", why);
       video_.shutdown();
     }
     videoStarted_ = false;
     videoVisible_ = false;
+    wantVisible_ = true;
+  }
+
+  void notifyProjection(bool active, const char *why) {
+    if (connection_) {
+      connection_->notifyProjection(active, why);
+    }
+  }
+
+  void showVideo(const char *why) {
+    runControl(ControlKind::Show, why);
+  }
+
+  void hideVideo(const char *why) {
+    runControl(ControlKind::Hide, why);
+  }
+
+  void teardownVideo(const char *why) {
+    closeFile();
+    runControl(ControlKind::Teardown, why);
   }
   /*
    * `Ack.ack` is a credit count, not a frame counter: with
@@ -653,10 +813,19 @@ class VideoSink
   bool capture_;
   bool videoStarted_;
   bool videoVisible_;
-  bool focusProjected_;
-  bool stopped_;
+  bool wantVisible_;
+  std::atomic<bool> focusProjected_;
+  std::atomic<bool> stopped_;
   std::shared_ptr<ConnectionState> connection_;
   aa::ScreenVideo video_;
+
+  std::mutex workerMutex_;
+  std::condition_variable workerCv_;
+  std::thread workerThread_;
+  bool workerStarted_;
+  bool workerQuit_;
+  std::deque<FrameJob> frameQueue_;
+  std::deque<std::shared_ptr<ControlJob>> controlQueue_;
 };
 
 /*

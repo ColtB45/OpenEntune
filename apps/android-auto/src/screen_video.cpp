@@ -254,7 +254,7 @@ ScreenVideo::ScreenVideo()
 
 ScreenVideo::~ScreenVideo() { shutdown(); }
 
-bool ScreenVideo::init(int width, int height) {
+bool ScreenVideo::init(int width, int height, bool visible) {
   if (ready()) return true;
   if (failed_) return false;
 
@@ -266,7 +266,7 @@ bool ScreenVideo::init(int width, int height) {
     return false;
   }
 
-  if (!createWindow()) {
+  if (!createWindow(visible)) {
     failed_ = true;
     return false;
   }
@@ -419,7 +419,7 @@ bool ScreenVideo::decodeHeader() {
   return true;
 }
 
-bool ScreenVideo::createWindow() {
+bool ScreenVideo::createWindow(bool visible) {
   screen_context_t ctx = nullptr;
   if (screen_create_context(&ctx, SCREEN_APPLICATION_CONTEXT) != 0) {
     logv("screen_create_context failed: errno %d", errno);
@@ -449,7 +449,7 @@ bool ScreenVideo::createWindow() {
   int fmt = SCREEN_FORMAT_RGBA8888;
   int usage = SCREEN_USAGE_WRITE | SCREEN_USAGE_NATIVE;
   int zorder = kZOrder;
-  int vis = 1;
+  int vis = visible ? 1 : 0;
 
   screen_set_window_property_iv(win, SCREEN_PROPERTY_SIZE, size);
   screen_set_window_property_iv(win, SCREEN_PROPERTY_POSITION, pos);
