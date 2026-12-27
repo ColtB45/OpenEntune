@@ -1078,8 +1078,13 @@ class Server {
     if (selectorOpen) {
       int row = selector_.handleTouch(x, y, action);
       if (row >= 0) {
-        queueAction(row == 0 ? ActionSelectAA
-                             : (row == 2 ? ActionSelectTouchDiag : ActionNone));
+        if (row == 0) {
+          queueAction(ActionSelectAA);
+        } else if (row == 1) {
+          queueAction(ActionSelectCarplay);
+        } else if (row == 2) {
+          queueAction(ActionSelectTouchDiag);
+        }
       }
       return;
     }
@@ -1092,6 +1097,9 @@ class Server {
   void onKeyBit(int bit) {
     auto now = std::chrono::steady_clock::now();
     if (bit == 35) { /* HOME */
+      /* HOME dismisses the menu, then continues its normal native/projected
+       * focus behavior. */
+      closeSelectorIfOpen();
       bool doublePress = false;
       {
         std::lock_guard<std::mutex> lock(keyMutex_);
@@ -1122,6 +1130,16 @@ class Server {
       return;
     }
     if (bit == 36) { /* APPS */
+      if (isSelectorOpen()) {
+        /* Single or double APPS dismisses the menu; consume the double-press
+         * state so the second press cannot immediately reopen it. */
+        {
+          std::lock_guard<std::mutex> lock(keyMutex_);
+          haveApps_ = false;
+        }
+        closeSelectorIfOpen();
+        return;
+      }
       bool doublePress = false;
       {
         std::lock_guard<std::mutex> lock(keyMutex_);
@@ -1142,6 +1160,25 @@ class Server {
       }
       return;
     }
+  }
+
+  bool isSelectorOpen() {
+    std::lock_guard<std::mutex> lock(stateMutex_);
+    return selectorOpen_;
+  }
+
+  bool closeSelectorIfOpen() {
+    bool wasOpen = false;
+    {
+      std::lock_guard<std::mutex> lock(stateMutex_);
+      wasOpen = selectorOpen_;
+      selectorOpen_ = false;
+    }
+    if (wasOpen) {
+      selector_.hide();
+      updateTouchRoute();
+    }
+    return wasOpen;
   }
 
   void toggleSelector() {
@@ -1187,25 +1224,15 @@ class Server {
     }
     for (int action : local) {
       if (action == ActionSelectAA) {
-        bool wasOpen;
-        {
-          std::lock_guard<std::mutex> lock(stateMutex_);
-          wasOpen = selectorOpen_;
-          selectorOpen_ = false;
-        }
-        if (wasOpen) selector_.hide();
-        updateTouchRoute();
+        bool wasOpen = closeSelectorIfOpen();
+        (void)wasOpen;
         sendToActive(MsgFocusProjected, 0, nullptr, 0);
         logf("selector: selected Android Auto");
+      } else if (action == ActionSelectCarplay) {
+        logf("selector: CarPlay is not available");
       } else if (action == ActionSelectTouchDiag) {
-        bool wasOpen;
-        {
-          std::lock_guard<std::mutex> lock(stateMutex_);
-          wasOpen = selectorOpen_;
-          selectorOpen_ = false;
-        }
-        if (wasOpen) selector_.hide();
-        updateTouchRoute();
+        bool wasOpen = closeSelectorIfOpen();
+        (void)wasOpen;
         if (app_.launchTouchDiag()) {
           touchDiagActive_ = true;
           updateTouchRoute();
@@ -1214,7 +1241,8 @@ class Server {
     }
   }
 
-  enum { ActionNone = -1, ActionSelectAA = 0, ActionSelectTouchDiag = 2 };
+  enum { ActionNone = -1, ActionSelectAA = 0, ActionSelectCarplay = 1,
+         ActionSelectTouchDiag = 2 };
 
   AcuaInputService acua_;
   VideoService video_;

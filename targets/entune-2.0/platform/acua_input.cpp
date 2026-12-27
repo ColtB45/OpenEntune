@@ -504,6 +504,24 @@ class AcuaTouchSource
     logf("touch: registered; listening for panel touches");
 
     unsigned char buf[kAcuaRcvSize];
+    /* ACUA pno queues outlive listener detach/process restarts.  Discard
+     * queued messages from an earlier session before routing live touches. */
+    int drained = 0;
+    for (int k = 0; k < 256 && !detach_.load() && !quit_.load(); ++k) {
+      int dr = -1;
+      if (!guarded("drain messages", [&]() {
+            dr = rcv_(kAcuaPno, kAcuaRcvSize, buf, 1);
+          })) {
+        break;
+      }
+      if (dr != 1) {
+        break;
+      }
+      ++drained;
+    }
+    if (drained > 0) {
+      logf("touch: drained %d stale queued message(s)", drained);
+    }
     while (!detach_.load() && !quit_.load()) {
       int r = 0;
       if (!guarded("receive", [&]() {

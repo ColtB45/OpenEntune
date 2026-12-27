@@ -246,11 +246,24 @@ void SelectorOverlay::hide() {
   if (!visible_ && window_ == nullptr) return;
   visible_ = false;
   pressedRow_ = -1;
+  /* Setting SCREEN_PROPERTY_VISIBLE=0 did not reliably remove this overlay
+   * from the panel composition.  Destroy the window/context instead; show()
+   * recreates it lazily. */
   if (window_ != nullptr) {
-    int vis = 0;
-    screen_set_window_property_iv((screen_window_t)window_,
-                                  SCREEN_PROPERTY_VISIBLE, &vis);
+    screen_destroy_window((screen_window_t)window_);
+    window_ = nullptr;
   }
+  if (context_ != nullptr) {
+    screen_destroy_context((screen_context_t)context_);
+    context_ = nullptr;
+  }
+  for (int i = 0; i < 2; ++i) {
+    buffers_[i] = nullptr;
+    pointers_[i] = nullptr;
+    strides_[i] = 0;
+  }
+  bufferCount_ = 0;
+  bufferIndex_ = 0;
   logf("selector: hidden");
 }
 
@@ -259,7 +272,7 @@ int SelectorOverlay::handleTouch(int x, int y, int action) {
   if (!visible_) return -1;
   int row = -1;
   for (int i = 0; i < 3; ++i) {
-    if (y >= kRowsY[i] && y < kRowsY[i] + kRowHeight - 12) {
+    if (y >= kRowsY[i] && y < kRowsY[i] + kRowHeight) {
       row = i;
       break;
     }

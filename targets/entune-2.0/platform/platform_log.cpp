@@ -2,10 +2,20 @@
 
 #include <pthread.h>
 #include <cstdio>
+#include <fcntl.h>
 #include <unistd.h>
 
 void logf(const char *fmt, ...) {
   static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
+  /* Never let a congested serial console block key/touch threads. */
+  static bool nonblockInit = []() {
+    int flags = fcntl(STDERR_FILENO, F_GETFL, 0);
+    if (flags >= 0) {
+      fcntl(STDERR_FILENO, F_SETFL, flags | O_NONBLOCK);
+    }
+    return true;
+  }();
+  (void)nonblockInit;
   char buffer[1024];
   va_list ap;
 
