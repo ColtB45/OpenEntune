@@ -131,8 +131,9 @@ additively; the stock UI still receives the same key events.
   stops it.  CarPlay currently launches `cp-app`'s platform shell until its
   protocol stack is implemented.  Parked Mode toggles a persisted platform
   setting (`/fs/sd0/p6/custom/openentune.conf`, default off) delivered to
-  apps via IPC; for Android Auto it enables GAL 6.0 plus synthetic
-  parked sensors on the next phone connection.
+  apps via IPC; for Android Auto it enables synthetic parked sensors on the
+  next phone connection (GAL 6.0 is always requested, with automatic 1.6
+  fallback for phones that reject or do not answer it).
 * **Single APPS** is currently ignored.
 
 `kill -USR2 <aa-app-pid>` (or equivalent) also requests projected focus when a

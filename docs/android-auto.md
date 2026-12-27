@@ -39,17 +39,22 @@ are shared services owned by the `openentuned` platform daemon
   and restores projection touch afterwards; double HOME or double APPS stops
   it.  The selector window is destroyed on hide and recreated on show so the
   panel reliably clears it.
+* **GAL negotiation:** `aa-app` always requests GAL protocol 6.0.  Modern
+  phones negotiate 6.x and use the modern/PDK-6 path; if a phone rejects 6.0,
+  fails before auth, or does not answer the version request within 3 seconds,
+  `aa-app` reconnects once with the legacy 1.6 request and remembers that
+  fallback until the session authenticates or the phone is unplugged.
 * The selector's **PARKED MODE** row toggles a platform-wide setting (off by
   default, persisted in `/fs/sd0/p6/custom/openentune.conf`).  It applies to
-  the next phone connection.  When enabled, `aa-app` requests GAL protocol
-  6.0 and advertises speed/parking-brake/gear sensors reporting
+  the next phone connection and only controls sensor reporting.  When
+  enabled, `aa-app` advertises speed/parking-brake/gear sensors reporting
   speed=0, parking brake engaged and gear=PARK, in addition to the existing
-  driving-status/night-mode sensors.  This makes Android Auto treat the head
-  unit as video-app capable so parked-only apps (Morphe YouTube, games) can
-  appear while the option is enabled.  It is synthetic parked state: enable
-  only for parked use; leaving it on ignores real vehicle motion.  The
-  setting is also delivered over platform IPC (`MsgParkedMode`) for future
-  CarPlay use.
+  driving-status/night-mode sensors.  Combined with a GAL 6.x negotiation,
+  this lets Android Auto treat the head unit as parked and video-app capable
+  so parked-only apps (Morphe YouTube, games) can appear.  It is synthetic
+  parked state: enable only for parked use; leaving it on ignores real
+  vehicle motion.  The setting is also delivered over platform IPC
+  (`MsgParkedMode`) for future CarPlay use.
 * Newly attached phones preempt the active session: `openentuned` stops the
   app child, resets the old AOAP accessory device, handshakes the new phone,
   and restarts `aa-app`.

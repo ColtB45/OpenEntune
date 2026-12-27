@@ -58,9 +58,10 @@ Applies to `$OPENENTUNE_TP/aasdk`.
 `ControlServiceChannel::sendVersionRequest()` used the compile-time
 `AASDK_MAJOR`/`AASDK_MINOR` (1.6) unconditionally.  The patch allows the
 `AA_GAL_VERSION` environment variable (for example `6.0`) to override the
-requested GAL version.  `aa-app` sets it to `6.0` for a session started with
-the platform "parked mode" menu setting enabled, which is what makes Android
-Auto treat the head unit as video-app capable; the default remains 1.6.
+requested GAL version.  `aa-app` requests `6.0` for every session and falls
+back to `1.6` only for phones that reject/do not answer GAL 6.0; the default
+remains 1.6.  Negotiating GAL 6.x is what makes Android Auto treat the head
+unit as video-app capable independent of Parked Mode.
 
 ### `aasdk-gal-compat.patch`
 

@@ -216,6 +216,11 @@ struct ConnectionState {
   std::string projectionReason;
   uint64_t projectionRevision = 0;
 
+  /* GAL version negotiation outcome for this session. */
+  std::atomic<bool> galRequestedNew{false};
+  std::atomic<bool> galAuthenticated{false};
+  std::atomic<bool> galFallbackNeeded{false};
+
   void notifyDisconnected(const char *why) {
     {
       std::lock_guard<std::mutex> lock(mutex);
@@ -1732,6 +1737,7 @@ class Session : public aasdk::channel::control::IControlServiceChannelEventHandl
         microphoneStrand_(ioService),
         playbackStrand_(ioService),
         pingTimer_(ioService),
+        versionTimer_(ioService),
         handshakeRounds_(0) {
   }
 
@@ -1847,12 +1853,12 @@ class Session : public aasdk::channel::control::IControlServiceChannelEventHandl
   }
 
   /* Platform menu "parked mode" setting changed.  Sensor values update
-   * live when the sensors were advertised; the GAL version/eligibility
-   * change applies on the next phone connection. */
+   * live when the sensors were advertised; advertising new sensors requires
+   * the next phone connection. */
   void onPlatformParkedMode(bool enabled) {
     const bool previous = parkedMode_.exchange(enabled);
     if (previous == enabled) return;
-    logf("session: parked mode %s (sensor values live; reconnect to apply eligibility)",
+    logf("session: parked mode %s (sensor values live; reconnect to advertise sensors)",
          enabled ? "on" : "off");
     auto self = shared_from_this();
     sensorStrand_.post([self, enabled]() {
@@ -1880,7 +1886,7 @@ class Session : public aasdk::channel::control::IControlServiceChannelEventHandl
   }
 
   /* Build the stack on top of an already-resolved AOAP device handle. */
-  bool start(aasdk::usb::DeviceHandle handle) {
+  bool start(aasdk::usb::DeviceHandle handle, bool legacyGal) {
     logf("AOAP device resolved; bringing up transport");
 
     try {
@@ -1955,13 +1961,19 @@ class Session : public aasdk::channel::control::IControlServiceChannelEventHandl
 
       const bool parked = platform_ && platform_->parkedMode();
       parkedMode_.store(parked);
-      if (parked) {
-        setenv("AA_GAL_VERSION", "6.0", 1);
+      legacyGal_ = legacyGal;
+      requestedMajor_ = legacyGal ? 1 : 6;
+      requestedMinor_ = legacyGal ? 6 : 0;
+      connection_->galRequestedNew.store(!legacyGal);
+      if (legacyGal) {
+        setenv("AA_GAL_VERSION", "1.6", 1);
       } else {
-        unsetenv("AA_GAL_VERSION");
+        setenv("AA_GAL_VERSION", "6.0", 1);
       }
-      logf("session: parked mode %s (GAL request %s)",
-           parked ? "on" : "off", parked ? "6.0" : "1.6");
+      logf("session: parked mode %s (GAL request %u.%u%s)",
+           parked ? "on" : "off", (unsigned)requestedMajor_,
+           (unsigned)requestedMinor_,
+           legacyGal ? ", legacy fallback" : "");
 
       sensorSource_ = std::make_shared<SensorSource>(
           ioService_, sensorStrand_, messenger_, parked, parked);
@@ -2001,25 +2013,42 @@ class Session : public aasdk::channel::control::IControlServiceChannelEventHandl
   void onVersionResponse(uint16_t majorCode, uint16_t minorCode,
                          aap_protobuf::shared::MessageStatus status) override {
     /* aasdk hands us the raw little-endian halves of the big-endian
-     * response, so 1.7 arrives as 256/1792.  Swap for the log only. */
-    logf("version response %u.%u status %d",
-         (unsigned)((majorCode >> 8) | (majorCode << 8)),
-         (unsigned)((minorCode >> 8) | (minorCode << 8)), (int)status);
+     * response, so 1.7 arrives as 256/1792.  Swap them for comparisons. */
+    const uint16_t major =
+        (uint16_t)((majorCode >> 8) | (majorCode << 8));
+    const uint16_t minor =
+        (uint16_t)((minorCode >> 8) | (minorCode << 8));
+    versionAnswered_ = true;
+    versionTimer_.cancel();
+    logf("version response %u.%u status %d (requested %u.%u)",
+         (unsigned)major, (unsigned)minor, (int)status,
+         (unsigned)requestedMajor_, (unsigned)requestedMinor_);
 
-    if (status == aap_protobuf::shared::MessageStatus::STATUS_SUCCESS) {
-      try {
-        bool complete = cryptor_->doHandshake();
-        logf("TLS: doHandshake -> %d (0 = wants peer data)",
-             (int)complete);
-
-        auto clientHello = cryptor_->readHandshakeBuffer();
-        logf("TLS: client hello %zu bytes", clientHello.size());
-        sendHandshake(std::move(clientHello));
-      } catch (const std::exception &e) {
-        logf("TLS: handshake start failed: %s", e.what());
-      }
-    } else {
+    if (status != aap_protobuf::shared::MessageStatus::STATUS_SUCCESS) {
       logf("phone rejected our protocol version");
+      if (requestedMajor_ >= 6) {
+        connection_->galFallbackNeeded.store(true);
+        connection_->notifyDisconnected("GAL 6.0 rejected");
+      } else {
+        connection_->notifyDisconnected("legacy GAL rejected");
+      }
+      return;
+    }
+
+    logf("version negotiated %u.%u (%s protocol)", (unsigned)major,
+         (unsigned)minor,
+         major >= 6 ? "modern/GAL6" : "legacy");
+
+    try {
+      bool complete = cryptor_->doHandshake();
+      logf("TLS: doHandshake -> %d (0 = wants peer data)",
+           (int)complete);
+
+      auto clientHello = cryptor_->readHandshakeBuffer();
+      logf("TLS: client hello %zu bytes", clientHello.size());
+      sendHandshake(std::move(clientHello));
+    } catch (const std::exception &e) {
+      logf("TLS: handshake start failed: %s", e.what());
     }
 
     controlChannel_->receive(shared_from_this());
@@ -2036,6 +2065,8 @@ class Session : public aasdk::channel::control::IControlServiceChannelEventHandl
       logf("TLS: doHandshake -> %d", (int)complete);
 
       if (complete) {
+        authenticated_ = true;
+        connection_->galAuthenticated.store(true);
         aap_protobuf::service::control::message::AuthResponse auth;
         auth.set_status(aap_protobuf::shared::MessageStatus::STATUS_SUCCESS);
 
@@ -2297,6 +2328,9 @@ class Session : public aasdk::channel::control::IControlServiceChannelEventHandl
   void onChannelError(const aasdk::error::Error &e) override {
     logf("control channel error: %s", e.what());
     if (!stopping_.load() && connection_) {
+      if (requestedMajor_ >= 6 && !authenticated_) {
+        connection_->galFallbackNeeded.store(true);
+      }
       connection_->notifyDisconnected("control channel error");
     }
   }
@@ -2550,6 +2584,20 @@ class Session : public aasdk::channel::control::IControlServiceChannelEventHandl
   }
 
   void sendVersionRequest() {
+    versionTimer_.expires_from_now(boost::posix_time::milliseconds(3000));
+    auto self = shared_from_this();
+    versionTimer_.async_wait(controlStrand_.wrap(
+        [self](const boost::system::error_code &ec) {
+          if (ec || self->versionAnswered_) return;
+          logf("version response timeout (requested %u.%u)",
+               (unsigned)self->requestedMajor_,
+               (unsigned)self->requestedMinor_);
+          if (self->requestedMajor_ >= 6) {
+            self->connection_->galFallbackNeeded.store(true);
+          }
+          self->connection_->notifyDisconnected("version response timeout");
+        }));
+
     auto promise = aasdk::channel::SendPromise::defer(controlStrand_);
     promise->then(
         [this]() { logf("version request sent"); },
@@ -2570,6 +2618,7 @@ class Session : public aasdk::channel::control::IControlServiceChannelEventHandl
   }
 
   void doShutdownIo() {
+    versionTimer_.cancel();
     if (pingRunning_) {
       pingTimer_.cancel();
       pingRunning_ = false;
@@ -2635,6 +2684,12 @@ class Session : public aasdk::channel::control::IControlServiceChannelEventHandl
 
   boost::asio::deadline_timer pingTimer_;
   bool pingRunning_ = false;
+  boost::asio::deadline_timer versionTimer_;
+  bool versionAnswered_ = false;
+  bool authenticated_ = false;
+  bool legacyGal_ = false;
+  uint16_t requestedMajor_ = 1;
+  uint16_t requestedMinor_ = 6;
 
   int handshakeRounds_;
   bool channelsOpened_ = false;
@@ -2887,6 +2942,7 @@ int main(int argc, char **argv) {
 
   std::shared_ptr<Session> session;
   std::shared_ptr<ConnectionState> connection;
+  bool legacyGalFallback = false;
   uint64_t seenProjectionRevision = 0;
   auto delivery = std::make_shared<HubDelivery>();
 
@@ -2936,6 +2992,18 @@ int main(int argc, char **argv) {
       if (disconnected) {
         logf("session: phone disconnected (%s)",
              reason.empty() ? "unknown" : reason.c_str());
+        if (reason == "USB device removed") {
+          /* A physical unplug/replug gets a fresh GAL attempt. */
+          legacyGalFallback = false;
+        } else if (connection->galFallbackNeeded.load()) {
+          legacyGalFallback = true;
+          logf("session: retrying this phone with GAL 1.6 fallback");
+        } else if (connection->galAuthenticated.load()) {
+          legacyGalFallback = false;
+        } else if (connection->galRequestedNew.load()) {
+          legacyGalFallback = true;
+          logf("session: GAL 6.0 session ended before auth; retrying with 1.6 fallback");
+        }
         clearActiveConnection(connection);
         {
           std::lock_guard<std::mutex> lock(g_callbackMutex);
@@ -3039,7 +3107,7 @@ int main(int argc, char **argv) {
     logf("hub: AOAP device ready");
     auto newSession = std::make_shared<Session>(
         usbWrapper, ioService, newConnection, platform);
-    if (!newSession->start(std::move(handle))) {
+    if (!newSession->start(std::move(handle), legacyGalFallback)) {
       logf("session: setup failed; retrying USB discovery");
       clearActiveConnection(newConnection);
       newSession->beginShutdown();
