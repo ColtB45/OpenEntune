@@ -113,9 +113,10 @@ Output: `$OPENENTUNE_BUILD/tools/touch_diag`.
 ./touch_diag --regtest         # verify snapshot/unregister/restore path
 ```
 
-Exit is automatic after the timeout, after `Ctrl-C`/`SIGTERM`, or after the
-edge gesture L R L R L R (alternating far-left and far-right taps within
-two seconds).
+Exit is automatic after the timeout, after `Ctrl-C`/`SIGTERM`, or after a
+double-press of `HOME` or `APPS` within 500 ms.  When launched by
+`openentuned` (without `-k`), `touch_diag` continues to display key presses
+and the daemon also stops it on double `HOME`/`APPS`.
 
 ### Options
 

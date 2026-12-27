@@ -347,8 +347,7 @@ class AppHost {
     }
     pid_t pid = -1;
     char *argv[] = { (char *)touchDiagPath_.c_str(), (char *)"120",
-                     (char *)"0x7f04", (char *)"2000000", (char *)"-k",
-                     (char *)nullptr };
+                     (char *)"0x7f04", (char *)"2000000", (char *)nullptr };
     int rc = posix_spawn(&pid, touchDiagPath_.c_str(), nullptr, nullptr, argv,
                          environ);
     if (rc != 0) {
@@ -1097,9 +1096,6 @@ class Server {
   void onKeyBit(int bit) {
     auto now = std::chrono::steady_clock::now();
     if (bit == 35) { /* HOME */
-      /* HOME dismisses the menu, then continues its normal native/projected
-       * focus behavior. */
-      closeSelectorIfOpen();
       bool doublePress = false;
       {
         std::lock_guard<std::mutex> lock(keyMutex_);
@@ -1111,6 +1107,18 @@ class Server {
           lastHome_ = now;
         }
       }
+      if (app_.touchDiagRunning()) {
+        if (doublePress) {
+          logf("keys: HOME double press -> stopping touch_diag");
+          app_.killTouchDiag();
+        } else {
+          logf("keys: HOME press ignored (touch_diag active)");
+        }
+        return;
+      }
+      /* HOME dismisses the menu, then continues its normal native/projected
+       * focus behavior. */
+      closeSelectorIfOpen();
       if (doublePress) {
         logf("keys: HOME double press -> requesting projected focus");
         sendToActive(MsgFocusProjected, 0, nullptr, 0);

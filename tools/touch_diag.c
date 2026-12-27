@@ -31,9 +31,9 @@
  *   --poll <us>      poll interval in microseconds, default 5000.
  *   -h, --help       print this screen.
  *
- * exit gesture: tap the far left edge, then the far right, alternating,
- * six times inside 2 s (L R L R L R).  Any other tap restarts the
- * count.  Ctrl-C / SIGTERM also stop it.
+ * exit: double-press HOME or APPS within 500 ms, or Ctrl-C / SIGTERM.
+ * When launched with keys disabled (-k), the OpenEntune daemon handles
+ * the double-press exit instead.
  *
  * What it does
  *
@@ -382,21 +382,6 @@ static long g_t0;
 static int tr_x[TRAIL], tr_y[TRAIL], tr_s[TRAIL];
 static int tr_n, tr_head;
 
-/* ---- exit gesture ---------------------------------------------------
- *
- * Six alternating edge taps inside two seconds: L R L R L R.  A tap is
- * "edge" when it lands in the outer 80 px of either side.  Any tap that
- * is not the expected next edge (including a centre tap) restarts the
- * count, so ordinary use cannot trip it by accident. */
-#define EDGE_W   80
-#define GX_TAPS  6
-#define GX_MS    2000
-
-static int  gx_n;       /* accepted taps so far */
-static int  gx_next;    /* 0 = expect left, 1 = expect right */
-static long gx_t0;      /* time of the first accepted tap */
-static int  gx_fired;
-
 static const char *state_name(int s)
 {
     switch (s) {
@@ -445,6 +430,12 @@ static int  g_nkey;
 static int  g_key_bit = -1;
 static int  g_key_down;
 static char g_key_name[24] = "---";
+
+/* Double-press HOME or APPS exits the diagnostic. */
+#define EXIT_KEY_MS 500
+static int  g_exit_last_bit = -1;
+static long g_exit_last_ms;
+static int  g_exit_key_fired;
 
 static const char *key_name(int bit)
 {
@@ -504,6 +495,22 @@ static int handle_key(const unsigned char *buf, int quiet)
         }
         g_key_bit = bit;
         g_key_down = 1;
+
+        if (bit == 35 || bit == 36) {
+            long now = ms();
+            if (g_exit_last_bit == bit &&
+                now - g_exit_last_ms <= EXIT_KEY_MS) {
+                g_exit_key_fired = 1;
+                stop_flag = 1;
+                g_exit_last_bit = -1;
+                printf("exit: double %s\n", key_name(bit));
+            } else {
+                g_exit_last_bit = bit;
+                g_exit_last_ms = now;
+            }
+        } else {
+            g_exit_last_bit = -1;
+        }
     }
 
     if (!quiet)
@@ -761,14 +768,8 @@ static void render_rest(unsigned short pno)
     rect(0, SCR_H - 26, 1, 26, 70, 82, 104);
     text(10, SCR_H - 20, 1, ft.bar, 170, 180, 200);
 
-    /* exit gesture: progress once started, hint otherwise */
-    if (gx_n > 0) {
-        char gb[24];
-        sprintf(gb, "EXIT %d/6", gx_n);
-        text(330, SCR_H - 20, 1, gb, 255, 210, 120);
-    } else {
-        text(330, SCR_H - 20, 1, "EXIT L R L R L R", 120, 130, 150);
-    }
+    /* exit hint */
+    text(330, SCR_H - 20, 1, "EXIT 2X HOME/APPS", 120, 130, 150);
 
     /* credit, right justified */
     {
@@ -1109,35 +1110,6 @@ static int handle_msg(const unsigned char *buf, int quiet)
 
     g_rate_cnt++;
 
-    /* exit gesture: only a press starts a tap */
-    if (g_state == 2) {
-        long t = ms();
-        int side = g_x < EDGE_W ? 0
-                 : (g_x > SCR_W - 1 - EDGE_W ? 1 : -1);
-
-        if (side < 0 || (gx_n > 0 && t - gx_t0 > GX_MS))
-            gx_n = 0;
-
-        if (side >= 0) {
-            if (gx_n == 0) {
-                gx_n = 1;
-                gx_next = 1;
-                gx_t0 = t;
-            } else if (side == gx_next) {
-                gx_n++;
-                gx_next ^= 1;
-            } else {
-                gx_n = 0;
-            }
-        }
-
-        if (gx_n >= GX_TAPS && !gx_fired) {
-            gx_fired = 1;
-            stop_flag = 1;
-            printf("exit gesture: %d alternating edge taps\n", gx_n);
-        }
-    }
-
     if (!quiet)
         printf("[%5ld ms] %-7s X=%3d Y=%3d  pay=%02x%02x%02x"
                "%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x"
@@ -1202,10 +1174,10 @@ static void usage(const char *prog)
 "  visible.  Key listeners cannot be unregistered, so the entry is\n"
 "  left in place and reused on the next run.\n"
 "\n"
-"exit gesture\n"
-"  Tap the far left edge, then the far right, alternating, six times\n"
-"  within 2 s: L R L R L R.  Any other tap restarts the count.\n"
-"  Ctrl-C / SIGTERM also stop it.\n",
+"exit\n"
+"  Double-press HOME or APPS within 500 ms, or send Ctrl-C / SIGTERM.\n"
+"  When launched with -k, the OpenEntune daemon stops it on double\n"
+"  HOME or double APPS instead.\n",
         prog);
 }
 
@@ -1757,9 +1729,9 @@ int main(int argc, char **argv)
         if (!block) usleep(poll_us);
     }
 
-    if (gx_fired)      printf("exit gesture; shutting down\n");
-    else if (stop_flag) printf("signal received; shutting down\n");
-    else               printf("timeout reached; shutting down\n");
+    if (g_exit_key_fired) printf("double key exit; shutting down\n");
+    else if (stop_flag)   printf("signal received; shutting down\n");
+    else                  printf("timeout reached; shutting down\n");
 
 
 cleanup:

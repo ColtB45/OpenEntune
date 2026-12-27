@@ -33,8 +33,9 @@ are shared services owned by the `openentuned` platform daemon
 * Double APPS opens the daemon selector (Android Auto, CarPlay placeholder,
   Touch Diagnostic).  Single or double APPS dismisses the menu; HOME dismisses
   the menu and then performs its normal native/projected focus action.
-  Selecting Touch Diagnostic launches `touch_diag` on pno `0x7f04` with touch
-  restored afterwards; double APPS again stops it.  The selector window is
+  Selecting Touch Diagnostic launches `touch_diag` on pno `0x7f04` (with
+  keys enabled so key presses are shown) and restores projection touch
+  afterwards; double HOME or double APPS stops it.  The selector window is
   destroyed on hide and recreated on show so the panel reliably clears it.
 * Newly attached phones preempt the active session: `openentuned` stops the
   app child, resets the old AOAP accessory device, handshakes the new phone,
