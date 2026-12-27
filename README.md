@@ -10,8 +10,10 @@ The platform daemon (`openentuned`) owns ACUA touch/keys, focus/selector,
 QNX Screen video decode/presentation, ALSA playback, Sound.exe microphone
 capture, and USB phone arbitration.  The first app is **Android Auto**
 (`aa-app`, native ARMv7 C++ over USB/AOAP using aasdk, mbedTLS, protobuf, and
-the shared platform services).  CarPlay and a backup-camera app are reserved
-placeholders only.
+the shared platform services).  **CarPlay** (`cp-app`, separate GPLv3
+component) is under wired bring-up: the protocol core (crypto/plist/lockdown/
+iAP2/AirPlay/NCM/lwIP/media/input) and bench probes are implemented and host-
+tested, but raw USB transport wiring and an end-to-end iPhone session remain.  A backup-camera app remains a placeholder only.
 
 ## Support status
 
@@ -20,7 +22,7 @@ placeholders only.
 | **Entune 2.0** — Panasonic 13.5CY (`13TDANNA-DA11`, Toyota `86100-35412`, CQ-XT15EAAJ) | **Verified** |
 | Android Auto app on Entune 2.0 | **Working / verified** |
 | Other Entune generations | **Unsupported / not implemented** |
-| Apple CarPlay | **Not implemented** (placeholder directory only) |
+| Apple CarPlay (`cp-app`) | **Bring-up** — GPLv3 wired protocol core + probes; USB transport wiring pending |
 | Backup camera app | **Not implemented** (placeholder directory only) |
 
 Only the Entune 2.0 target is validated.  Do not assume APIs, filesystem
@@ -32,7 +34,7 @@ to other Entune generations.
 ```
 apps/
   android-auto/         Working Android Auto head-unit app (sources + README)
-  carplay/              Placeholder; no CarPlay implementation
+  carplay/              cp-app (GPLv3 CarPlay client shell + Phase 1 probes)
   backup-camera/        Placeholder; no backup-camera implementation
 framework/              Shared app/platform contracts and platform IPC client
 targets/
@@ -99,3 +101,8 @@ The resulting binaries, payload tree, and hooked IFS image are written under
 Reverse engineering and integration here are intended for interoperability and
 personal use on hardware you own.  Firmware images, vendor binaries, extracted
 libraries, and dumps are not redistributed by OpenEntune.
+
+`apps/carplay/` (`cp-app`) is a separate **GPL-3.0-only** component; see
+[apps/carplay/README.md](apps/carplay/README.md) and
+[apps/carplay/NOTICE.md](apps/carplay/NOTICE.md).  Its PolyForm
+Noncommercial-free dependency boundary is deliberate for future wireless work.

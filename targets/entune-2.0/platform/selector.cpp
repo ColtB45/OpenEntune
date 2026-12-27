@@ -16,10 +16,10 @@ namespace {
 
 constexpr int kWidth = 800;
 constexpr int kHeight = 480;
-constexpr int kRowHeight = 72;
-constexpr int kRowsY[3] = {150, 230, 310};
+constexpr int kRowHeight = 64;
+constexpr int kRowsY[4] = {132, 200, 268, 336};
 constexpr const char *kRows[3] = {
-    "ANDROID AUTO", "CARPLAY (NOT AVAILABLE)", "TOUCH DIAGNOSTIC"};
+    "ANDROID AUTO", "CARPLAY", "TOUCH DIAGNOSTIC"};
 
 struct Glyph {
   char c;
@@ -202,18 +202,27 @@ void SelectorOverlay::draw(const std::string &status) {
 
   fillRect(dst, stridePx, 0, 0, kWidth, kHeight, bgra(10, 14, 20));
   fillRect(dst, stridePx, 0, 0, kWidth, 86, bgra(24, 92, 150));
-  drawText(36, 26, "OPENENTUNE", 3, bgra(245, 248, 255));
-  drawText(36, 104, status.c_str(), 2, bgra(160, 200, 230));
+  drawText(36, 22, "OPENENTUNE", 3, bgra(245, 248, 255));
+  drawText(36, 86, status.c_str(), 2, bgra(160, 200, 230));
 
-  for (int row = 0; row < 3; ++row) {
+  for (int row = 0; row < 4; ++row) {
     int y = kRowsY[row];
     bool enabled = row != 1;
     uint32_t bg = enabled ? bgra(32, 48, 68) : bgra(28, 30, 34);
     uint32_t fg = enabled ? bgra(240, 245, 255) : bgra(120, 126, 136);
+    if (row == 3) {
+      bg = parkedMode_ ? bgra(32, 96, 72) : bg;
+      fg = parkedMode_ ? bgra(240, 255, 245) : bgra(220, 230, 240);
+    }
     fillRect(dst, stridePx, 70, y, 660, kRowHeight - 12, bg);
-    drawText(110, y + 20, kRows[row], 3, fg);
+    if (row < 3) {
+      drawText(110, y + 16, kRows[row], 3, fg);
+    } else {
+      drawText(110, y + 16, parkedMode_ ? "PARKED MODE: ON" : "PARKED MODE: OFF",
+               3, fg);
+    }
   }
-  drawText(36, 440, "HOME: NATIVE/PROJECTED   DOUBLE APPS: MENU", 2,
+  drawText(36, 440, "PARKED MODE APPLIES ON NEXT CONNECTION", 2,
            bgra(150, 165, 180));
 
   int rect[4] = {0, 0, kWidth, kHeight};
@@ -225,9 +234,10 @@ void SelectorOverlay::draw(const std::string &status) {
   }
 }
 
-void SelectorOverlay::show(const std::string &status) {
+void SelectorOverlay::show(const std::string &status, bool parkedMode) {
   std::lock_guard<std::mutex> lock(mutex_);
   snprintf(status_, sizeof(status_), "%s", status.c_str());
+  parkedMode_ = parkedMode;
   if (!ensureWindow()) return;
   visible_ = true;
   pressedRow_ = -1;
@@ -238,7 +248,7 @@ void SelectorOverlay::show(const std::string &status) {
   screen_set_window_property_iv((screen_window_t)window_,
                                 SCREEN_PROPERTY_VISIBLE, &vis);
   draw(status_);
-  logf("selector: shown");
+  logf("selector: shown (parked mode %s)", parkedMode_ ? "on" : "off");
 }
 
 void SelectorOverlay::hide() {
@@ -271,7 +281,7 @@ int SelectorOverlay::handleTouch(int x, int y, int action) {
   std::lock_guard<std::mutex> lock(mutex_);
   if (!visible_) return -1;
   int row = -1;
-  for (int i = 0; i < 3; ++i) {
+  for (int i = 0; i < 4; ++i) {
     if (y >= kRowsY[i] && y < kRowsY[i] + kRowHeight) {
       row = i;
       break;

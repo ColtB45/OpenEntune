@@ -1,0 +1,194 @@
+/* cp-app: AirPlay audio stream receiver (streams 100/101/102) -> PlatformBridge PCM.
+ * SPDX-License-Identifier: GPL-3.0-only
+ *
+ * Wired CarPlay uses LPCM in RTP: 12-byte header, payload encrypted with
+ * ChaCha20-Poly1305 (AAD = header bytes 4..11, nonce = 4 zero bytes + last 8
+ * bytes of the packet) and a 64-bit little-endian counter after the tag.
+ * Samples are big-endian S16.  Output is converted to interleaved S16 at
+ * 48 kHz with the GPLv3 reference's polyphase resampler (HqResample.h) and
+ * sent to openentuned as AudioStreamMedia or AudioStreamGuidance.
+ */
+#include "media/audio/AudioReceiver.hpp"
+
+#include <algorithm>
+#include <cstring>
+#include <vector>
+
+#include "core/Compat.h"
+#include "crypto/Crypto.h"
+#include "media/audio/AudioFormat.h"
+#include "media/audio/HqResample.h"
+#include "net/Net.h"
+#include "openentune/IpcProtocol.hpp"
+#include "platform/PlatformBridge.hpp"
+#include "util/Log.hpp"
+
+namespace openentune {
+namespace carplay {
+
+struct AudioReceiver::Stream {
+  int type = 0;
+  int dataFd = -1;
+  int controlFd = -1;
+  unsigned short peerControl = 0;
+  unsigned char key[32] = {};
+  int inRate = 48000;
+  int channels = 2;
+  int outRate = 48000;
+  uint32_t stream = openentune::ipc::AudioStreamMedia;
+  std::thread thread;
+  std::atomic<bool> stop{false};
+  hqrs resampler{};
+  bool useResampler = false;
+  int16_t prevL = 0, prevR = 0;
+  bool havePrev = false;
+  uint64_t packets = 0, bad = 0;
+  unsigned char packet[8192];
+
+  ~Stream() {
+    stop.store(true);
+    if (thread.joinable()) thread.join();
+    if (dataFd >= 0) net_close(dataFd);
+    if (controlFd >= 0) net_close(controlFd);
+  }
+};
+
+namespace {
+
+struct EmitCtx {
+  std::vector<int16_t> *out;
+  int channels;
+};
+
+void emitStereo(void *ctx, int l, int r) {
+  auto *e = static_cast<EmitCtx *>(ctx);
+  if (e->channels == 1) {
+    e->out->push_back((int16_t)std::max(-32768, std::min(32767, l)));
+  } else {
+    e->out->push_back((int16_t)std::max(-32768, std::min(32767, l)));
+    e->out->push_back((int16_t)std::max(-32768, std::min(32767, r)));
+  }
+}
+
+}  // namespace
+
+AudioReceiver::AudioReceiver(PlatformBridge &platform) : platform_(platform) {}
+
+AudioReceiver::~AudioReceiver() { close(-1); }
+
+bool AudioReceiver::open(int type, const char *audioType,
+                         unsigned long long format, unsigned char connection,
+                         const unsigned char key[32], unsigned short *dataPort,
+                         unsigned short *controlPort) {
+  (void)connection;
+  if (type < 100 || type > 102) return false;
+  close(type);
+  int codec = 0, rate = 0, channels = 0;
+  if (audio_format_lpcm(format, &codec, &rate, &channels) != 0 ||
+      codec != CP_CODEC_LPCM) {
+    cpLog("audio %d: unsupported format 0x%llx", type, format);
+    return false;
+  }
+  auto *s = new Stream();
+  s->type = type;
+  s->inRate = rate;
+  s->channels = channels;
+  std::memcpy(s->key, key, 32);
+  const std::string at = audioType ? audioType : "default";
+  s->stream = (type == 101 || at != "media")
+                  ? openentune::ipc::AudioStreamGuidance
+                  : openentune::ipc::AudioStreamMedia;
+  if (s->inRate != 48000) {
+    if (hqrs_init(&s->resampler, (unsigned)s->inRate, 48000) == 0)
+      s->useResampler = true;
+  }
+  unsigned short dp = 0, cp = 0;
+  s->dataFd = net_udp(0, &dp);
+  s->controlFd = net_udp(0, &cp);
+  if (s->dataFd < 0 || s->controlFd < 0) {
+    cpLog("audio %d: no UDP ports", type);
+    delete s;
+    return false;
+  }
+  if (dataPort) *dataPort = dp;
+  if (controlPort) *controlPort = cp;
+  streams_[type - 100] = s;
+  s->thread = std::thread([this, s]() { run(s); });
+  cpLog("audio %d (%s): LPCM %u Hz %d ch -> %d Hz, ports %u/%u", type,
+        at.c_str(), (unsigned)s->inRate, s->channels, s->outRate, dp, cp);
+  return true;
+}
+
+void AudioReceiver::setControlPort(int type, unsigned short peerControlPort) {
+  if (type >= 100 && type <= 102 && streams_[type - 100])
+    streams_[type - 100]->peerControl = peerControlPort;
+}
+
+void AudioReceiver::close(int type) {
+  for (int i = 0; i < 3; ++i) {
+    if (type >= 0 && streams_[i] && streams_[i]->type != type) continue;
+    if (!streams_[i]) continue;
+    const uint32_t ipcStream = streams_[i]->stream;
+    delete streams_[i];
+    streams_[i] = nullptr;
+    platform_.resetAudio(ipcStream);
+  }
+}
+
+void AudioReceiver::process(Stream *s, const unsigned char *pkt, unsigned n) {
+  if (n < 12 + 16 + 8) return;
+  const unsigned m = n - 12 - 8;
+  unsigned char nonce[12];
+  std::memset(nonce, 0, 4);
+  std::memcpy(nonce + 4, pkt + n - 8, 8);
+  unsigned char plain[8192];
+  if (m > sizeof(plain) || aead_open(s->key, nonce, pkt + 4, 8, pkt + 12, m,
+                                     plain) != 0) {
+    if (!s->bad++) cpLog("audio %d: packet not authentic", s->type);
+    return;
+  }
+  const unsigned pcmBytes = m - 16;
+  const unsigned frameBytes = 2u * (unsigned)s->channels;
+  const unsigned frames = pcmBytes / frameBytes;
+  if (!frames) return;
+  ++s->packets;
+  if (s->packets == 1)
+    cpLog("audio %d: first packet, %u bytes, %u frames, RTP payload type %u",
+          s->type, pcmBytes, frames, pkt[1] & 0x7f);
+
+  std::vector<int16_t> out;
+  out.reserve((size_t)frames * (unsigned)s->channels * 2u + 8u);
+  EmitCtx ctx{&out, s->channels};
+  auto emitSample = [&](int l, int r) {
+    if (s->useResampler) {
+      hqrs_push(&s->resampler, l, r, emitStereo, &ctx);
+    } else {
+      emitStereo(&ctx, l, r);
+    }
+  };
+  for (unsigned i = 0; i < frames; ++i) {
+    const unsigned char *f = plain + i * frameBytes;
+    int l = (int16_t)(((unsigned)f[0] << 8) | f[1]);
+    int r = l;
+    if (s->channels > 1) r = (int16_t)(((unsigned)f[2] << 8) | f[3]);
+    emitSample(l, r);
+  }
+  if (!out.empty()) {
+    platform_.sendAudio(s->stream, (uint32_t)s->outRate,
+                        (uint32_t)s->channels,
+                        reinterpret_cast<const uint8_t *>(out.data()),
+                        out.size() * sizeof(int16_t));
+  }
+}
+
+void AudioReceiver::run(Stream *s) {
+  while (!s->stop.load()) {
+    struct net_addr from;
+    const int n = net_recvfrom(s->dataFd, s->packet, sizeof(s->packet), 50,
+                               &from);
+    if (n > 0) process(s, s->packet, (unsigned)n);
+  }
+}
+
+}  // namespace carplay
+}  // namespace openentune

@@ -13,7 +13,7 @@ SP1 on TI DRA74x.
 | `patches/start.sh-persistent-hook.patch` | Stock IFS `start.sh` patch installing the `/fs/sd0/p6/custom/boot.sh` hook; applied by `scripts/build-ifs.sh`. |
 | `patches/usblauncher.lua-android-auto.patch` | Optional stock `usblauncher.lua` ignore rules for Android Auto USB IDs. |
 | `payload/boot.sh` | Starts SSH and `openentuned` from `/fs/sd0/p6/custom` or `/map`. |
-| `platform/` | `openentuned` platform daemon: ACUA input, focus/selector, Screen/libavc video, ALSA/mic, USB arbiter, IPC server. |
+| `platform/` | `openentuned` platform daemon: ACUA input, focus/selector, Screen/libavc video, ALSA/mic, USB arbiter (launches `aa-app`/`cp-app`), IPC server. |
 | `payload/start_ssh.sh` | Brings up ASIX Ethernet at `10.1.1.47`, sets up `/dev/urandom`, authorized keys, host key, and starts Dropbear key-only. |
 
 See [docs/entune-2.0.md](../../docs/entune-2.0.md) for verified display,

@@ -30,22 +30,37 @@ are shared services owned by the `openentuned` platform daemon
   HOME hides projection and returns to native focus while keeping the
   USB/control session alive; double HOME restores projected focus (500 ms
   window).
-* Double APPS opens the daemon selector (Android Auto, CarPlay placeholder,
-  Touch Diagnostic).  Single or double APPS dismisses the menu; HOME dismisses
-  the menu and then performs its normal native/projected focus action.
-  Selecting Touch Diagnostic launches `touch_diag` on pno `0x7f04` (with
-  keys enabled so key presses are shown) and restores projection touch
-  afterwards; double HOME or double APPS stops it.  The selector window is
-  destroyed on hide and recreated on show so the panel reliably clears it.
+* Double APPS opens the daemon selector (Android Auto, CarPlay, Touch
+  Diagnostic, Parked Mode).  CarPlay currently launches `cp-app`'s platform
+  shell until the protocol stack is implemented.  Single or double APPS
+  dismisses the menu; HOME dismisses the menu and then performs its normal
+  native/projected focus action.  Selecting Touch Diagnostic launches
+  `touch_diag` on pno `0x7f04` (with keys enabled so key presses are shown)
+  and restores projection touch afterwards; double HOME or double APPS stops
+  it.  The selector window is destroyed on hide and recreated on show so the
+  panel reliably clears it.
+* The selector's **PARKED MODE** row toggles a platform-wide setting (off by
+  default, persisted in `/fs/sd0/p6/custom/openentune.conf`).  It applies to
+  the next phone connection.  When enabled, `aa-app` requests GAL protocol
+  6.0 and advertises speed/parking-brake/gear sensors reporting
+  speed=0, parking brake engaged and gear=PARK, in addition to the existing
+  driving-status/night-mode sensors.  This makes Android Auto treat the head
+  unit as video-app capable so parked-only apps (Morphe YouTube, games) can
+  appear while the option is enabled.  It is synthetic parked state: enable
+  only for parked use; leaving it on ignores real vehicle motion.  The
+  setting is also delivered over platform IPC (`MsgParkedMode`) for future
+  CarPlay use.
 * Newly attached phones preempt the active session: `openentuned` stops the
   app child, resets the old AOAP accessory device, handshakes the new phone,
   and restarts `aa-app`.
 * Unplug/replug recovery for phone/USB sessions; `aa-app reset` clears a stale
   AOAP accessory-mode device.
-* SDP advertises Sensor 1, Media audio 3 (48000/16/2), Guidance audio 4
-  (16000/16/1 and 48000/16/1), Video 5 (H.264 BP 800×480@30), Input 8
-  (capacitive 800×480 with keycodes), Microphone 9 (16000/16/1, mandatory), and
-  Media playback status 13, in ascending channel order.
+* SDP advertises Sensor 1 (driving status + night mode; Parked Mode also
+  advertises speed, parking brake and gear), Media audio 3 (48000/16/2),
+  Guidance audio 4 (16000/16/1 and 48000/16/1), Video 5
+  (H.264 BP 800×480@30), Input 8 (capacitive 800×480 with keycodes),
+  Microphone 9 (16000/16/1, mandatory), and Media playback status 13, in
+  ascending channel order.
 
 ## Source layout
 

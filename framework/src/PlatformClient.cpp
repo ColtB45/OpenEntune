@@ -91,7 +91,8 @@ bool PlatformClient::connect(const char *appId, int timeoutMs) {
     ::close(fd);
     fd = -1;
     if (std::chrono::steady_clock::now() >= deadline) {
-      fprintf(stderr, "[aa] platform: cannot connect to %s\n", path);
+      fprintf(stderr, "[%s] platform: cannot connect to %s\n",
+              appId != nullptr && *appId != '\0' ? appId : "openentune", path);
       return false;
     }
     usleep(100000);
@@ -102,6 +103,7 @@ bool PlatformClient::connect(const char *appId, int timeoutMs) {
   quit_.store(false);
   helloAcked_ = false;
   micResponseReady_ = false;
+  parkedMode_.store(false);
   {
     std::lock_guard<std::mutex> lock(waitMutex_);
     ackSeqs_.clear();
@@ -198,6 +200,10 @@ void PlatformClient::setVideoDoneCallback(VideoDoneCallback cb) {
 void PlatformClient::setMicCallback(MicDataCallback cb) {
   std::lock_guard<std::mutex> lock(cbMutex_);
   micCb_ = std::move(cb);
+}
+void PlatformClient::setParkedModeCallback(ParkedModeCallback cb) {
+  std::lock_guard<std::mutex> lock(cbMutex_);
+  parkedModeCb_ = std::move(cb);
 }
 void PlatformClient::setDisconnectCallback(DisconnectCallback cb) {
   std::lock_guard<std::mutex> lock(cbMutex_);
@@ -371,6 +377,20 @@ void PlatformClient::handleFrame(uint16_t type, uint32_t seq,
         cb = micCb_;
       }
       if (cb && length > 0) cb(data, length);
+      break;
+    }
+    case MsgParkedMode: {
+      if (length < sizeof(ParkedMode)) break;
+      ParkedMode setting;
+      memcpy(&setting, data, sizeof(setting));
+      const bool enabled = setting.enabled != 0;
+      parkedMode_.store(enabled);
+      ParkedModeCallback cb;
+      {
+        std::lock_guard<std::mutex> lock(cbMutex_);
+        cb = parkedModeCb_;
+      }
+      if (cb) cb(enabled);
       break;
     }
     case MsgServerShutdown: {

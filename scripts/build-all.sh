@@ -26,13 +26,16 @@ run() {
 }
 
 run "$ROOT/scripts/fetch-deps.sh"
+run "$ROOT/scripts/fetch-cp-deps.sh"
 run "$ROOT/scripts/build-framework.sh"
 run "$ROOT/scripts/build-mbedtls.sh"
+run "$ROOT/scripts/build-cp-deps.sh"
 run "$ROOT/scripts/build-protobuf.sh"
 run "$ROOT/scripts/gen-screen-stub.sh"
 run "$ROOT/scripts/build-libavc.sh"
 run "$ROOT/scripts/build-aasdk.sh"
 run "$ROOT/scripts/build-aa-app.sh"
+run "$ROOT/scripts/build-cp-app.sh"
 run "$ROOT/scripts/build-platform.sh"
 run "$ROOT/scripts/build-dropbear.sh"
 run "$ROOT/scripts/build-tools.sh"

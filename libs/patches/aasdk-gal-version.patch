@@ -1,0 +1,41 @@
+diff --git a/src/Channel/Control/ControlServiceChannel.cpp b/src/Channel/Control/ControlServiceChannel.cpp
+index ff87bc9..7931904 100644
+--- a/src/Channel/Control/ControlServiceChannel.cpp
++++ b/src/Channel/Control/ControlServiceChannel.cpp
+@@ -15,6 +15,8 @@
+ // You should have received a copy of the GNU General Public License
+ // along with aasdk. If not, see <http://www.gnu.org/licenses/>.
+ 
++#include <cstdio>
++#include <cstdlib>
+ #include <boost/endian/conversion.hpp>
+ #include <aasdk/Version.hpp>
+ #include <aasdk/IO/PromiseLink.hpp>
+@@ -43,9 +45,25 @@ namespace aasdk {
+             messenger::MessageId(
+                 aap_protobuf::service::control::message::ControlMessageType::MESSAGE_VERSION_REQUEST).getData());
+ 
++        /* OpenEntune: allow aa-app to select the GAL request version
++         * (e.g. 6.0 for parked video app eligibility) at runtime. */
++        uint16_t versionMajor = AASDK_MAJOR;
++        uint16_t versionMinor = AASDK_MINOR;
++        const char *requested = std::getenv("AA_GAL_VERSION");
++        unsigned parsedMajor = 0;
++        unsigned parsedMinor = 0;
++        if (requested != nullptr &&
++            std::sscanf(requested, "%u.%u", &parsedMajor, &parsedMinor) == 2 &&
++            parsedMajor <= 0xffffu && parsedMinor <= 0xffffu) {
++          versionMajor = static_cast<uint16_t>(parsedMajor);
++          versionMinor = static_cast<uint16_t>(parsedMinor);
++        }
++        AASDK_LOG(info) << "[ControlServiceChannel] Sending Version Request - Major: "
++                        << versionMajor << " Minor: " << versionMinor;
++
+         common::Data versionBuffer(4, 0);
+-        reinterpret_cast<uint16_t &>(versionBuffer[0]) = boost::endian::native_to_big(AASDK_MAJOR);
+-        reinterpret_cast<uint16_t &>(versionBuffer[2]) = boost::endian::native_to_big(AASDK_MINOR);
++        reinterpret_cast<uint16_t &>(versionBuffer[0]) = boost::endian::native_to_big(versionMajor);
++        reinterpret_cast<uint16_t &>(versionBuffer[2]) = boost::endian::native_to_big(versionMinor);
+         message->insertPayload(versionBuffer);
+         this->send(std::move(message), std::move(promise));
+       }

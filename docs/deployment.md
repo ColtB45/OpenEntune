@@ -86,6 +86,7 @@ Both `custom` and `map` trees contain:
 boot.sh
 openentuned
 aa-app
+cp-app
 touch_diag
 ssh/start_ssh.sh
 ssh/dropbearmulti
@@ -133,9 +134,10 @@ scripts prefer `/fs/sd0/p6/custom/`, then fall back to `/map`:
 
 * `boot.sh` looks for `/fs/sd0/p6/custom/openentuned`, then
   `/map/openentuned`.
-* `openentuned` looks for `/fs/sd0/p6/custom/aa-app`, then `/map/aa-app`, and
-  for `/fs/sd0/p6/custom/touch_diag`, then `/map/touch_diag` (overridable with
-  `OPENENTUNE_AA_APP` and `OPENENTUNE_TOUCH_DIAG`).
+* `openentuned` looks for `/fs/sd0/p6/custom/aa-app`, then `/map/aa-app`,
+  for `/fs/sd0/p6/custom/cp-app`, then `/map/cp-app`, and for
+  `/fs/sd0/p6/custom/touch_diag`, then `/map/touch_diag` (overridable with
+  `OPENENTUNE_AA_APP`, `OPENENTUNE_CP_APP`, and `OPENENTUNE_TOUCH_DIAG`).
 * `boot.sh` looks for `/fs/sd0/p6/custom/ssh/start_ssh.sh`, then
   `/map/ssh/start_ssh.sh`.
 * `start_ssh.sh` finds `dropbearmulti` under `/fs/sd0/p6/custom/ssh`,
@@ -176,6 +178,7 @@ Create `/fs/sd0/p6/custom/` (and `custom/ssh/`) if needed, then copy
 ```
 /fs/sd0/p6/custom/boot.sh
 /fs/sd0/p6/custom/aa-app
+/fs/sd0/p6/custom/cp-app
 /fs/sd0/p6/custom/ssh/start_ssh.sh
 /fs/sd0/p6/custom/ssh/dropbearmulti
 /fs/sd0/p6/custom/ssh/authorized_keys
@@ -184,6 +187,11 @@ Create `/fs/sd0/p6/custom/` (and `custom/ssh/`) if needed, then copy
 `boot.sh` backgrounds `start_ssh.sh` (first match wins) and then `aa-app`
 (backgrounded).  Keeping the payload in `p6/custom` survives reboots and USB
 stick removal.
+
+`/fs/sd0/p6/custom/openentune.conf` stores the menu settings (currently
+`parked_mode=0|1`, created on the first toggle; default off).  It is not part
+of the packaged payload, so binary updates leave the user's choice intact.
+Set `OPENENTUNE_CONFIG=<path>` to override it for testing.
 
 **Do not install custom files on `p3`.**  Do not modify unrelated `/fs/sd0`
 stock files (`USRCONF`, `start.sh`, `SPID_*`, etc.).

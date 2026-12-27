@@ -144,18 +144,21 @@ scripts/build-all.sh
 `build-all.sh` runs, in order:
 
 1. `scripts/fetch-deps.sh`
-2. `scripts/build-framework.sh`
-3. `scripts/build-mbedtls.sh`
-4. `scripts/build-protobuf.sh`
-5. `scripts/gen-screen-stub.sh`
-6. `scripts/build-libavc.sh`
-7. `scripts/build-aasdk.sh`
-8. `scripts/build-aa-app.sh`
-9. `scripts/build-platform.sh`
-10. `scripts/build-dropbear.sh`
-11. `scripts/build-tools.sh`
-12. `scripts/package-payload.sh`
-13. `scripts/build-ifs.sh "$STOCK_IFS"` (unless `SKIP_IFS=1`; skipped with a
+2. `scripts/fetch-cp-deps.sh`
+3. `scripts/build-framework.sh`
+4. `scripts/build-mbedtls.sh`
+5. `scripts/build-cp-deps.sh`
+6. `scripts/build-protobuf.sh`
+7. `scripts/gen-screen-stub.sh`
+8. `scripts/build-libavc.sh`
+9. `scripts/build-aasdk.sh`
+10. `scripts/build-aa-app.sh`
+11. `scripts/build-cp-app.sh`
+12. `scripts/build-platform.sh`
+13. `scripts/build-dropbear.sh`
+14. `scripts/build-tools.sh`
+15. `scripts/package-payload.sh`
+16. `scripts/build-ifs.sh "$STOCK_IFS"` (unless `SKIP_IFS=1`; skipped with a
     note if `STOCK_IFS` is unset)
 
 Each script can be run individually after `source scripts/env.sh`.
@@ -170,7 +173,9 @@ applies the maintained patches from `libs/patches/`:
 | Dependency | Version / commit | Purpose |
 | :--- | :--- | :--- |
 | Boost | 1.83.0 (headers only) | aasdk/Asio. |
-| mbedTLS | 2.28.8 (tag `v2.28.8`) | TLS 1.2 for Android Auto; X.509 timezone patch applied. |
+| mbedTLS | 2.28.8 (tag `v2.28.8`) | TLS 1.2 for Android Auto and cp-app; X.509 timezone patch applied. |
+| Monocypher | 4.0.2 | Ed25519/X25519 for `cp-app` AirPlay pairing (via `fetch-cp-deps.sh`). |
+| lwIP | 2.2.1 (`STABLE-2_2_1_RELEASE`) | IPv6/TCP/UDP over CDC-NCM inside `cp-app` (via `fetch-cp-deps.sh`). |
 | protobuf | 3.19.6 | aasdk protobuf runtime and host `protoc`. |
 | aasdk | opencardev/aasdk `9bf6adf933665dee26532201719fac14a047ccf1` | Android Auto protocol stack; USB reconnect, unaligned timestamp, microphone response, and AOAP-only hub filter patches applied. |
 | AOSP libavc | `platform/external/libavc` tag `android-13.0.0_r1`, commit `bf205b2249025635ce25384370bc54c6b4385600` | Software H.264 decoder with QNX ARMv7 NEON alignment patch. |
@@ -230,6 +235,33 @@ client (`framework/src/PlatformClient.cpp`) with Cortex-A15/NEON flags, links
 static `libstdc++`/`libgcc`, aasdk, libusb shim, mbedTLS, and protobuf.
 Outputs `$OPENENTUNE_BUILD/aa-app/aa-app` and `aa-app.stripped`.
 
+### `scripts/fetch-cp-deps.sh` / `scripts/build-cp-deps.sh`
+
+Fetches and cross-builds the extra dependencies of `cp-app`: Monocypher 4.0.2
+(Ed25519/X25519, BSD-2-Clause or CC0-1.0) and lwIP 2.2.1 (IPv6/TCP/UDP over
+CDC-NCM, BSD-3-Clause).  Outputs `$OPENENTUNE_BUILD/cp-deps/libmonocypher.a`
+and `liblwip.a`.
+
+### `scripts/build-cp-app.sh`
+
+Builds `cp-app` from `apps/carplay/src/` and the shared platform IPC client
+(`framework/src/PlatformClient.cpp`) with Cortex-A15/NEON flags, links static
+`libstdc++`/`libgcc`, mbedTLS, Monocypher, lwIP and raw QNX `usbdi`.
+`cp-app` is a separate GPLv3 component (see `apps/carplay/README.md`).  It
+contains the wired CarPlay protocol core (crypto/bplist/lockdown/iAP2/AirPlay,
+NCM/lwIP, media and touch adaptation) plus `--probe mfi|usb|all`; the raw USB
+transport still needs to be wired into the lockdown/iAP2 startup path before
+an iPhone session can start end-to-end.  Outputs `$OPENENTUNE_BUILD/cp-app/cp-app`
+and `cp-app.stripped`.
+
+### `scripts/test-cp-app.sh`
+
+Builds the host-side dependencies/tests and checks `cp-app`'s crypto
+(including SRP-6a and MFi RSA/SHA-1 verification), binary plist, iAP2
+framing/simulated session, AirPlay `/info`/TLV8/request handling, H.264/audio
+adaptation, microphone RTP encryption and an end-to-end lwIP/NCM TCP/UDP
+echo test.  Test binaries stay under `$OPENENTUNE_BUILD/host-tests/`.
+
 ### `scripts/build-platform.sh`
 
 Builds `openentuned` from `targets/entune-2.0/platform/`: ACUA touch/keys, QNX
@@ -269,6 +301,7 @@ custom/                 # install to /fs/sd0/p6/custom/
   boot.sh
   openentuned
   aa-app
+  cp-app
   touch_diag
   ssh/start_ssh.sh
   ssh/dropbearmulti
@@ -277,6 +310,7 @@ map/                    # stage/copy to /map/
   boot.sh
   openentuned
   aa-app
+  cp-app
   touch_diag
   ssh/start_ssh.sh
   ssh/dropbearmulti

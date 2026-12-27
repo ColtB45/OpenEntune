@@ -26,6 +26,7 @@ class PlatformClient {
   using FocusCallback = std::function<void(bool projected)>;
   using VideoDoneCallback = std::function<void(uint32_t id)>;
   using MicDataCallback = std::function<void(const uint8_t *data, size_t size)>;
+  using ParkedModeCallback = std::function<void(bool enabled)>;
   using DisconnectCallback = std::function<void()>;
 
   PlatformClient();
@@ -43,7 +44,12 @@ class PlatformClient {
   void setFocusCallback(FocusCallback cb);
   void setVideoDoneCallback(VideoDoneCallback cb);
   void setMicCallback(MicDataCallback cb);
+  void setParkedModeCallback(ParkedModeCallback cb);
   void setDisconnectCallback(DisconnectCallback cb);
+
+  // Platform menu setting.  Unknown/off until the daemon delivers its
+  // persisted value, which it sends before MsgHelloAck.
+  bool parkedMode() const { return parkedMode_.load(); }
 
   // Video data plane.  sendVideoPacket allocates and returns a packet id
   // that the daemon reports back via onVideoDone after it decoded/posted
@@ -104,7 +110,9 @@ class PlatformClient {
   FocusCallback focusCb_;
   VideoDoneCallback videoDoneCb_;
   MicDataCallback micCb_;
+  ParkedModeCallback parkedModeCb_;
   DisconnectCallback disconnectCb_;
+  std::atomic<bool> parkedMode_{false};
 
   std::mutex waitMutex_;
   std::condition_variable waitCv_;

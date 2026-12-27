@@ -119,7 +119,11 @@
 #include <aap_protobuf/service/media/video/message/VideoFocusNotification.pb.h>
 #include <aap_protobuf/service/sensorsource/SensorSourceService.pb.h>
 #include <aap_protobuf/service/sensorsource/message/DrivingStatus.pb.h>
+#include <aap_protobuf/service/sensorsource/message/Gear.pb.h>
+#include <aap_protobuf/service/sensorsource/message/GearData.pb.h>
 #include <aap_protobuf/service/sensorsource/message/NightModeData.pb.h>
+#include <aap_protobuf/service/sensorsource/message/ParkingBrakeData.pb.h>
+#include <aap_protobuf/service/sensorsource/message/SpeedData.pb.h>
 #include <aap_protobuf/service/sensorsource/message/Sensor.pb.h>
 #include <aap_protobuf/service/sensorsource/message/SensorBatch.pb.h>
 #include <aap_protobuf/service/sensorsource/message/SensorRequest.pb.h>
@@ -1282,16 +1286,34 @@ class MediaPlayback
  *
  * The phone refuses to start projection unless the head unit advertises
  * the driving-status and night-mode sensors, so this channel is not
- * optional.  We report an unrestricted (parked) driving status and day
- * mode, which is what the phone needs to begin sending video.
+ * optional.  We report an unrestricted driving status and day mode.
+ *
+ * When the platform "parked mode" menu setting is enabled at session
+ * start, we additionally advertise speed, parking-brake and gear sensors
+ * and report a parked composite (speed 0, brake engaged, gear PARK).
+ * AA's ParkedAppMgr then allows parked video/game apps.  When the setting
+ * is off, the sensor list and values are unchanged from the original app.
  */
 class SensorSource
     : public aasdk::channel::sensorsource::ISensorSourceServiceEventHandler,
       public std::enable_shared_from_this<SensorSource> {
  public:
-  SensorSource(boost::asio::io_service::strand &strand,
-               aasdk::messenger::IMessenger::Pointer messenger)
-      : strand_(strand) {
+  SensorSource(boost::asio::io_service &ioService,
+               boost::asio::io_service::strand &strand,
+               aasdk::messenger::IMessenger::Pointer messenger,
+               bool advertiseParkSensors, bool parked)
+      : ioService_(ioService),
+        strand_(strand),
+        timer_(ioService),
+        advertisePark_(advertiseParkSensors),
+        parked_(parked),
+        stopped_(false),
+        askedNight_(false),
+        askedDriving_(false),
+        askedSpeed_(false),
+        askedParkBrake_(false),
+        askedGear_(false) {
+    (void)ioService_;
     service_ =
         std::make_shared<aasdk::channel::sensorsource::SensorSourceService>(
             strand_, messenger);
@@ -1299,6 +1321,31 @@ class SensorSource
 
   void start() {
     service_->receive(shared_from_this());
+    if (advertisePark_) {
+      scheduleTick();
+    }
+  }
+
+  void stop() {
+    /* Do not cancel the timer from another thread; the strand handler
+     * notices this flag on its next (<=1 s) wake-up and exits. */
+    stopped_ = true;
+  }
+
+  /* Called on the sensor strand after a platform menu toggle. */
+  void setParkedMode(bool enabled) {
+    if (parked_ == enabled) return;
+    parked_ = enabled;
+    logf("sensor: parked state %s", enabled ? "parked" : "moving");
+    if (!advertisePark_) {
+      if (enabled) {
+        logf("sensor: parked sensors not advertised in this session; reconnect required");
+      }
+      return;
+    }
+    if (askedSpeed_ || askedParkBrake_ || askedGear_) {
+      sendCurrentValues();
+    }
   }
 
   void onChannelOpenRequest(
@@ -1327,7 +1374,7 @@ class SensorSource
          (int)request.type(), (long long)request.min_update_period());
 
     auto self = shared_from_this();
-    const auto type = request.type();
+    const int type = (int)request.type();
 
     aap_protobuf::service::sensorsource::message::SensorStartResponseMessage
         response;
@@ -1335,7 +1382,10 @@ class SensorSource
 
     auto promise = aasdk::channel::SendPromise::defer(strand_);
     promise->then(
-        [self, type]() { self->sendInitialValue(type); },
+        [self, type]() {
+          self->markAsked(type);
+          self->sendSingle(type);
+        },
         [](const aasdk::error::Error &e) {
           logf("sensor: start response failed: %s", e.what());
         });
@@ -1349,25 +1399,93 @@ class SensorSource
   }
 
  private:
-  void sendInitialValue(
-      aap_protobuf::service::sensorsource::message::SensorType type) {
-    aap_protobuf::service::sensorsource::message::SensorBatch batch;
+  void markAsked(int type) {
+    namespace msg = aap_protobuf::service::sensorsource::message;
+    switch (type) {
+      case msg::SENSOR_NIGHT_MODE:
+        askedNight_ = true;
+        break;
+      case msg::SENSOR_DRIVING_STATUS_DATA:
+        askedDriving_ = true;
+        break;
+      case msg::SENSOR_SPEED:
+        askedSpeed_ = true;
+        break;
+      case msg::SENSOR_PARKING_BRAKE:
+        askedParkBrake_ = true;
+        break;
+      case msg::SENSOR_GEAR:
+        askedGear_ = true;
+        break;
+      default:
+        break;
+    }
+  }
 
-    if (type == aap_protobuf::service::sensorsource::message::
-                    SENSOR_DRIVING_STATUS_DATA) {
-      batch.add_driving_status_data()->set_status(
-          aap_protobuf::service::sensorsource::message::DrivingStatus::
-              DRIVE_STATUS_UNRESTRICTED);
-      logf("sensor: driving status unrestricted sent");
-    } else if (type ==
-               aap_protobuf::service::sensorsource::message::
-                   SENSOR_NIGHT_MODE) {
-      batch.add_night_mode_data()->set_night_mode(false);
-      logf("sensor: day mode sent");
-    } else {
+  bool fillType(aap_protobuf::service::sensorsource::message::SensorBatch &batch,
+                int type) {
+    namespace msg = aap_protobuf::service::sensorsource::message;
+    switch (type) {
+      case msg::SENSOR_NIGHT_MODE:
+        batch.add_night_mode_data()->set_night_mode(false);
+        return true;
+      case msg::SENSOR_DRIVING_STATUS_DATA:
+        batch.add_driving_status_data()->set_status(
+            msg::DrivingStatus::DRIVE_STATUS_UNRESTRICTED);
+        return true;
+      case msg::SENSOR_SPEED:
+        if (!advertisePark_) return false;
+        batch.add_speed_data()->set_speed_e3(0);
+        return true;
+      case msg::SENSOR_PARKING_BRAKE:
+        if (!advertisePark_) return false;
+        batch.add_parking_brake_data()->set_parking_brake(parked_);
+        return true;
+      case msg::SENSOR_GEAR:
+        if (!advertisePark_) return false;
+        batch.add_gear_data()->set_gear(
+            parked_ ? msg::Gear::GEAR_PARK : msg::Gear::GEAR_DRIVE);
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  void sendSingle(int type) {
+    namespace msg = aap_protobuf::service::sensorsource::message;
+    msg::SensorBatch batch;
+    if (!fillType(batch, type)) {
+      logf("sensor: type %d not advertised", type);
       return;
     }
+    if (type == msg::SENSOR_DRIVING_STATUS_DATA) {
+      logf("sensor: driving status unrestricted sent");
+    } else if (type == msg::SENSOR_NIGHT_MODE) {
+      logf("sensor: day mode sent");
+    } else if (type == msg::SENSOR_SPEED) {
+      logf("sensor: speed 0 sent");
+    } else if (type == msg::SENSOR_PARKING_BRAKE) {
+      logf("sensor: parking brake %s sent", parked_ ? "on" : "off");
+    } else if (type == msg::SENSOR_GEAR) {
+      logf("sensor: gear %s sent", parked_ ? "PARK" : "DRIVE");
+    }
+    sendBatch(batch);
+  }
 
+  void sendCurrentValues() {
+    namespace msg = aap_protobuf::service::sensorsource::message;
+    msg::SensorBatch batch;
+    if (askedNight_) fillType(batch, msg::SENSOR_NIGHT_MODE);
+    if (askedDriving_) fillType(batch, msg::SENSOR_DRIVING_STATUS_DATA);
+    if (askedSpeed_) fillType(batch, msg::SENSOR_SPEED);
+    if (askedParkBrake_) fillType(batch, msg::SENSOR_PARKING_BRAKE);
+    if (askedGear_) fillType(batch, msg::SENSOR_GEAR);
+    if (batch.ByteSizeLong() == 0) return;
+    sendBatch(batch);
+  }
+
+  void sendBatch(
+      aap_protobuf::service::sensorsource::message::SensorBatch &batch) {
     auto promise = aasdk::channel::SendPromise::defer(strand_);
     promise->then([]() {},
                   [](const aasdk::error::Error &e) {
@@ -1376,8 +1494,30 @@ class SensorSource
     service_->sendSensorEventIndication(batch, std::move(promise));
   }
 
+  void scheduleTick() {
+    if (stopped_) return;
+    timer_.expires_from_now(boost::posix_time::seconds(1));
+    auto self = shared_from_this();
+    timer_.async_wait(strand_.wrap(
+        [self](const boost::system::error_code &ec) {
+          if (ec || self->stopped_) return;
+          self->sendCurrentValues();
+          self->scheduleTick();
+        }));
+  }
+
+  boost::asio::io_service &ioService_;
   boost::asio::io_service::strand &strand_;
+  boost::asio::deadline_timer timer_;
   aasdk::channel::sensorsource::ISensorSourceService::Pointer service_;
+  bool advertisePark_;
+  bool parked_;
+  std::atomic<bool> stopped_;
+  bool askedNight_;
+  bool askedDriving_;
+  bool askedSpeed_;
+  bool askedParkBrake_;
+  bool askedGear_;
 };
 
 struct AudioFormat {
@@ -1706,6 +1846,22 @@ class Session : public aasdk::channel::control::IControlServiceChannelEventHandl
     });
   }
 
+  /* Platform menu "parked mode" setting changed.  Sensor values update
+   * live when the sensors were advertised; the GAL version/eligibility
+   * change applies on the next phone connection. */
+  void onPlatformParkedMode(bool enabled) {
+    const bool previous = parkedMode_.exchange(enabled);
+    if (previous == enabled) return;
+    logf("session: parked mode %s (sensor values live; reconnect to apply eligibility)",
+         enabled ? "on" : "off");
+    auto self = shared_from_this();
+    sensorStrand_.post([self, enabled]() {
+      if (self->sensorSource_) {
+        self->sensorSource_->setParkedMode(enabled);
+      }
+    });
+  }
+
   /* Stop video, audio, timers and USB transfers on the asio thread. */
   void shutdownIo() {
     std::mutex m;
@@ -1797,7 +1953,18 @@ class Session : public aasdk::channel::control::IControlServiceChannelEventHandl
           std::make_shared<aasdk::channel::control::ControlServiceChannel>(
               controlStrand_, messenger_);
 
-      sensorSource_ = std::make_shared<SensorSource>(sensorStrand_, messenger_);
+      const bool parked = platform_ && platform_->parkedMode();
+      parkedMode_.store(parked);
+      if (parked) {
+        setenv("AA_GAL_VERSION", "6.0", 1);
+      } else {
+        unsetenv("AA_GAL_VERSION");
+      }
+      logf("session: parked mode %s (GAL request %s)",
+           parked ? "on" : "off", parked ? "6.0" : "1.6");
+
+      sensorSource_ = std::make_shared<SensorSource>(
+          ioService_, sensorStrand_, messenger_, parked, parked);
       videoSink_ = std::make_shared<VideoSink>(videoStrand_, messenger_,
                                               connection_, platform_);
       audioSink_ = std::make_shared<AudioSink>(
@@ -1932,7 +2099,7 @@ class Session : public aasdk::channel::control::IControlServiceChannelEventHandl
     ping->set_tracked_ping_count(5);
 
     /* Ascending channel id order: the phone validates the list. */
-    addSensorChannel(response);
+    addSensorChannel(response, parkedMode_.load());
     addVideoChannel(response);
     addAudioChannel(response);
     addGuidanceChannel(response);
@@ -2137,16 +2304,25 @@ class Session : public aasdk::channel::control::IControlServiceChannelEventHandl
  private:
   static void addSensorChannel(
       aap_protobuf::service::control::message::ServiceDiscoveryResponse
-          &response) {
+          &response,
+      bool parkedMode) {
     auto *channel = response.add_channels();
     channel->set_id(
         static_cast<int32_t>(aasdk::messenger::ChannelId::SENSOR));
 
     auto *sensor = channel->mutable_sensor_source_service();
-    sensor->add_sensors()->set_sensor_type(
-        aap_protobuf::service::sensorsource::message::SENSOR_DRIVING_STATUS_DATA);
+    if (parkedMode) {
+      sensor->add_sensors()->set_sensor_type(
+          aap_protobuf::service::sensorsource::message::SENSOR_SPEED);
+      sensor->add_sensors()->set_sensor_type(
+          aap_protobuf::service::sensorsource::message::SENSOR_PARKING_BRAKE);
+      sensor->add_sensors()->set_sensor_type(
+          aap_protobuf::service::sensorsource::message::SENSOR_GEAR);
+    }
     sensor->add_sensors()->set_sensor_type(
         aap_protobuf::service::sensorsource::message::SENSOR_NIGHT_MODE);
+    sensor->add_sensors()->set_sensor_type(
+        aap_protobuf::service::sensorsource::message::SENSOR_DRIVING_STATUS_DATA);
   }
 
   static void addAudioChannel(
@@ -2413,6 +2589,9 @@ class Session : public aasdk::channel::control::IControlServiceChannelEventHandl
     if (microphoneSource_) {
       microphoneSource_->stop();
     }
+    if (sensorSource_) {
+      sensorSource_->stop();
+    }
     if (transport_) {
       transport_->stop();
     }
@@ -2426,6 +2605,7 @@ class Session : public aasdk::channel::control::IControlServiceChannelEventHandl
   std::shared_ptr<ConnectionState> connection_;
   std::shared_ptr<openentune::PlatformClient> platform_;
   std::atomic<bool> stopping_{false};
+  std::atomic<bool> parkedMode_{false};
   bool touchAttached_ = false;
   boost::asio::io_service::strand controlStrand_;
   boost::asio::io_service::strand sensorStrand_;
@@ -2605,6 +2785,11 @@ int main(int argc, char **argv) {
   platform->setVideoDoneCallback([](uint32_t) {
     auto session = currentSessionForPlatform();
     if (session) session->onPlatformVideoDone();
+  });
+  platform->setParkedModeCallback([](bool enabled) {
+    logf("platform: parked mode %s", enabled ? "on" : "off");
+    auto session = currentSessionForPlatform();
+    if (session) session->onPlatformParkedMode(enabled);
   });
   platform->setDisconnectCallback([]() {
     logf("platform: daemon connection lost; stopping");

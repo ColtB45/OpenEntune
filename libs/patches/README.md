@@ -51,6 +51,27 @@ Applies to `$OPENENTUNE_TP/aasdk`.
 the head unit's microphone open/close response.  The response now uses the
 correct ID.
 
+### `aasdk-gal-version.patch`
+
+Applies to `$OPENENTUNE_TP/aasdk`.
+
+`ControlServiceChannel::sendVersionRequest()` used the compile-time
+`AASDK_MAJOR`/`AASDK_MINOR` (1.6) unconditionally.  The patch allows the
+`AA_GAL_VERSION` environment variable (for example `6.0`) to override the
+requested GAL version.  `aa-app` sets it to `6.0` for a session started with
+the platform "parked mode" menu setting enabled, which is what makes Android
+Auto treat the head unit as video-app capable; the default remains 1.6.
+
+### `aasdk-gal-compat.patch`
+
+Applies to `$OPENENTUNE_TP/aasdk`.
+
+At GAL 5.1/6.0 the phone can send new media-sink message IDs such as
+standalone `MediaOptions` (`0x8014`) and `MediaStats` (`0x8013`).  The
+existing sinks already ignore unknown IDs and keep receiving, but logged each
+at error level.  Downgrade those default-path logs to debug so newer protocol
+traffic does not flood the console.
+
 ### `libavc-qnx-armv7-unaligned-neon.patch`
 
 Applies to `$OPENENTUNE_TP/libavc` (AOSP `platform/external/libavc`,

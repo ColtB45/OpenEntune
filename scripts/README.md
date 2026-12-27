@@ -8,6 +8,7 @@ prerequisites are documented in [docs/building.md](../docs/building.md).
 | `env.sh` | Cross-build environment contract (`OPENENTUNE_*`, toolchain paths, compilers).  Source before building. |
 | `qnx-armv7.cmake` | CMake toolchain file for QNX 6.5.0 ARMv7-A softfp. |
 | `fetch-deps.sh` | Fetch/patch pinned Boost, mbedTLS, protobuf, aasdk, libavc, Dropbear. |
+| `fetch-cp-deps.sh` | Fetch pinned Monocypher 4.0.2 and lwIP 2.2.1 for `cp-app`. |
 | `build-all.sh` | Orchestrate the full stack and payload/IFS build. |
 | `build-framework.sh` | Build `libopenentune_framework.a` skeleton library (platform IPC client is compiled into apps directly). |
 | `build-mbedtls.sh` | Cross-build static mbedTLS 2.28.8. |
@@ -16,6 +17,9 @@ prerequisites are documented in [docs/building.md](../docs/building.md).
 | `build-libavc.sh` | Cross-build AOSP libavc (`libavcdec.a`) with QNX NEON patch/compat. |
 | `build-aasdk.sh` | Generate protobuf sources and build `libaasdk.a` with mbedTLS port. |
 | `build-aa-app.sh` | Cross-build the `aa-app` Android Auto projection client for Entune 2.0. |
+| `build-cp-deps.sh` | Cross-build Monocypher 4.0.2 and lwIP 2.2.1 static libraries for `cp-app`. |
+| `build-cp-app.sh` | Cross-build `cp-app`, the GPLv3 CarPlay projection client/probe for Entune 2.0. |
+| `test-cp-app.sh` | Build/run host tests for `cp-app` crypto, bplist, iAP2, AirPlay, media and NCM/lwIP. |
 | `build-platform.sh` | Cross-build the `openentuned` platform daemon for Entune 2.0. |
 | `build-dropbear.sh` | Cross-build `dropbearmulti` for QNX 6.5. |
 | `build-tools.sh` | Cross-build `b64recv`, `b64send`, `touch_diag`. |

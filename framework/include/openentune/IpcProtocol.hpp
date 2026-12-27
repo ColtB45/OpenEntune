@@ -36,6 +36,7 @@ enum MsgType : uint16_t {
   MsgMicOpenResponse = 51,
   MsgMicClose = 52,
   MsgMicData = 53,
+  MsgParkedMode = 60,
 };
 
 enum VideoKind : uint32_t {
@@ -108,6 +109,10 @@ struct AudioReset {
 
 struct MicOpenResponse {
   int32_t status;
+};
+
+struct ParkedMode {
+  uint32_t enabled;
 };
 
 }  // namespace ipc

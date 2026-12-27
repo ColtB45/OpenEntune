@@ -9,7 +9,8 @@ namespace openentune {
 // into a QNX Screen overlay above projection (z-order 3000000) using a small
 // embedded 5x7 uppercase font.  Touch input is routed here by the daemon
 // while the menu is open; selecting Android Auto closes the menu, selecting
-// Touch Diagnostic asks the daemon to launch the diagnostic overlay.
+// Touch Diagnostic asks the daemon to launch the diagnostic overlay, and the
+// fourth row toggles the platform parked-mode setting.
 class SelectorOverlay {
  public:
   SelectorOverlay();
@@ -18,11 +19,12 @@ class SelectorOverlay {
   SelectorOverlay &operator=(const SelectorOverlay &) = delete;
 
   bool isVisible() const { return visible_; }
-  void show(const std::string &status);
+  void show(const std::string &status, bool parkedMode);
   void hide();
 
   // action: 0 down, 1 up, 2 move.  Returns selected row on a completed tap:
-  //   0 = Android Auto, 1 = CarPlay, 2 = Touch Diagnostic, -1 = none.
+  //   0 = Android Auto, 1 = CarPlay, 2 = Touch Diagnostic,
+  //   3 = toggle parked mode, -1 = none.
   int handleTouch(int x, int y, int action);
 
  private:
@@ -38,6 +40,7 @@ class SelectorOverlay {
   int bufferCount_ = 0;
   int bufferIndex_ = 0;
   bool visible_ = false;
+  bool parkedMode_ = false;
   int pressedRow_ = -1;
   char status_[128] = {0};
   std::mutex mutex_;

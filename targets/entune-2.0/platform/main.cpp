@@ -8,7 +8,7 @@
  *   - ALSA playback (media/guidance) and Sound.exe VoiceIn/ECNR microphone
  *   - USB phone arbitration and projection-app child lifecycle
  *
- * Projection apps (currently aa-app; future CarPlay) are separate processes
+ * Projection apps (aa-app and cp-app) are separate processes
  * that connect over /tmp/openentune-platform.sock and use the shared
  * services instead of touching vendor libraries directly.
  */
@@ -289,6 +289,22 @@ class AppHost {
       }
       if (aaPath_.empty()) aaPath_ = "/map/aa-app";
     }
+    const char *envCP = getenv("OPENENTUNE_CP_APP");
+    if (envCP != nullptr && *envCP != '\0') {
+      cpPath_ = envCP;
+    } else {
+      static const char *candidates[] = {
+          "/fs/sd0/p6/custom/cp-app",
+          "/map/cp-app",
+      };
+      for (const char *p : candidates) {
+        if (access(p, X_OK) == 0) {
+          cpPath_ = p;
+          break;
+        }
+      }
+      if (cpPath_.empty()) cpPath_ = "/map/cp-app";
+    }
     const char *envDiag = getenv("OPENENTUNE_TOUCH_DIAG");
     if (envDiag != nullptr && *envDiag != '\0') {
       touchDiagPath_ = envDiag;
@@ -335,9 +351,28 @@ class AppHost {
     }
   }
 
+  enum ChildKind { ChildNone = 0, ChildAA = 1, ChildCP = 2 };
+
   pid_t childPid() const { return child_; }
+  ChildKind childKind() const { return childKind_; }
+  bool childIsAa() const { return child_ > 0 && childKind_ == ChildAA; }
+  bool childIsCp() const { return child_ > 0 && childKind_ == ChildCP; }
   pid_t touchDiagPid() const { return touchDiagPid_; }
   bool touchDiagRunning() const { return touchDiagPid_ > 0; }
+
+  bool selectAndroidAuto() {
+    if (childIsAa()) return true;
+    if (child_ > 0) stopChild();
+    launchAa();
+    return child_ > 0;
+  }
+
+  bool selectCarPlay() {
+    if (childIsCp()) return true;
+    if (child_ > 0) stopChild();
+    launchCp();
+    return child_ > 0;
+  }
 
   bool launchTouchDiag() {
     if (touchDiagPid_ > 0) return true;
@@ -414,8 +449,33 @@ class AppHost {
       changed = true;
       seen_.insert(d.key);
       if (d.vid == 0x05ac) {
-        logf("usb: Apple device %04x:%04x attached; CarPlay is not implemented",
-             d.vid, d.pid);
+        /* After 0x52 the iPhone re-enumerates with extra configurations.
+         * Keep the running cp-app alive and let it own the USB session;
+         * only a genuinely new Apple device (different bus, or no cp-app)
+         * preempts the current projection app. */
+        bool sameBus = false;
+        if (!activeKey_.empty()) {
+          unsigned oldBus = 0, newBus = 0;
+          if (sscanf(activeKey_.c_str(), "%u:", &oldBus) == 1 &&
+              sscanf(d.key.c_str(), "%u:", &newBus) == 1) {
+            sameBus = (oldBus == newBus);
+          }
+        }
+        if (childIsCp() && (activeKey_.empty() || sameBus)) {
+          activeKey_ = d.key;
+          logf("usb: Apple device %04x:%04x re-enumerated; keeping cp-app pid %d",
+               d.vid, d.pid, (int)child_);
+          continue;
+        }
+        logf("usb: new Apple phone %04x:%04x at %u:%u -> preempting active session",
+             d.vid, d.pid, d.bus, d.addr);
+        stopChild();
+        usleep(150000);
+        resetOtherAccessories(d.key, d.key);
+        ignoreNormalUntil_ = now + std::chrono::seconds(3);
+        activeKey_ = d.key;
+        expectAccessory_ = false;
+        launchCp();
         continue;
       }
       if (expectAccessory_ && isAccessoryAndroid(d.vid, d.pid)) {
@@ -516,7 +576,11 @@ class AppHost {
         now >= restartAt_) {
       needRestart_ = false;
       if (child_ <= 0) {
-        launchAa();
+        if (restartKind_ == ChildCP) {
+          launchCp();
+        } else {
+          launchAa();
+        }
       }
     }
   }
@@ -546,10 +610,14 @@ class AppHost {
       int status = 0;
       pid_t r = waitpid(child_, &status, WNOHANG);
       if (r == child_) {
-        logf("app: aa-app exited (status 0x%x)", status);
+        const ChildKind kind = childKind_;
+        logf("app: %s exited (status 0x%x)",
+             kind == ChildCP ? "cp-app" : "aa-app", status);
         child_ = -1;
+        childKind_ = ChildNone;
         if (!activeKey_.empty() && !expectAccessory_) {
           needRestart_ = true;
+          restartKind_ = kind;
           restartAt_ = std::chrono::steady_clock::now() +
                        std::chrono::milliseconds(1200);
         }
@@ -638,6 +706,7 @@ class AppHost {
       pid_t r = waitpid(pid, &status, WNOHANG);
       if (r == pid) {
         child_ = -1;
+        childKind_ = ChildNone;
         needRestart_ = false;
         return true;
       }
@@ -646,33 +715,44 @@ class AppHost {
     kill(pid, SIGKILL);
     waitpid(pid, nullptr, 0);
     child_ = -1;
+    childKind_ = ChildNone;
     needRestart_ = false;
     return true;
   }
 
-  void launchAa() {
+  void launchApp(const std::string &path, const char *appId, ChildKind kind,
+                 bool usbOnlyAoap) {
     if (child_ > 0) return;
-    if (access(aaPath_.c_str(), X_OK) != 0) {
-      logf("app: aa-app not found at %s", aaPath_.c_str());
+    if (access(path.c_str(), X_OK) != 0) {
+      logf("app: %s not found at %s", appId, path.c_str());
       return;
     }
     std::vector<char *> env;
     for (char **e = environ; e != nullptr && *e != nullptr; ++e) {
       env.push_back(*e);
     }
-    env.push_back((char *)"OPENENTUNE_USB_ONLY_AOAP=1");
+    if (usbOnlyAoap) env.push_back((char *)"OPENENTUNE_USB_ONLY_AOAP=1");
     env.push_back(nullptr);
     pid_t pid = -1;
-    char *argv[] = { (char *)aaPath_.c_str(), nullptr };
-    int rc = posix_spawn(&pid, aaPath_.c_str(), nullptr, nullptr, argv,
+    char *argv[] = { (char *)path.c_str(), nullptr };
+    int rc = posix_spawn(&pid, path.c_str(), nullptr, nullptr, argv,
                          env.data());
     if (rc != 0) {
-      logf("app: posix_spawn aa-app failed: %d", rc);
+      logf("app: posix_spawn %s failed: %d", appId, rc);
       return;
     }
     child_ = pid;
+    childKind_ = kind;
     needRestart_ = false;
-    logf("app: launched aa-app pid %d", (int)pid);
+    logf("app: launched %s pid %d", appId, (int)pid);
+  }
+
+  void launchAa() {
+    launchApp(aaPath_, "aa-app", ChildAA, true);
+  }
+
+  void launchCp() {
+    launchApp(cpPath_, "cp-app", ChildCP, false);
   }
 
  public:
@@ -681,8 +761,10 @@ class AppHost {
  private:
   libusb_context *ctx_ = nullptr;
   std::string aaPath_;
+  std::string cpPath_;
   std::string touchDiagPath_;
   pid_t child_ = -1;
+  ChildKind childKind_ = ChildNone;
   pid_t touchDiagPid_ = -1;
   std::chrono::steady_clock::time_point lastPoll_;
   std::chrono::steady_clock::time_point ignoreNormalUntil_;
@@ -690,6 +772,7 @@ class AppHost {
   std::string lastFailedKey_;
   std::chrono::steady_clock::time_point restartAt_;
   bool needRestart_ = false;
+  ChildKind restartKind_ = ChildNone;
   bool expectAccessory_ = false;
   std::string activeKey_;
   std::set<std::string> seen_;
@@ -701,6 +784,7 @@ class Server {
   ~Server() { shutdown(); }
 
   bool init() {
+    loadParkedMode();
     if (!acua_.startTouch()) {
       logf("touch: failed to start ACUA service");
     }
@@ -894,6 +978,14 @@ class Server {
           resetPlatformForClient();
         }
         logf("app: client connected: %s (pid %u)", hello.app, hello.pid);
+        ParkedMode parked;
+        {
+          std::lock_guard<std::mutex> lock(stateMutex_);
+          parked.enabled = parkedMode_ ? 1u : 0u;
+        }
+        /* Send before HelloAck so PlatformClient::connect() cannot return
+         * before the app has the persisted setting. */
+        conn->send(MsgParkedMode, 0, &parked, sizeof(parked));
         conn->send(MsgHelloAck, seq, nullptr, 0);
         updateTouchRoute();
         break;
@@ -1083,6 +1175,8 @@ class Server {
           queueAction(ActionSelectCarplay);
         } else if (row == 2) {
           queueAction(ActionSelectTouchDiag);
+        } else if (row == 3) {
+          queueAction(ActionToggleParkedMode);
         }
       }
       return;
@@ -1189,22 +1283,25 @@ class Server {
     return wasOpen;
   }
 
+  std::string selectorStatus() {
+    std::lock_guard<std::mutex> lock(stateMutex_);
+    if (activeConn_ && !activeConn_->appId.empty()) {
+      return "ACTIVE: " + activeConn_->appId;
+    }
+    return "NO ACTIVE APPS";
+  }
+
   void toggleSelector() {
     bool open = false;
+    bool parked = false;
     {
       std::lock_guard<std::mutex> lock(stateMutex_);
       open = !selectorOpen_;
       selectorOpen_ = open;
+      parked = parkedMode_;
     }
     if (open) {
-      std::string status = "NO ACTIVE APPS";
-      {
-        std::lock_guard<std::mutex> lock(stateMutex_);
-        if (activeConn_ && !activeConn_->appId.empty()) {
-          status = "ACTIVE: " + activeConn_->appId;
-        }
-      }
-      selector_.show(status);
+      selector_.show(selectorStatus(), parked);
     } else {
       selector_.hide();
     }
@@ -1234,10 +1331,24 @@ class Server {
       if (action == ActionSelectAA) {
         bool wasOpen = closeSelectorIfOpen();
         (void)wasOpen;
-        sendToActive(MsgFocusProjected, 0, nullptr, 0);
-        logf("selector: selected Android Auto");
+        if (app_.childIsAa() || !app_.childIsCp()) {
+          sendToActive(MsgFocusProjected, 0, nullptr, 0);
+          logf("selector: selected Android Auto");
+        } else if (app_.selectAndroidAuto()) {
+          logf("selector: selected Android Auto");
+        } else {
+          logf("selector: aa-app not available");
+        }
       } else if (action == ActionSelectCarplay) {
-        logf("selector: CarPlay is not available");
+        bool wasOpen = closeSelectorIfOpen();
+        (void)wasOpen;
+        if (app_.childIsCp()) {
+          sendToActive(MsgFocusProjected, 0, nullptr, 0);
+        } else if (app_.selectCarPlay()) {
+          logf("selector: selected CarPlay");
+        } else {
+          logf("selector: cp-app not available");
+        }
       } else if (action == ActionSelectTouchDiag) {
         bool wasOpen = closeSelectorIfOpen();
         (void)wasOpen;
@@ -1245,12 +1356,68 @@ class Server {
           touchDiagActive_ = true;
           updateTouchRoute();
         }
+      } else if (action == ActionToggleParkedMode) {
+        bool enabled = false;
+        {
+          std::lock_guard<std::mutex> lock(stateMutex_);
+          parkedMode_ = !parkedMode_;
+          enabled = parkedMode_;
+        }
+        saveParkedMode(enabled);
+        ParkedMode msg;
+        msg.enabled = enabled ? 1u : 0u;
+        sendToActive(MsgParkedMode, 0, &msg, sizeof(msg));
+        logf("selector: parked mode %s", enabled ? "on" : "off");
+        if (isSelectorOpen()) {
+          selector_.show(selectorStatus(), enabled);
+        }
       }
     }
   }
 
   enum { ActionNone = -1, ActionSelectAA = 0, ActionSelectCarplay = 1,
-         ActionSelectTouchDiag = 2 };
+         ActionSelectTouchDiag = 2, ActionToggleParkedMode = 3 };
+
+  std::string settingsPath() const {
+    const char *env = getenv("OPENENTUNE_CONFIG");
+    if (env != nullptr && *env != '\0') return env;
+    return "/fs/sd0/p6/custom/openentune.conf";
+  }
+
+  void loadParkedMode() {
+    bool enabled = false;
+    const std::string path = settingsPath();
+    FILE *f = fopen(path.c_str(), "rb");
+    if (f != nullptr) {
+      char line[128];
+      while (fgets(line, sizeof(line), f) != nullptr) {
+        int value = 0;
+        if (sscanf(line, "parked_mode=%d", &value) == 1) {
+          enabled = value != 0;
+        }
+      }
+      fclose(f);
+    }
+    {
+      std::lock_guard<std::mutex> lock(stateMutex_);
+      parkedMode_ = enabled;
+    }
+    logf("settings: parked mode %s (%s)", enabled ? "on" : "off", path.c_str());
+  }
+
+  void saveParkedMode(bool enabled) {
+    const std::string path = settingsPath();
+    FILE *f = fopen(path.c_str(), "wb");
+    if (f == nullptr) {
+      logf("settings: cannot write %s: errno %d", path.c_str(), errno);
+      return;
+    }
+    bool ok = fprintf(f, "parked_mode=%d\n", enabled ? 1 : 0) > 0;
+    ok = (fflush(f) == 0) && ok;
+    if (fclose(f) != 0) ok = false;
+    logf("settings: %s parked_mode=%d", ok ? "saved" : "write failed",
+         enabled ? 1 : 0);
+  }
 
   AcuaInputService acua_;
   VideoService video_;
@@ -1266,6 +1433,7 @@ class Server {
   std::shared_ptr<Connection> activeConn_;
   bool appTouchAttached_ = false;
   bool selectorOpen_ = false;
+  bool parkedMode_ = false;
   bool projecting_ = false;
   bool touchAttached_ = false;
   bool touchDiagActive_ = false;

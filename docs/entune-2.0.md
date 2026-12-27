@@ -126,9 +126,13 @@ additively; the stock UI still receives the same key events.
   the USB/control session alive so projection can resume without reconnecting.
 * **Double HOME**: tells the active app to request projected focus.
 * **Single HOME while native**: ignored.
-* **Double APPS**: opens/closes the daemon selector (Android Auto, CarPlay
-  placeholder, Touch Diagnostic); double APPS while `touch_diag` is running
-  stops it.
+* **Double APPS**: opens/closes the daemon selector (Android Auto, CarPlay,
+  Touch Diagnostic, Parked Mode); double APPS while `touch_diag` is running
+  stops it.  CarPlay currently launches `cp-app`'s platform shell until its
+  protocol stack is implemented.  Parked Mode toggles a persisted platform
+  setting (`/fs/sd0/p6/custom/openentune.conf`, default off) delivered to
+  apps via IPC; for Android Auto it enables GAL 6.0 plus synthetic
+  parked sensors on the next phone connection.
 * **Single APPS** is currently ignored.
 
 `kill -USR2 <aa-app-pid>` (or equivalent) also requests projected focus when a
@@ -196,6 +200,10 @@ real microphone/DCM hardware; see the limitations below.
   loads, the microphone open response message ID, and the AOAP-only hub filter.
 * mbedTLS 2.28.8 provides TLS 1.2 through `libs/aasdk-port/`; the stock QNX
   OpenSSL is too old.
+* `cp-app` (CarPlay, separate GPLv3 component) is launched by `openentuned`
+  for an Apple USB device or the selector CarPlay entry.  Its wired transport
+  uses raw `io-usb`/`libusbdi` in `apps/carplay/src/usb/` rather than the
+  Android Auto libusb shim; raw USB transport wiring is still pending.
 * Note: `start_ssh.sh` searches `/fs/sd0/p6/custom/ssh`, `/map`, and
   `/fs/U0` for its binaries and keys, so the persistent payload works without
   relying on `/map`.
@@ -210,7 +218,7 @@ In ascending channel-ID order (phones validate the ordering):
 
 | ID | Channel | Configuration |
 | ---: | :--- | :--- |
-| 1 | Sensor | Basic sensor source. |
+| 1 | Sensor | Driving status + night mode; enabled Parked Mode adds speed, parking brake and gear. |
 | 3 | Media audio | 48000 Hz, 16-bit, stereo. |
 | 4 | Guidance audio | 16000/16/1 and 48000/16/1. |
 | 5 | Video | H.264 Baseline Profile, 800×480@30, density 160, viewing distance 500, PAR 10000, display 0. |
@@ -220,8 +228,9 @@ In ascending channel-ID order (phones validate the ordering):
 
 ## Known limitations and unresolved items
 
-* Only Entune 2.0 is verified; other Entune generations and CarPlay are
-  unsupported/unimplemented.
+* Only Entune 2.0 is verified; other Entune generations and the CarPlay
+  protocol stack are unsupported/unimplemented (`cp-app` currently provides
+  the platform shell and Phase 1 USB/NCM/MFi probes).
 * Firmware update slot swapping is intentionally not reverse-engineered.
   Future stock updates may drop the `/prog1` boot hook until it is re-applied
   to the new stock image.

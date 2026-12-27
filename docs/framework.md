@@ -27,9 +27,11 @@ Entune internals directly.
   future in-process apps; `scripts/build-framework.sh` builds that skeleton
   archive.
 
-CarPlay and backup-camera directories are placeholders with no implementation.
-CarPlay hardware prerequisites (MFi authentication, USB NCM, Wi-Fi/BT for
-wireless) remain future work.
+`apps/carplay/` builds `cp-app`, a separate GPLv3 projection client that mirrors
+`aa-app`'s platform split (video/audio/mic/touch/focus through
+`PlatformClient`; USB/NCM/lockdown/iAP2/AirPlay/MFi inside the app).  The wired protocol core is ported and host-tested; raw USB transport wiring
+and an end-to-end iPhone session remain pending.  A backup-camera app remains
+a placeholder.
 
 ## Platform services
 
@@ -67,7 +69,12 @@ threads, ACUA listeners own pthreads, and USB/session handling runs on an Asio
 Focus switching is owned by `openentuned`: single HOME asks the active app to
 yield to native UI, double HOME asks it to return to projection, and
 `SIGUSR2` remains an aa-app-local projected-focus request.  Double APPS opens
-the daemon selector (Android Auto, CarPlay placeholder, Touch Diagnostic).
+the daemon selector (Android Auto, CarPlay, Touch Diagnostic, Parked Mode).
+The Parked Mode row toggles the persisted platform setting delivered to apps
+via `MsgParkedMode` (`PlatformClient::parkedMode()` /
+`setParkedModeCallback()`).  Selecting
+CarPlay launches `cp-app` (currently the platform shell until the stack is
+implemented).
 A newly attached phone preempts the previous session; the daemon resets the
 old AOAP accessory device, performs the AOAP handshake for the new phone, and
 restarts the projection app.
@@ -102,6 +109,7 @@ The current deployment package is:
   boot.sh
   openentuned           platform daemon
   aa-app                Android Auto projection app
+  cp-app                CarPlay projection client (GPLv3; stack in progress)
   touch_diag            selector-launched panel diagnostic
   ssh/start_ssh.sh
   ssh/dropbearmulti
@@ -111,8 +119,8 @@ The current deployment package is:
 The hooked `/prog1/secondary.ifs` `start.sh` runs
 `/fs/sd0/p6/custom/boot.sh &` when present.  `boot.sh` starts SSH and
 `openentuned`.  The daemon connects projection apps to its AF_UNIX socket and
-launches `aa-app` when an Android phone is selected (future CarPlay will be a
-second child app behind the same host).
+launches `aa-app` when an Android phone is selected and `cp-app` when an Apple
+device or CarPlay selector entry is selected (CarPlay USB transport wiring pending).
 
 Persistent files belong in `/fs/sd0/p6/custom/`; `/map` is a persistent
 staging/recovery fallback.  Proprietary binaries and firmware are never placed

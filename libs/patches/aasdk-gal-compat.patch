@@ -1,0 +1,26 @@
+diff --git a/src/Channel/MediaSink/Audio/AudioMediaSinkService.cpp b/src/Channel/MediaSink/Audio/AudioMediaSinkService.cpp
+index 8792cf3..c6c0373 100644
+--- a/src/Channel/MediaSink/Audio/AudioMediaSinkService.cpp
++++ b/src/Channel/MediaSink/Audio/AudioMediaSinkService.cpp
+@@ -115,7 +115,7 @@ namespace aasdk::channel::mediasink::audio {
+         this->handleMediaWithTimestampIndication(payload, std::move(eventHandler));
+         break;
+       default:
+-        AASDK_LOG(error) << "[AudioMediaSinkService] Message Id not Handled: " << messageId.getId();
++        AASDK_LOG(debug) << "[AudioMediaSinkService] Message Id not Handled: " << messageId.getId();
+         this->receive(std::move(eventHandler));
+         break;
+     }
+diff --git a/src/Channel/MediaSink/Video/VideoMediaSinkService.cpp b/src/Channel/MediaSink/Video/VideoMediaSinkService.cpp
+index 1958afb..7339530 100644
+--- a/src/Channel/MediaSink/Video/VideoMediaSinkService.cpp
++++ b/src/Channel/MediaSink/Video/VideoMediaSinkService.cpp
+@@ -128,7 +128,7 @@ namespace aasdk::channel::mediasink::video {
+         this->handleVideoFocusRequest(payload, std::move(eventHandler));
+         break;
+       default:
+-        AASDK_LOG(error) << "[VideoMediaSinkService] Message Id not Handled: " << messageId.getId();
++        AASDK_LOG(debug) << "[VideoMediaSinkService] Message Id not Handled: " << messageId.getId();
+         this->receive(std::move(eventHandler));
+         break;
+     }
