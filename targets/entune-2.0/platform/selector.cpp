@@ -231,10 +231,13 @@ void SelectorOverlay::show(const std::string &status) {
   if (!ensureWindow()) return;
   visible_ = true;
   pressedRow_ = -1;
-  draw(status_);
+  /* Map the window before posting the contents.  Posting while hidden and
+   * only then setting VISIBLE can leave the overlay blank on this Screen
+   * server. */
   int vis = 1;
   screen_set_window_property_iv((screen_window_t)window_,
                                 SCREEN_PROPERTY_VISIBLE, &vis);
+  draw(status_);
   logf("selector: shown");
 }
 
