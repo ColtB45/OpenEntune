@@ -1,5 +1,5 @@
 /*
- * screen_video.h - H.264 decode + QNX Screen presentation for aa-app.
+ * screen_video.h - H.264 decode + QNX Screen presentation for the OpenEntune platform daemon.
  *
  * The 13.5CY has no hardware video decoder and the display pipeline only
  * accepts packed RGB formats (graphics.conf: rgba8888 rgbx8888 rgba5551

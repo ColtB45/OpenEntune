@@ -1,5 +1,6 @@
 #!/bin/sh
-# Cross-build the Android Auto head unit app (aa-app) for Entune 2.0.
+# Cross-build the Android Auto projection app (aa-app) for Entune 2.0.
+# aa-app now uses the shared openentuned platform daemon via PlatformClient.
 #
 #   source scripts/env.sh
 #   scripts/build-aasdk.sh          # once, or after aasdk changes
@@ -67,6 +68,7 @@ CXXFLAGS="$CXXFLAGS -I$REPO/targets/entune-2.0/include"
 # ACUA panel touch/key listener support.
 CXXFLAGS="$CXXFLAGS -I$REPO/targets/entune-2.0/acua"
 # AOSP libavc (the H.264 decoder Android itself uses).
+CXXFLAGS="$CXXFLAGS -I$REPO/framework/include"
 CXXFLAGS="$CXXFLAGS -I$PREFIX/include/libavc"
 
 LDFLAGS="-Wl,--gc-sections"
@@ -77,12 +79,6 @@ LDFLAGS="$LDFLAGS -static-libstdc++ -static-libgcc"
 LIBS="$AASDK_LIB/libaasdk.a $REPO/libs/libusb-shim/libusb.a"
 LIBS="$LIBS $PREFIX/lib/libmbedtls.a $PREFIX/lib/libmbedx509.a $PREFIX/lib/libmbedcrypto.a"
 LIBS="$LIBS $PREFIX/lib/libprotobuf.a"
-# H.264 decode + QNX Screen presentation (screen_video.cpp).  libavcdec.a
-# is built by scripts/build-libavc.sh with the QNX NEON alignment patch.
-LIBS="$LIBS $PREFIX/lib/libavcdec.a"
-# libscreen.so is a generated import stub (SONAME libscreen.so.1) built
-# from the target's exported symbols; the real library lives on the target.
-LIBS="$LIBS $PREFIX/lib/libscreen.so"
 # QNX io-audio ALSA API (libasound.so.2 lives in /proc/boot on the target).
 LIBS="$LIBS -L$QNX_TARGET/armle-v7/lib -l:libasound.so.2"
 LIBS="$LIBS -lusbdi -lsocket -lm -lstdc++fs"
@@ -91,13 +87,10 @@ mkdir -p "$OUT"
 
 echo "==> compiling aa-app"
 $CXX $CXXFLAGS -c -o "$OUT/main.o" "$REPO/apps/android-auto/src/main.cpp"
-$CXX $CXXFLAGS -c -o "$OUT/screen_video.o" "$REPO/apps/android-auto/src/screen_video.cpp"
-$CC $CFLAGS -I"$REPO/targets/entune-2.0/acua" -c -o "$OUT/acua_gotfix.o" "$REPO/targets/entune-2.0/acua/acua_gotfix.c"
-$CC $CFLAGS -I"$REPO/targets/entune-2.0/acua" -c -o "$OUT/acua_gotfix_table.o" "$REPO/targets/entune-2.0/acua/acua_gotfix_table.c"
+$CXX $CXXFLAGS -c -o "$OUT/PlatformClient.o" "$REPO/framework/src/PlatformClient.cpp"
 
 echo "==> linking"
-$CXX -o "$OUT/aa-app" "$OUT/main.o" "$OUT/screen_video.o" \
-    "$OUT/acua_gotfix.o" "$OUT/acua_gotfix_table.o" $LDFLAGS $LIBS
+$CXX -o "$OUT/aa-app" "$OUT/main.o" "$OUT/PlatformClient.o" $LDFLAGS $LIBS
 
 $STRIP -o "$OUT/aa-app.stripped" "$OUT/aa-app" 2>/dev/null || cp "$OUT/aa-app" "$OUT/aa-app.stripped"
 

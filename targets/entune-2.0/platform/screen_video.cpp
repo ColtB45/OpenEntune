@@ -1,5 +1,5 @@
 /*
- * screen_video.cpp - H.264 decode + QNX Screen presentation for aa-app.
+ * screen_video.cpp - H.264 decode + QNX Screen presentation for the OpenEntune platform daemon.
  *
  * Pipeline:
  *
@@ -24,6 +24,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 
 /* libavc's headers depend on this order: the typedefs must come first. */
 extern "C" {
@@ -68,13 +69,16 @@ bool verboseLogv() {
 }
 
 void logv(const char *fmt, ...) {
+  char body[1024];
+  char line[1100];
   va_list ap;
   va_start(ap, fmt);
-  fprintf(stderr, "[video] ");
-  vfprintf(stderr, fmt, ap);
-  fputc('\n', stderr);
+  vsnprintf(body, sizeof(body), fmt, ap);
   va_end(ap);
-  fflush(stderr);
+  int n = snprintf(line, sizeof(line), "[video] %s\n", body);
+  if (n > 0) {
+    (void)!::write(STDERR_FILENO, line, (size_t)n);
+  }
 }
 
 uint64_t nowNs() {

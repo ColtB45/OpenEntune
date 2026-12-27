@@ -1,0 +1,182 @@
+#include "video_service.h"
+
+#include <chrono>
+#include <cstring>
+#include "platform_log.h"
+
+namespace openentune {
+
+VideoService::VideoService() = default;
+VideoService::~VideoService() { stop(); }
+
+void VideoService::start(DoneCallback callback) {
+  (void)callback;
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (started_) {
+    return;
+  }
+  quit_ = false;
+  started_ = true;
+  thread_ = std::thread([this]() { workerLoop(); });
+}
+
+void VideoService::stop() {
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!started_) {
+      return;
+    }
+    quit_ = true;
+    cv_.notify_all();
+  }
+  if (thread_.joinable()) {
+    thread_.join();
+  }
+  std::lock_guard<std::mutex> lock(mutex_);
+  started_ = false;
+  queue_.clear();
+}
+
+void VideoService::ensureVideo() {
+  if (videoStarted_) {
+    return;
+  }
+  videoStarted_ = true;
+  if (!video_.init(800, 480, wantVisible_)) {
+    videoVisible_ = false;
+    logf("video: display init failed; frames will be dropped");
+  } else {
+    videoVisible_ = wantVisible_;
+  }
+}
+
+void VideoService::submitPacket(uint32_t id, uint32_t kind, const uint8_t *data,
+                                size_t size, DoneCallback done) {
+  Job job;
+  job.kind = JobKind::Frame;
+  job.id = id;
+  job.done = std::move(done);
+  job.videoKind = kind;
+  if (size > 0 && data != nullptr) {
+    job.data.assign(data, data + size);
+  }
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (!started_ || quit_) {
+    return;
+  }
+  queue_.push_back(std::move(job));
+  cv_.notify_one();
+}
+
+void VideoService::control(uint32_t kind, const char *why) {
+  auto doneMutex = std::make_shared<std::mutex>();
+  auto doneCv = std::make_shared<std::condition_variable>();
+  auto doneFlag = std::make_shared<bool>(false);
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!started_ || quit_) {
+      return;
+    }
+    Job job;
+    if (kind == 0) {
+      job.kind = JobKind::Show;
+    } else if (kind == 1) {
+      job.kind = JobKind::Hide;
+    } else {
+      job.kind = JobKind::Teardown;
+      queue_.clear();
+    }
+    job.data.assign(reinterpret_cast<const uint8_t *>(why),
+                    reinterpret_cast<const uint8_t *>(why) +
+                        (why != nullptr ? strlen(why) : 0));
+    job.doneMutex = doneMutex;
+    job.doneCv = doneCv;
+    job.doneFlag = doneFlag;
+    queue_.push_back(std::move(job));
+    cv_.notify_all();
+  }
+  std::unique_lock<std::mutex> lock(*doneMutex);
+  doneCv->wait_for(lock, std::chrono::seconds(3),
+                   [&]() { return *doneFlag; });
+}
+
+void VideoService::reset() { control(2, "client reset"); }
+
+void VideoService::workerLoop() {
+  for (;;) {
+    Job job;
+    {
+      std::unique_lock<std::mutex> lock(mutex_);
+      cv_.wait(lock, [this]() { return quit_ || !queue_.empty(); });
+      if (quit_) {
+        break;
+      }
+      job = std::move(queue_.front());
+      queue_.pop_front();
+    }
+    if (job.kind == JobKind::Frame) {
+      processFrame(job);
+    } else if (job.kind == JobKind::Show) {
+      doShow(job.data.empty() ? "" : (const char *)job.data.data());
+    } else if (job.kind == JobKind::Hide) {
+      doHide(job.data.empty() ? "" : (const char *)job.data.data());
+    } else {
+      doTeardown(job.data.empty() ? "" : (const char *)job.data.data());
+    }
+    if (job.doneFlag) {
+      {
+        std::lock_guard<std::mutex> lock(*job.doneMutex);
+        *job.doneFlag = true;
+      }
+      job.doneCv->notify_all();
+    }
+  }
+  if (videoStarted_ || video_.ready()) {
+    video_.shutdown();
+  }
+  videoStarted_ = false;
+  videoVisible_ = false;
+  wantVisible_ = true;
+}
+
+void VideoService::processFrame(Job &job) {
+  ensureVideo();
+  if (!job.data.empty()) {
+    video_.feed(job.data.data(), job.data.size());
+  }
+  if (job.done) {
+    job.done(job.id);
+  }
+}
+
+void VideoService::doShow(const char *why) {
+  wantVisible_ = true;
+  if (videoStarted_ && video_.ready() && !videoVisible_) {
+    logf("video: showing projection window (%s)", why);
+    if (video_.setVisible(true)) {
+      videoVisible_ = true;
+    }
+  }
+}
+
+void VideoService::doHide(const char *why) {
+  wantVisible_ = false;
+  if (videoStarted_ && video_.ready() && videoVisible_) {
+    logf("video: hiding projection window (%s)", why);
+    if (video_.setVisible(false)) {
+      videoVisible_ = false;
+    }
+  }
+}
+
+void VideoService::doTeardown(const char *why) {
+  if (videoStarted_ || video_.ready()) {
+    logf("video: resetting projection pipeline (%s)", why);
+    video_.shutdown();
+  }
+  videoStarted_ = false;
+  videoVisible_ = false;
+  wantVisible_ = true;
+}
+
+}  // namespace openentune

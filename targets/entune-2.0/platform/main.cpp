@@ -1,0 +1,1281 @@
+/*
+ * openentuned -- OpenEntune platform daemon for Entune 2.0.
+ *
+ * Owns the single-owner head-unit resources:
+ *   - ACUA touch takeover/restore and the persistent physical key listener
+ *   - physical focus switching (HOME single/double) and the APPS selector
+ *   - the shared QNX Screen H.264 decode/convert/post pipeline
+ *   - ALSA playback (media/guidance) and Sound.exe VoiceIn/ECNR microphone
+ *   - USB phone arbitration and projection-app child lifecycle
+ *
+ * Projection apps (currently aa-app; future CarPlay) are separate processes
+ * that connect over /tmp/openentune-platform.sock and use the shared
+ * services instead of touching vendor libraries directly.
+ */
+#include <atomic>
+#include <cerrno>
+#include <chrono>
+#include <condition_variable>
+#include <csignal>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <deque>
+#include <fcntl.h>
+#include <memory>
+#include <mutex>
+#include <set>
+#include <string>
+#include <sys/select.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <sys/un.h>
+#include <sys/wait.h>
+#include <spawn.h>
+#include <thread>
+#include <unistd.h>
+#include <vector>
+
+#include <libusb.h>
+
+#include "openentune/IpcProtocol.hpp"
+#include "acua_input.h"
+#include "audio_output.h"
+#include "mic_capture.h"
+#include "platform_log.h"
+#include "selector.h"
+#include "video_service.h"
+
+using namespace openentune;
+using namespace openentune::ipc;
+
+extern char **environ;
+
+namespace {
+
+std::atomic<bool> g_running(true);
+void onSignal(int) { g_running.store(false); }
+
+template <typename T>
+bool payloadAs(const uint8_t *data, uint32_t len, T &out) {
+  if (data == nullptr || len < sizeof(T)) return false;
+  memcpy(&out, data, sizeof(T));
+  return true;
+}
+
+bool writeAll(int fd, const uint8_t *data, size_t len) {
+  size_t off = 0;
+  while (off < len) {
+    ssize_t n = ::send(fd, data + off, len - off, 0);
+    if (n < 0) {
+      if (errno == EINTR) continue;
+      return false;
+    }
+    if (n == 0) return false;
+    off += (size_t)n;
+  }
+  return true;
+}
+
+bool readAll(int fd, uint8_t *data, size_t len) {
+  size_t off = 0;
+  while (off < len) {
+    ssize_t n = ::recv(fd, data + off, len - off, 0);
+    if (n < 0) {
+      if (errno == EINTR) continue;
+      return false;
+    }
+    if (n == 0) return false;
+    off += (size_t)n;
+  }
+  return true;
+}
+
+struct OutFrame {
+  std::vector<uint8_t> bytes;
+};
+
+class Connection : public std::enable_shared_from_this<Connection> {
+ public:
+  std::function<void(std::shared_ptr<Connection>, uint16_t, uint32_t,
+                     const uint8_t *, uint32_t)>
+      onMessage;
+  std::function<void(std::shared_ptr<Connection>)> onClosed;
+  std::string appId;
+
+  explicit Connection(int fd) : fd_(fd) {}
+  ~Connection() { closeSocket(); }
+
+  void start() {
+    auto self = shared_from_this();
+    writer_ = std::thread([self]() { self->writerLoop(); });
+    reader_ = std::thread([self]() { self->readerLoop(); });
+  }
+
+  bool send(uint16_t type, uint32_t seq, const void *data, size_t len) {
+    if (closed_.load()) return false;
+    std::vector<uint8_t> frame(sizeof(Header) + len);
+    Header h;
+    h.magic = kMagic;
+    h.type = type;
+    h.flags = 0;
+    h.length = (uint32_t)len;
+    h.seq = seq;
+    memcpy(frame.data(), &h, sizeof(h));
+    if (len > 0 && data != nullptr) {
+      memcpy(frame.data() + sizeof(h), data, len);
+    }
+    std::lock_guard<std::mutex> lock(outMutex_);
+    if (closed_.load()) return false;
+    outQueue_.push_back(OutFrame{std::move(frame)});
+    outCv_.notify_one();
+    return true;
+  }
+
+  void shutdown() {
+    closed_.store(true);
+    int fd = fd_;
+    if (fd >= 0) {
+      ::shutdown(fd, SHUT_RDWR);
+      ::close(fd);
+      fd_ = -1;
+    }
+    outCv_.notify_all();
+  }
+
+  bool closed() const { return closed_.load(); }
+
+ private:
+  void closeSocket() {
+    shutdown();
+    if (writer_.joinable()) {
+      if (writer_.get_id() == std::this_thread::get_id()) {
+        writer_.detach();
+      } else {
+        writer_.join();
+      }
+    }
+    if (reader_.joinable()) {
+      if (reader_.get_id() == std::this_thread::get_id()) {
+        reader_.detach();
+      } else {
+        reader_.join();
+      }
+    }
+  }
+
+  void writerLoop() {
+    for (;;) {
+      OutFrame frame;
+      {
+        std::unique_lock<std::mutex> lock(outMutex_);
+        outCv_.wait(lock, [this]() {
+          return closed_.load() || !outQueue_.empty();
+        });
+        if (closed_.load()) break;
+        frame = std::move(outQueue_.front());
+        outQueue_.pop_front();
+      }
+      int fd = fd_;
+      if (fd < 0 || !writeAll(fd, frame.bytes.data(), frame.bytes.size())) {
+        shutdown();
+        break;
+      }
+    }
+  }
+
+  void readerLoop() {
+    auto self = shared_from_this();
+    for (;;) {
+      if (closed_.load()) break;
+      int fd = fd_;
+      if (fd < 0) break;
+      Header h;
+      if (!readAll(fd, (uint8_t *)&h, sizeof(h))) {
+        break;
+      }
+      if (h.magic != kMagic || h.length > kMaxPayload) {
+        break;
+      }
+      std::vector<uint8_t> payload(h.length);
+      if (h.length > 0 && !readAll(fd, payload.data(), h.length)) {
+        break;
+      }
+      if (onMessage) {
+        onMessage(self, h.type, h.seq, payload.data(), h.length);
+      }
+    }
+    shutdown();
+    if (onClosed) {
+      onClosed(self);
+    }
+  }
+
+  int fd_ = -1;
+  std::atomic<bool> closed_{false};
+  std::thread reader_;
+  std::thread writer_;
+  std::mutex outMutex_;
+  std::condition_variable outCv_;
+  std::deque<OutFrame> outQueue_;
+};
+
+bool isAndroidVendor(uint16_t vid) {
+  static const uint16_t kVendors[] = {
+      0x18d1, /* Google / AOAP */
+      0x04e8, /* Samsung */
+      0x2717, /* Xiaomi */
+      0x2a70, /* OnePlus / OPPO */
+      0x22d9, /* OPPO */
+      0x2d95, /* vivo */
+      0x22b8, /* Motorola */
+      0x12d1, /* Huawei */
+      0x0bb4, /* HTC */
+      0x1004, /* LG */
+      0x0fce, /* Sony */
+      0x19d2, /* ZTE */
+      0x1949, /* Amazon */
+      0x1bbb, /* TCL / Alcatel */
+      0x2e17, /* Nothing / other */
+      0x0b05, /* ASUS */
+  };
+  for (uint16_t v : kVendors) {
+    if (v == vid) return true;
+  }
+  return false;
+}
+
+bool isAccessoryAndroid(uint16_t vid, uint16_t pid) {
+  return vid == 0x18d1 && (pid == 0x2d00 || pid == 0x2d01);
+}
+
+struct UsbDev {
+  uint8_t bus;
+  uint8_t addr;
+  uint16_t vid;
+  uint16_t pid;
+  uint8_t dclass;
+  std::string key;
+};
+
+struct DevRef {
+  UsbDev dev;
+  libusb_device *raw;
+};
+
+std::string devKey(uint8_t bus, uint8_t addr, uint16_t vid, uint16_t pid) {
+  char buf[64];
+  snprintf(buf, sizeof(buf), "%u:%u:%04x:%04x", bus, addr, vid, pid);
+  return buf;
+}
+
+class AppHost {
+ public:
+  AppHost() {
+    const char *envAA = getenv("OPENENTUNE_AA_APP");
+    if (envAA != nullptr && *envAA != '\0') {
+      aaPath_ = envAA;
+    } else {
+      static const char *candidates[] = {
+          "/fs/sd0/p6/custom/aa-app",
+          "/map/aa-app",
+      };
+      for (const char *p : candidates) {
+        if (access(p, X_OK) == 0) {
+          aaPath_ = p;
+          break;
+        }
+      }
+      if (aaPath_.empty()) aaPath_ = "/map/aa-app";
+    }
+    const char *envDiag = getenv("OPENENTUNE_TOUCH_DIAG");
+    if (envDiag != nullptr && *envDiag != '\0') {
+      touchDiagPath_ = envDiag;
+    } else {
+      static const char *candidates[] = {
+          "/fs/sd0/p6/custom/touch_diag",
+          "/map/touch_diag",
+      };
+      for (const char *p : candidates) {
+        if (access(p, X_OK) == 0) {
+          touchDiagPath_ = p;
+          break;
+        }
+      }
+      if (touchDiagPath_.empty()) touchDiagPath_ = "/map/touch_diag";
+    }
+  }
+
+  ~AppHost() { stop(); }
+
+  bool init() {
+    int r = libusb_init(&ctx_);
+    if (r != 0) {
+      logf("usb: libusb_init failed: %d", r);
+      return false;
+    }
+    lastPoll_ = std::chrono::steady_clock::now() -
+                std::chrono::seconds(10);
+    return true;
+  }
+
+  void stop() {
+    if (stopChild()) {
+      logf("app: stopped child for daemon shutdown");
+    }
+    if (touchDiagPid_ > 0) {
+      kill(touchDiagPid_, SIGTERM);
+      waitpid(touchDiagPid_, nullptr, 0);
+      touchDiagPid_ = -1;
+    }
+    if (ctx_ != nullptr) {
+      libusb_exit(ctx_);
+      ctx_ = nullptr;
+    }
+  }
+
+  pid_t childPid() const { return child_; }
+  pid_t touchDiagPid() const { return touchDiagPid_; }
+  bool touchDiagRunning() const { return touchDiagPid_ > 0; }
+
+  bool launchTouchDiag() {
+    if (touchDiagPid_ > 0) return true;
+    if (access(touchDiagPath_.c_str(), X_OK) != 0) {
+      logf("selector: touch_diag not found at %s", touchDiagPath_.c_str());
+      return false;
+    }
+    pid_t pid = -1;
+    char *argv[] = { (char *)touchDiagPath_.c_str(), (char *)"120",
+                     (char *)"0x7f04", (char *)"2000000", (char *)"-k",
+                     (char *)nullptr };
+    int rc = posix_spawn(&pid, touchDiagPath_.c_str(), nullptr, nullptr, argv,
+                         environ);
+    if (rc != 0) {
+      logf("selector: posix_spawn touch_diag failed: %d", rc);
+      return false;
+    }
+    touchDiagPid_ = pid;
+    logf("selector: launched touch_diag pid %d", (int)pid);
+    return true;
+  }
+
+  void killTouchDiag() {
+    if (touchDiagPid_ > 0) {
+      logf("selector: stopping touch_diag pid %d", (int)touchDiagPid_);
+      kill(touchDiagPid_, SIGTERM);
+    }
+  }
+
+  void poll() {
+    if (ctx_ == nullptr) return;
+    auto now = std::chrono::steady_clock::now();
+    if (now - lastPoll_ < std::chrono::milliseconds(300)) {
+      reapChildren();
+      return;
+    }
+    lastPoll_ = now;
+    reapChildren();
+
+    libusb_device **list = nullptr;
+    ssize_t count = libusb_get_device_list(ctx_, &list);
+    std::vector<UsbDev> current;
+    std::vector<DevRef> refs;
+
+    if (count > 0) {
+      for (ssize_t i = 0; i < count; ++i) {
+        struct libusb_device_descriptor desc;
+        if (libusb_get_device_descriptor(list[i], &desc) != 0) continue;
+        if (desc.bDeviceClass == 0x09) continue; /* hub */
+        bool accessory = isAccessoryAndroid(desc.idVendor, desc.idProduct);
+        bool androidNormal = isAndroidVendor(desc.idVendor) && !accessory;
+        if (!accessory && !androidNormal && desc.idVendor != 0x05ac) {
+          continue;
+        }
+        /* Ignore hubs and known non-phone USB gadgets like the ASIX NIC. */
+        if (desc.idVendor == 0x0b95) continue;
+        UsbDev d;
+        d.bus = libusb_get_bus_number(list[i]);
+        d.addr = libusb_get_device_address(list[i]);
+        d.vid = desc.idVendor;
+        d.pid = desc.idProduct;
+        d.dclass = desc.bDeviceClass;
+        d.key = devKey(d.bus, d.addr, d.vid, d.pid);
+        current.push_back(d);
+        refs.push_back(DevRef{d, list[i]});
+      }
+    }
+
+    std::set<std::string> currentKeys;
+    for (const auto &d : current) currentKeys.insert(d.key);
+
+    bool changed = false;
+    for (const auto &d : current) {
+      if (seen_.count(d.key)) continue;
+      changed = true;
+      seen_.insert(d.key);
+      if (d.vid == 0x05ac) {
+        logf("usb: Apple device %04x:%04x attached; CarPlay is not implemented",
+             d.vid, d.pid);
+        continue;
+      }
+      if (expectAccessory_ && isAccessoryAndroid(d.vid, d.pid)) {
+        expectAccessory_ = false;
+        activeKey_ = d.key;
+        logf("usb: selected accessory phone %s", d.key.c_str());
+        launchAa();
+        continue;
+      }
+      if (now < ignoreNormalUntil_ && !isAccessoryAndroid(d.vid, d.pid)) {
+        logf("usb: ignoring normal phone %04x:%04x during preempt settle",
+             d.vid, d.pid);
+        continue;
+      }
+      if (!isAccessoryAndroid(d.vid, d.pid) &&
+          d.key == lastFailedKey_ &&
+          now - lastFailedAt_ < std::chrono::seconds(2)) {
+        continue;
+      }
+      /* A newly attached phone always preempts the current session. */
+      logf("usb: new phone %04x:%04x at %u:%u -> preempting active session",
+           d.vid, d.pid, d.bus, d.addr);
+      stopChild();
+      usleep(150000);
+      if (isAccessoryAndroid(d.vid, d.pid)) {
+        resetOtherAccessories("", d.key);
+        ignoreNormalUntil_ = now + std::chrono::seconds(3);
+        activeKey_ = d.key;
+        expectAccessory_ = false;
+        logf("usb: selected accessory phone %s", d.key.c_str());
+        launchAa();
+      } else {
+        resetOtherAccessories(d.key, d.key); /* all old accessories */
+        ignoreNormalUntil_ = now + std::chrono::seconds(3);
+        bool ok = handshakeAoap(deviceByKey(refs, d.key));
+        if (ok) {
+          expectAccessory_ = true;
+          activeKey_.clear();
+          logf("usb: AOAP handshake sent to %04x:%04x; waiting for accessory mode",
+               d.vid, d.pid);
+        } else {
+          logf("usb: AOAP handshake failed for %04x:%04x", d.vid, d.pid);
+          lastFailedKey_ = d.key;
+          lastFailedAt_ = now;
+          seen_.erase(d.key);
+        }
+      }
+    }
+
+    for (auto it = seen_.begin(); it != seen_.end();) {
+      if (currentKeys.count(*it) == 0) {
+        if (*it == activeKey_) {
+          logf("usb: active phone removed");
+          activeKey_.clear();
+        }
+        it = seen_.erase(it);
+      } else {
+        ++it;
+      }
+    }
+
+    /* If the active phone dropped back to normal mode (or was left there
+     * after an unclean app session), recover it once the preemption settle
+     * window has passed.  This also retries a phone whose first accessory
+     * session failed right after launch. */
+    if (!expectAccessory_ && activeKey_.empty() &&
+        now >= ignoreNormalUntil_) {
+      for (const auto &d : current) {
+        if (isAccessoryAndroid(d.vid, d.pid) || d.vid == 0x05ac) continue;
+        if (d.key == lastFailedKey_ &&
+            now - lastFailedAt_ < std::chrono::seconds(2)) {
+          continue;
+        }
+        logf("usb: handshaking normal phone %04x:%04x at %u:%u",
+             d.vid, d.pid, d.bus, d.addr);
+        stopChild();
+        usleep(150000);
+        resetOtherAccessories(d.key, d.key);
+        ignoreNormalUntil_ = now + std::chrono::seconds(3);
+        if (handshakeAoap(deviceByKey(refs, d.key))) {
+          expectAccessory_ = true;
+          activeKey_.clear();
+          logf("usb: AOAP handshake sent; waiting for accessory mode");
+        } else {
+          lastFailedKey_ = d.key;
+          lastFailedAt_ = now;
+        }
+        break;
+      }
+    }
+
+    if (list != nullptr) {
+      libusb_free_device_list(list, 1);
+    }
+    (void)changed;
+
+    if (needRestart_ && !expectAccessory_ && !activeKey_.empty() &&
+        now >= restartAt_) {
+      needRestart_ = false;
+      if (child_ <= 0) {
+        launchAa();
+      }
+    }
+  }
+
+ private:
+  libusb_device *deviceByKey(const std::vector<DevRef> &refs,
+                             const std::string &key) {
+    for (const auto &r : refs) {
+      if (r.dev.key == key) return r.raw;
+    }
+    return nullptr;
+  }
+
+  void reapChildren() {
+    if (touchDiagPid_ > 0) {
+      int status = 0;
+      pid_t r = waitpid(touchDiagPid_, &status, WNOHANG);
+      if (r == touchDiagPid_) {
+        touchDiagPid_ = -1;
+        logf("selector: touch_diag exited (status 0x%x)", status);
+        if (onTouchDiagExit) {
+          onTouchDiagExit();
+        }
+      }
+    }
+    if (child_ > 0) {
+      int status = 0;
+      pid_t r = waitpid(child_, &status, WNOHANG);
+      if (r == child_) {
+        logf("app: aa-app exited (status 0x%x)", status);
+        child_ = -1;
+        if (!activeKey_.empty() && !expectAccessory_) {
+          needRestart_ = true;
+          restartAt_ = std::chrono::steady_clock::now() +
+                       std::chrono::milliseconds(1200);
+        }
+      }
+    }
+  }
+
+  void resetOtherAccessories(const std::string &excludeKey,
+                             const std::string &targetKey) {
+    libusb_device **list = nullptr;
+    ssize_t count = libusb_get_device_list(ctx_, &list);
+    if (count <= 0) return;
+    for (ssize_t i = 0; i < count; ++i) {
+      struct libusb_device_descriptor desc;
+      if (libusb_get_device_descriptor(list[i], &desc) != 0) continue;
+      if (!isAccessoryAndroid(desc.idVendor, desc.idProduct)) continue;
+      std::string key = devKey(libusb_get_bus_number(list[i]),
+                               libusb_get_device_address(list[i]),
+                               desc.idVendor, desc.idProduct);
+      if (key == excludeKey || key == targetKey) continue;
+      libusb_device_handle *h = nullptr;
+      if (libusb_open(list[i], &h) == 0 && h != nullptr) {
+        int r = libusb_reset_device(h);
+        logf("usb: reset old accessory %s -> %d", key.c_str(), r);
+        libusb_close(h);
+      }
+    }
+    libusb_free_device_list(list, 1);
+  }
+
+  bool handshakeAoap(libusb_device *dev) {
+    if (dev == nullptr) return false;
+    libusb_device_handle *h = nullptr;
+    if (libusb_open(dev, &h) != 0 || h == nullptr) {
+      logf("usb: cannot open phone for AOAP handshake");
+      return false;
+    }
+    bool ok = false;
+    unsigned char buf[256];
+    memset(buf, 0, sizeof(buf));
+    int r = libusb_control_transfer(h, 0xC0, 51, 0, 0, buf, 2, 1000);
+    if (r == 2) {
+      uint16_t ver = (uint16_t)(buf[0] | (buf[1] << 8));
+      if (ver == 1 || ver == 2) {
+        static const struct {
+          uint16_t index;
+          const char *value;
+        } strings[] = {
+            {0, "Android"},
+            {1, "Android Auto"},
+            {2, "Android Auto"},
+            {3, "2.0.1"},
+            {4, "https://f1xstudio.com"},
+            {5, "HU-AAAAAA001"},
+        };
+        bool stringsOk = true;
+        for (const auto &s : strings) {
+          size_t n = strlen(s.value) + 1;
+          r = libusb_control_transfer(h, 0x40, 52, 0, s.index,
+                                      (unsigned char *)s.value, (uint16_t)n,
+                                      1000);
+          if (r < 0) {
+            stringsOk = false;
+            break;
+          }
+        }
+        if (stringsOk) {
+          r = libusb_control_transfer(h, 0x40, 53, 0, 0, nullptr, 0, 1000);
+          ok = (r >= 0);
+        }
+      }
+    }
+    if (!ok) {
+      logf("usb: AOAP control handshake failed (r=%d)", r);
+    }
+    libusb_close(h);
+    return ok;
+  }
+
+  bool stopChild() {
+    if (child_ <= 0) return false;
+    pid_t pid = child_;
+    kill(pid, SIGTERM);
+    for (int i = 0; i < 40; ++i) {
+      int status = 0;
+      pid_t r = waitpid(pid, &status, WNOHANG);
+      if (r == pid) {
+        child_ = -1;
+        needRestart_ = false;
+        return true;
+      }
+      usleep(25000);
+    }
+    kill(pid, SIGKILL);
+    waitpid(pid, nullptr, 0);
+    child_ = -1;
+    needRestart_ = false;
+    return true;
+  }
+
+  void launchAa() {
+    if (child_ > 0) return;
+    if (access(aaPath_.c_str(), X_OK) != 0) {
+      logf("app: aa-app not found at %s", aaPath_.c_str());
+      return;
+    }
+    std::vector<char *> env;
+    for (char **e = environ; e != nullptr && *e != nullptr; ++e) {
+      env.push_back(*e);
+    }
+    env.push_back((char *)"OPENENTUNE_USB_ONLY_AOAP=1");
+    env.push_back(nullptr);
+    pid_t pid = -1;
+    char *argv[] = { (char *)aaPath_.c_str(), nullptr };
+    int rc = posix_spawn(&pid, aaPath_.c_str(), nullptr, nullptr, argv,
+                         env.data());
+    if (rc != 0) {
+      logf("app: posix_spawn aa-app failed: %d", rc);
+      return;
+    }
+    child_ = pid;
+    needRestart_ = false;
+    logf("app: launched aa-app pid %d", (int)pid);
+  }
+
+ public:
+  std::function<void()> onTouchDiagExit;
+
+ private:
+  libusb_context *ctx_ = nullptr;
+  std::string aaPath_;
+  std::string touchDiagPath_;
+  pid_t child_ = -1;
+  pid_t touchDiagPid_ = -1;
+  std::chrono::steady_clock::time_point lastPoll_;
+  std::chrono::steady_clock::time_point ignoreNormalUntil_;
+  std::chrono::steady_clock::time_point lastFailedAt_;
+  std::string lastFailedKey_;
+  std::chrono::steady_clock::time_point restartAt_;
+  bool needRestart_ = false;
+  bool expectAccessory_ = false;
+  std::string activeKey_;
+  std::set<std::string> seen_;
+};
+
+class Server {
+ public:
+  Server() = default;
+  ~Server() { shutdown(); }
+
+  bool init() {
+    if (!acua_.startTouch()) {
+      logf("touch: failed to start ACUA service");
+    }
+    if (!acua_.startKeys([this](int bit) { onKeyBit(bit); })) {
+      logf("keys: failed to start ACUA key service");
+    }
+    video_.start(nullptr);
+    app_.onTouchDiagExit = [this]() { updateTouchRoute(); };
+
+    if (pipe(wakePipe_) != 0) {
+      wakePipe_[0] = wakePipe_[1] = -1;
+    } else {
+      for (int i = 0; i < 2; ++i) {
+        fcntl(wakePipe_[i], F_SETFL, fcntl(wakePipe_[i], F_GETFL, 0) | O_NONBLOCK);
+      }
+    }
+
+    const char *env = getenv("OPENENTUNE_SOCKET");
+    sockPath_ = (env != nullptr && *env != '\0') ? env
+                                                  : "/tmp/openentune-platform.sock";
+    unlink(sockPath_.c_str());
+    listenFd_ = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (listenFd_ < 0) {
+      logf("ipc: socket failed: errno %d", errno);
+      return false;
+    }
+    struct sockaddr_un addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sun_family = AF_UNIX;
+    snprintf(addr.sun_path, sizeof(addr.sun_path), "%s", sockPath_.c_str());
+    if (bind(listenFd_, (struct sockaddr *)&addr, sizeof(addr)) != 0) {
+      logf("ipc: bind %s failed: errno %d", sockPath_.c_str(), errno);
+      return false;
+    }
+    if (listen(listenFd_, 4) != 0) {
+      logf("ipc: listen failed: errno %d", errno);
+      return false;
+    }
+    if (!app_.init()) {
+      return false;
+    }
+    logf("platform daemon ready at %s", sockPath_.c_str());
+    return true;
+  }
+
+  void run() {
+    auto nextAppPoll = std::chrono::steady_clock::now();
+    while (g_running.load()) {
+      processActions();
+      if (std::chrono::steady_clock::now() >= nextAppPoll) {
+        app_.poll();
+        if (touchDiagActive_ != app_.touchDiagRunning()) {
+          touchDiagActive_ = app_.touchDiagRunning();
+          updateTouchRoute();
+        }
+        nextAppPoll = std::chrono::steady_clock::now() +
+                      std::chrono::milliseconds(100);
+      }
+
+      fd_set rfds;
+      FD_ZERO(&rfds);
+      FD_SET(listenFd_, &rfds);
+      if (wakePipe_[0] >= 0) FD_SET(wakePipe_[0], &rfds);
+      int maxFd = std::max(listenFd_, wakePipe_[0]);
+      struct timeval tv;
+      tv.tv_sec = 0;
+      tv.tv_usec = 20000;
+      int sel = select(maxFd + 1, &rfds, nullptr, nullptr, &tv);
+      if (sel < 0) {
+        if (errno == EINTR) continue;
+        break;
+      }
+      if (wakePipe_[0] >= 0 && FD_ISSET(wakePipe_[0], &rfds)) {
+        char buf[64];
+        while (read(wakePipe_[0], buf, sizeof(buf)) > 0) {
+        }
+        processActions();
+      }
+      if (FD_ISSET(listenFd_, &rfds)) {
+        int cfd = accept(listenFd_, nullptr, nullptr);
+        if (cfd >= 0) {
+          acceptClient(cfd);
+        }
+      }
+    }
+  }
+
+  void shutdown() {
+    if (shuttingDown_) return;
+    shuttingDown_ = true;
+    if (listenFd_ >= 0) {
+      close(listenFd_);
+      listenFd_ = -1;
+      unlink(sockPath_.c_str());
+    }
+    {
+      std::lock_guard<std::mutex> lock(stateMutex_);
+      if (activeConn_) {
+        activeConn_->send(MsgServerShutdown, 0, nullptr, 0);
+        auto old = activeConn_;
+        activeConn_.reset();
+        if (old) old->shutdown();
+      }
+      selectorOpen_ = false;
+      appTouchAttached_ = false;
+    }
+    selector_.hide();
+    updateTouchRoute();
+    video_.stop();
+    {
+      std::lock_guard<std::mutex> lock(audioMutex_);
+      audioMedia_.reset();
+      audioGuidance_.reset();
+    }
+    {
+      std::lock_guard<std::mutex> lock(micMutex_);
+      mic_.stop();
+    }
+    app_.stop();
+    acua_.stop();
+    if (wakePipe_[0] >= 0) close(wakePipe_[0]);
+    if (wakePipe_[1] >= 0) close(wakePipe_[1]);
+    wakePipe_[0] = wakePipe_[1] = -1;
+  }
+
+ private:
+  void acceptClient(int fd) {
+    auto conn = std::make_shared<Connection>(fd);
+    conn->onMessage = [this](std::shared_ptr<Connection> c, uint16_t type,
+                             uint32_t seq, const uint8_t *data,
+                             uint32_t len) {
+      onMessage(c, type, seq, data, len);
+    };
+    conn->onClosed = [this](std::shared_ptr<Connection> c) {
+      onConnectionClosed(c);
+    };
+    conn->start();
+  }
+
+  bool isActive(const std::shared_ptr<Connection> &conn) {
+    std::lock_guard<std::mutex> lock(stateMutex_);
+    return activeConn_ == conn;
+  }
+
+  void sendToActive(uint16_t type, uint32_t seq, const void *data,
+                    size_t len) {
+    std::shared_ptr<Connection> conn;
+    {
+      std::lock_guard<std::mutex> lock(stateMutex_);
+      conn = activeConn_;
+    }
+    if (conn) conn->send(type, seq, data, len);
+  }
+
+  void resetPlatformForClient() {
+    video_.reset();
+    {
+      std::lock_guard<std::mutex> lock(audioMutex_);
+      audioMedia_.reset();
+      audioGuidance_.reset();
+    }
+    {
+      std::lock_guard<std::mutex> lock(micMutex_);
+      mic_.stop();
+    }
+  }
+
+  void onMessage(std::shared_ptr<Connection> conn, uint16_t type,
+                 uint32_t seq, const uint8_t *data, uint32_t len) {
+    switch (type) {
+      case MsgHello: {
+        Hello hello;
+        if (!payloadAs(data, len, hello)) return;
+        hello.app[sizeof(hello.app) - 1] = '\0';
+        std::shared_ptr<Connection> old;
+        {
+          std::lock_guard<std::mutex> lock(stateMutex_);
+          if (activeConn_ != conn) {
+            old = activeConn_;
+            activeConn_ = conn;
+            conn->appId = hello.app;
+            appTouchAttached_ = false;
+            projecting_ = false;
+          }
+        }
+        if (old) {
+          logf("app: preempting previous app connection");
+          old->shutdown();
+        }
+        if (old) {
+          resetPlatformForClient();
+        }
+        logf("app: client connected: %s (pid %u)", hello.app, hello.pid);
+        conn->send(MsgHelloAck, seq, nullptr, 0);
+        updateTouchRoute();
+        break;
+      }
+      case MsgProjectionState: {
+        ProjectionState st;
+        if (!payloadAs(data, len, st)) return;
+        bool was;
+        {
+          std::lock_guard<std::mutex> lock(stateMutex_);
+          if (activeConn_ != conn) return;
+          was = projecting_;
+          projecting_ = st.active != 0;
+        }
+        if (was != projecting_) {
+          logf("session: projection %s",
+               projecting_ ? "active" : "suspended");
+        }
+        break;
+      }
+      case MsgTouchAttach: {
+        {
+          std::lock_guard<std::mutex> lock(stateMutex_);
+          if (activeConn_ != conn) return;
+          appTouchAttached_ = true;
+        }
+        updateTouchRoute();
+        if (seq != 0) {
+          TouchAck ack{seq};
+          conn->send(MsgTouchAck, seq, &ack, sizeof(ack));
+        }
+        break;
+      }
+      case MsgTouchDetach: {
+        {
+          std::lock_guard<std::mutex> lock(stateMutex_);
+          if (activeConn_ != conn) return;
+          appTouchAttached_ = false;
+        }
+        updateTouchRoute();
+        TouchAck ack{seq};
+        conn->send(MsgTouchAck, seq, &ack, sizeof(ack));
+        break;
+      }
+      case MsgVideoPacket: {
+        if (!isActive(conn)) return;
+        VideoPacket pkt;
+        if (!payloadAs(data, len, pkt)) return;
+        const uint8_t *payload = data + sizeof(pkt);
+        size_t payloadLen = len - sizeof(pkt);
+        video_.submitPacket(pkt.id, pkt.kind, payload, payloadLen,
+                            [conn](uint32_t id) {
+                              VideoDone done{id};
+                              conn->send(MsgVideoDone, 0, &done, sizeof(done));
+                            });
+        break;
+      }
+      case MsgVideoCtrl: {
+        if (!isActive(conn)) return;
+        VideoCtrl ctrl;
+        if (!payloadAs(data, len, ctrl)) return;
+        const char *why = "client control";
+        video_.control(ctrl.kind, why);
+        VideoDone done{seq};
+        conn->send(MsgVideoCtrlDone, seq, &done, sizeof(done));
+        break;
+      }
+      case MsgAudioData: {
+        if (!isActive(conn)) return;
+        AudioData hdr;
+        if (!payloadAs(data, len, hdr)) return;
+        const uint8_t *pcm = data + sizeof(hdr);
+        size_t pcmLen = len - sizeof(hdr);
+        std::lock_guard<std::mutex> lock(audioMutex_);
+        std::unique_ptr<AudioOutput> *slot =
+            hdr.stream == AudioStreamGuidance ? &audioGuidance_
+                                              : &audioMedia_;
+        if (!*slot) {
+          const char *tag =
+              hdr.stream == AudioStreamGuidance ? "guidance" : "audio";
+          *slot = std::make_unique<AudioOutput>(
+              tag, AudioFormat{(int)hdr.rate, (int)hdr.channels});
+        }
+        (*slot)->configure((int)hdr.rate, (int)hdr.channels);
+        (*slot)->enqueue(pcm, pcmLen);
+        break;
+      }
+      case MsgAudioReset: {
+        if (!isActive(conn)) return;
+        AudioReset hdr;
+        if (!payloadAs(data, len, hdr)) return;
+        std::lock_guard<std::mutex> lock(audioMutex_);
+        if (hdr.stream == AudioStreamGuidance) {
+          audioGuidance_.reset();
+        } else {
+          audioMedia_.reset();
+        }
+        break;
+      }
+      case MsgMicOpen: {
+        if (!isActive(conn)) return;
+        int status = 1;
+        std::weak_ptr<Connection> weak = conn;
+        {
+          std::lock_guard<std::mutex> lock(micMutex_);
+          mic_.start(
+              [weak](const uint8_t *pcm, size_t bytes) {
+                auto c = weak.lock();
+                if (c) {
+                  c->send(MsgMicData, 0, pcm, bytes);
+                }
+              },
+              &status);
+        }
+        MicOpenResponse resp{status};
+        conn->send(MsgMicOpenResponse, seq, &resp, sizeof(resp));
+        break;
+      }
+      case MsgMicClose: {
+        if (!isActive(conn)) return;
+        std::lock_guard<std::mutex> lock(micMutex_);
+        mic_.stop();
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  void onConnectionClosed(std::shared_ptr<Connection> conn) {
+    bool wasActive = false;
+    {
+      std::lock_guard<std::mutex> lock(stateMutex_);
+      if (activeConn_ == conn) {
+        activeConn_.reset();
+        appTouchAttached_ = false;
+        projecting_ = false;
+        wasActive = true;
+      }
+    }
+    if (wasActive) {
+      logf("app: client disconnected");
+      resetPlatformForClient();
+      updateTouchRoute();
+    }
+  }
+
+  void updateTouchRoute() {
+    std::lock_guard<std::mutex> routeLock(routeMutex_);
+    bool desired = false;
+    {
+      std::lock_guard<std::mutex> lock(stateMutex_);
+      desired = selectorOpen_ || appTouchAttached_;
+    }
+    if (touchDiagActive_ || app_.touchDiagRunning()) {
+      desired = false;
+    }
+    if (desired == touchAttached_) return;
+    if (desired) {
+      acua_.attachTouch([this](int x, int y, int action) {
+        handleTouch(x, y, action);
+      });
+      touchAttached_ = true;
+      logf("touch: listener attached (%s)",
+           selectorOpen_ ? "selector" : "projection");
+    } else {
+      acua_.detachTouch();
+      touchAttached_ = false;
+      logf("touch: listener detached; native touch restored");
+    }
+  }
+
+  void handleTouch(int x, int y, int action) {
+    bool selectorOpen;
+    std::shared_ptr<Connection> conn;
+    {
+      std::lock_guard<std::mutex> lock(stateMutex_);
+      selectorOpen = selectorOpen_;
+      conn = activeConn_;
+    }
+    if (selectorOpen) {
+      int row = selector_.handleTouch(x, y, action);
+      if (row >= 0) {
+        queueAction(row == 0 ? ActionSelectAA
+                             : (row == 2 ? ActionSelectTouchDiag : ActionNone));
+      }
+      return;
+    }
+    if (conn) {
+      TouchEvent ev{x, y, action};
+      conn->send(MsgTouchEvent, 0, &ev, sizeof(ev));
+    }
+  }
+
+  void onKeyBit(int bit) {
+    auto now = std::chrono::steady_clock::now();
+    if (bit == 35) { /* HOME */
+      bool doublePress = false;
+      {
+        std::lock_guard<std::mutex> lock(keyMutex_);
+        if (haveHome_ && now - lastHome_ <= std::chrono::milliseconds(500)) {
+          doublePress = true;
+          haveHome_ = false;
+        } else {
+          haveHome_ = true;
+          lastHome_ = now;
+        }
+      }
+      if (doublePress) {
+        logf("keys: HOME double press -> requesting projected focus");
+        sendToActive(MsgFocusProjected, 0, nullptr, 0);
+      } else {
+        bool proj = false;
+        {
+          std::lock_guard<std::mutex> lock(stateMutex_);
+          proj = activeConn_ && projecting_;
+        }
+        if (proj) {
+          logf("keys: HOME press -> requesting native focus");
+          sendToActive(MsgFocusNative, 0, nullptr, 0);
+        } else {
+          logf("keys: HOME press ignored (native UI already active)");
+        }
+      }
+      return;
+    }
+    if (bit == 36) { /* APPS */
+      bool doublePress = false;
+      {
+        std::lock_guard<std::mutex> lock(keyMutex_);
+        if (haveApps_ && now - lastApps_ <= std::chrono::milliseconds(500)) {
+          doublePress = true;
+          haveApps_ = false;
+        } else {
+          haveApps_ = true;
+          lastApps_ = now;
+        }
+      }
+      if (doublePress) {
+        if (app_.touchDiagRunning()) {
+          app_.killTouchDiag();
+        } else {
+          toggleSelector();
+        }
+      }
+      return;
+    }
+  }
+
+  void toggleSelector() {
+    bool open = false;
+    {
+      std::lock_guard<std::mutex> lock(stateMutex_);
+      open = !selectorOpen_;
+      selectorOpen_ = open;
+    }
+    if (open) {
+      std::string status = "NO ACTIVE APPS";
+      {
+        std::lock_guard<std::mutex> lock(stateMutex_);
+        if (activeConn_ && !activeConn_->appId.empty()) {
+          status = "ACTIVE: " + activeConn_->appId;
+        }
+      }
+      selector_.show(status);
+    } else {
+      selector_.hide();
+    }
+    updateTouchRoute();
+  }
+
+  void queueAction(int action) {
+    if (action < 0) return;
+    {
+      std::lock_guard<std::mutex> lock(actionMutex_);
+      actions_.push_back(action);
+    }
+    if (wakePipe_[1] >= 0) {
+      char c = 'x';
+      ssize_t unused = write(wakePipe_[1], &c, 1);
+      (void)unused;
+    }
+  }
+
+  void processActions() {
+    std::deque<int> local;
+    {
+      std::lock_guard<std::mutex> lock(actionMutex_);
+      local.swap(actions_);
+    }
+    for (int action : local) {
+      if (action == ActionSelectAA) {
+        bool wasOpen;
+        {
+          std::lock_guard<std::mutex> lock(stateMutex_);
+          wasOpen = selectorOpen_;
+          selectorOpen_ = false;
+        }
+        if (wasOpen) selector_.hide();
+        updateTouchRoute();
+        sendToActive(MsgFocusProjected, 0, nullptr, 0);
+        logf("selector: selected Android Auto");
+      } else if (action == ActionSelectTouchDiag) {
+        bool wasOpen;
+        {
+          std::lock_guard<std::mutex> lock(stateMutex_);
+          wasOpen = selectorOpen_;
+          selectorOpen_ = false;
+        }
+        if (wasOpen) selector_.hide();
+        updateTouchRoute();
+        if (app_.launchTouchDiag()) {
+          touchDiagActive_ = true;
+          updateTouchRoute();
+        }
+      }
+    }
+  }
+
+  enum { ActionNone = -1, ActionSelectAA = 0, ActionSelectTouchDiag = 2 };
+
+  AcuaInputService acua_;
+  VideoService video_;
+  SelectorOverlay selector_;
+  MicCaptureService mic_;
+  AppHost app_;
+  int listenFd_ = -1;
+  int wakePipe_[2] = {-1, -1};
+  std::string sockPath_;
+  bool shuttingDown_ = false;
+
+  std::mutex stateMutex_;
+  std::shared_ptr<Connection> activeConn_;
+  bool appTouchAttached_ = false;
+  bool selectorOpen_ = false;
+  bool projecting_ = false;
+  bool touchAttached_ = false;
+  bool touchDiagActive_ = false;
+  std::mutex routeMutex_;
+
+  std::mutex keyMutex_;
+  bool haveHome_ = false;
+  std::chrono::steady_clock::time_point lastHome_;
+  bool haveApps_ = false;
+  std::chrono::steady_clock::time_point lastApps_;
+
+  std::mutex actionMutex_;
+  std::deque<int> actions_;
+
+  std::mutex audioMutex_;
+  std::unique_ptr<AudioOutput> audioMedia_;
+  std::unique_ptr<AudioOutput> audioGuidance_;
+
+  std::mutex micMutex_;
+};
+
+Server *g_server = nullptr;
+void onTerminate(int sig) {
+  (void)sig;
+  g_running.store(false);
+}
+
+}  // namespace
+
+int main(int argc, char **argv) {
+  (void)argc;
+  (void)argv;
+  signal(SIGINT, onSignal);
+  signal(SIGTERM, onSignal);
+  signal(SIGPIPE, SIG_IGN);
+
+  Server server;
+  g_server = &server;
+  if (!server.init()) {
+    logf("platform daemon initialization failed");
+    server.shutdown();
+    return 1;
+  }
+  server.run();
+  logf("platform daemon shutting down");
+  server.shutdown();
+  logf("platform daemon stopped");
+  return 0;
+}

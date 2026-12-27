@@ -9,13 +9,14 @@ prerequisites are documented in [docs/building.md](../docs/building.md).
 | `qnx-armv7.cmake` | CMake toolchain file for QNX 6.5.0 ARMv7-A softfp. |
 | `fetch-deps.sh` | Fetch/patch pinned Boost, mbedTLS, protobuf, aasdk, libavc, Dropbear. |
 | `build-all.sh` | Orchestrate the full stack and payload/IFS build. |
-| `build-framework.sh` | Build `libopenentune_framework.a` skeleton library. |
+| `build-framework.sh` | Build `libopenentune_framework.a` skeleton library (platform IPC client is compiled into apps directly). |
 | `build-mbedtls.sh` | Cross-build static mbedTLS 2.28.8. |
 | `build-protobuf.sh` | Build host `protoc` and target static protobuf 3.19.6. |
 | `gen-screen-stub.sh` | Generate `libscreen.so` link stub from target `libscreen.so.1`. |
 | `build-libavc.sh` | Cross-build AOSP libavc (`libavcdec.a`) with QNX NEON patch/compat. |
 | `build-aasdk.sh` | Generate protobuf sources and build `libaasdk.a` with mbedTLS port. |
-| `build-aa-app.sh` | Cross-build `aa-app` for Entune 2.0. |
+| `build-aa-app.sh` | Cross-build the `aa-app` Android Auto projection client for Entune 2.0. |
+| `build-platform.sh` | Cross-build the `openentuned` platform daemon for Entune 2.0. |
 | `build-dropbear.sh` | Cross-build `dropbearmulti` for QNX 6.5. |
 | `build-tools.sh` | Cross-build `b64recv`, `b64send`, `touch_diag`. |
 | `package-payload.sh` | Assemble `payload/{custom,map}` tree and tar.gz, optionally with `authorized_keys`. |

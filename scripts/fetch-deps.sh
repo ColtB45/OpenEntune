@@ -129,6 +129,7 @@ fi
 apply_patch "$TP/aasdk" "$ROOT/libs/patches/aasdk-usb-reconnect.patch"
 apply_patch "$TP/aasdk" "$ROOT/libs/patches/aasdk-timestamp-unaligned-load.patch"
 apply_patch "$TP/aasdk" "$ROOT/libs/patches/aasdk-microphone-response-id.patch"
+apply_patch "$TP/aasdk" "$ROOT/libs/patches/aasdk-usb-only-aoap.patch"
 
 # --- AOSP libavc ----------------------------------------------------------
 if [ -f "$TP/libavc/decoder/ih264d_api.c" ]; then

@@ -8,8 +8,8 @@ for f in /fs/sd0/p6/custom/ssh/start_ssh.sh /map/ssh/start_ssh.sh ; do
 	fi
 done
 
-# Start Android Auto
-for f in /fs/sd0/p6/custom/aa-app /map/aa-app ; do
+# Start the OpenEntune platform daemon (launches Android Auto / future apps)
+for f in /fs/sd0/p6/custom/openentuned /map/openentuned ; do
 	if test -f "$f" ;then
 		"$f" &
 		break

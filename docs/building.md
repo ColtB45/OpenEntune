@@ -151,10 +151,11 @@ scripts/build-all.sh
 6. `scripts/build-libavc.sh`
 7. `scripts/build-aasdk.sh`
 8. `scripts/build-aa-app.sh`
-9. `scripts/build-dropbear.sh`
-10. `scripts/build-tools.sh`
-11. `scripts/package-payload.sh`
-12. `scripts/build-ifs.sh "$STOCK_IFS"` (unless `SKIP_IFS=1`; skipped with a
+9. `scripts/build-platform.sh`
+10. `scripts/build-dropbear.sh`
+11. `scripts/build-tools.sh`
+12. `scripts/package-payload.sh`
+13. `scripts/build-ifs.sh "$STOCK_IFS"` (unless `SKIP_IFS=1`; skipped with a
     note if `STOCK_IFS` is unset)
 
 Each script can be run individually after `source scripts/env.sh`.
@@ -171,7 +172,7 @@ applies the maintained patches from `libs/patches/`:
 | Boost | 1.83.0 (headers only) | aasdk/Asio. |
 | mbedTLS | 2.28.8 (tag `v2.28.8`) | TLS 1.2 for Android Auto; X.509 timezone patch applied. |
 | protobuf | 3.19.6 | aasdk protobuf runtime and host `protoc`. |
-| aasdk | opencardev/aasdk `9bf6adf933665dee26532201719fac14a047ccf1` | Android Auto protocol stack; USB reconnect, unaligned timestamp, and microphone response patches applied. |
+| aasdk | opencardev/aasdk `9bf6adf933665dee26532201719fac14a047ccf1` | Android Auto protocol stack; USB reconnect, unaligned timestamp, microphone response, and AOAP-only hub filter patches applied. |
 | AOSP libavc | `platform/external/libavc` tag `android-13.0.0_r1`, commit `bf205b2249025635ce25384370bc54c6b4385600` | Software H.264 decoder with QNX ARMv7 NEON alignment patch. |
 | Dropbear | 2024.86 | Key-only SSH server for diagnostics; QNX blank-password fallback patch applied. |
 
@@ -224,11 +225,19 @@ first for `<openssl/ssl.h>`.  Outputs
 
 ### `scripts/build-aa-app.sh`
 
-Builds `aa-app` from `apps/android-auto/src/` with the Cortex-A15/NEON flags,
-links static `libstdc++`/`libgcc`, aasdk, libusb shim, mbedTLS, protobuf,
-libavc, the libscreen link stub, and QNX `libasound.so.2`.  Also compiles the
-ACUA GOT fixer from `targets/entune-2.0/acua/`.  Outputs
-`$OPENENTUNE_BUILD/aa-app/aa-app` and `aa-app.stripped`.
+Builds `aa-app` from `apps/android-auto/src/` and the shared platform IPC
+client (`framework/src/PlatformClient.cpp`) with Cortex-A15/NEON flags, links
+static `libstdc++`/`libgcc`, aasdk, libusb shim, mbedTLS, and protobuf.
+Outputs `$OPENENTUNE_BUILD/aa-app/aa-app` and `aa-app.stripped`.
+
+### `scripts/build-platform.sh`
+
+Builds `openentuned` from `targets/entune-2.0/platform/`: ACUA touch/keys, QNX
+Screen/libavc video pipeline, ALSA playback, Sound.exe/ALSA microphone
+capture, APPS selector, USB phone arbitration, and the AF_UNIX platform server.
+Links static `libstdc++`/`libgcc`, libavc, the libscreen link stub, QNX
+`libasound.so.2`, the libusb shim, and the ACUA GOT fixer.  Outputs
+`$OPENENTUNE_BUILD/platform/openentuned` and `openentuned.stripped`.
 
 ### `scripts/build-dropbear.sh`
 
@@ -258,13 +267,17 @@ both locations searched by the boot scripts:
 ```
 custom/                 # install to /fs/sd0/p6/custom/
   boot.sh
+  openentuned
   aa-app
+  touch_diag
   ssh/start_ssh.sh
   ssh/dropbearmulti
   ssh/authorized_keys   # if AUTHORIZED_KEYS was supplied
 map/                    # stage/copy to /map/
   boot.sh
+  openentuned
   aa-app
+  touch_diag
   ssh/start_ssh.sh
   ssh/dropbearmulti
   ssh/authorized_keys   # if AUTHORIZED_KEYS was supplied

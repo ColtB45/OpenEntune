@@ -1,0 +1,23 @@
+--- a/src/USB/USBHub.cpp
++++ b/src/USB/USBHub.cpp
+@@ -19,6 +19,7 @@
+ // along with aasdk. If not, see <http://www.gnu.org/licenses/>.
+
+ #include <thread>
++#include <cstdlib>
+ #include <aasdk/USB/IUSBWrapper.hpp>
+ #include <aasdk/USB/USBHub.hpp>
+ #include <aasdk/USB/AccessoryModeQueryChain.hpp>
+@@ -89,6 +90,13 @@
+         return;
+       }
+
++      /* OpenEntune: the platform daemon owns AOAP handshaking and only
++       * launches the app once the selected phone is in accessory mode. */
++      if (std::getenv("OPENENTUNE_USB_ONLY_AOAP") != nullptr &&
++          !this->isAOAPDevice(deviceDescriptor)) {
++        return;
++      }
++
+       DeviceHandle handle;
+       auto openResult = usbWrapper_.open(device, handle);

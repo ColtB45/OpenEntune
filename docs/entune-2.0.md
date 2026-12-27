@@ -21,7 +21,8 @@ unsupported.
 * Screen exposes no touch input device on this target (`device_count=0`).
   Touch comes from ACUA, not Screen.
 * Video is decoded in software; there is no usable hardware H.264 decoder on
-  the unit.  `screen_video.cpp` uses two buffers, lazy initialization on the
+  the unit.  `targets/entune-2.0/platform/screen_video.cpp` uses two buffers,
+  lazy initialization on the
   first video packet, `SCREEN_APPLICATION_CONTEXT`, and
   `screen_post_window`.  It requests `max_unacked=2` and sends `ack: 1` per
   frame/message.
@@ -100,12 +101,13 @@ Native listeners (`kingdom.exe`, `naviproxy.exe`, etc.) are stored in
 `vehicle.exe`'s 30-entry table at base `0x14a7a8`, count `u16` at `0x14a7a4`,
 stride `0x18`.  With takeover enabled:
 
-1. `aa-app` snapshots the table to `/tmp/touch_regs.bak`.
+1. `openentuned` snapshots the table to `/tmp/touch_regs.bak`.
 2. It unregisters other group-`0x80000040` listeners via
    `_Z24Sw_Manager_DeliveryEntrytjhhttt`.
-3. It registers its own touch listener on pno `0x7f03`.
-4. On clean exit it restores the snapshot using the local restore helper
-   `Sw_Manager_DeliveryEntry_Local`.
+3. It registers its own touch listener on pno `0x7f03` while the active
+   projection app requests touch (and temporarily for the APPS selector).
+4. On native-focus suspension, app disconnect, or clean exit it restores the
+   snapshot using the local restore helper `Sw_Manager_DeliveryEntry_Local`.
 
 Groups `0x41` and `0x42` are unaffected.  Setting
 **`AA_TOUCH_NO_TAKEOVER=1`** leaves native listeners alone (passive listen
@@ -115,16 +117,19 @@ only).  `touch_diag --restore` restores missing entries from
 
 ### HOME key behavior
 
-`aa-app` listens for physical HOME (bit 35) additively; the stock UI still
-receives the same key events.
+`openentuned` listens for physical HOME (bit 35) and APPS (bit 36)
+additively; the stock UI still receives the same key events.
 
-* `HomeKeyController` uses a 500 ms double-press window.
-* **Single HOME while projecting**: calls `requestNativeFocus()` — hides the
-  projection video window, notifies native focus, and leaves the USB/control
-  session alive so projection can resume without reconnecting.
-* **Double HOME**: calls `requestProjectedFocus()` and sends an unsolicited
-  projected-focus notification.
+* HOME uses a 500 ms double-press window.
+* **Single HOME while projecting**: tells the active app to request native
+  focus — hides the projection video window, restores native touch, and leaves
+  the USB/control session alive so projection can resume without reconnecting.
+* **Double HOME**: tells the active app to request projected focus.
 * **Single HOME while native**: ignored.
+* **Double APPS**: opens/closes the daemon selector (Android Auto, CarPlay
+  placeholder, Touch Diagnostic); double APPS while `touch_diag` is running
+  stops it.
+* **Single APPS** is currently ignored.
 
 `kill -USR2 <aa-app-pid>` (or equivalent) also requests projected focus when a
 session is active.
@@ -184,8 +189,11 @@ real microphone/DCM hardware; see the limitations below.
   libusb API used by aasdk over QNX `io-usb`/`libusbdi.so.2`.
 * Android Auto AOAP flow: phone enumerates as `18d1:4ee1`, switches to
   accessory mode `18d1:2d00`/`18d1:2d01` after the accessory start request.
+  `openentuned` owns AOAP handshaking and preemption (new phone resets the old
+  accessory device, handshakes the new phone, then restarts the app); `aa-app`
+  runs aasdk's USB hub filtered to AOAP-only when launched by the daemon.
 * aasdk includes patches for USB unplug/replug recovery, unaligned timestamp
-  loads, and the microphone open response message ID.
+  loads, the microphone open response message ID, and the AOAP-only hub filter.
 * mbedTLS 2.28.8 provides TLS 1.2 through `libs/aasdk-port/`; the stock QNX
   OpenSSL is too old.
 * Note: `start_ssh.sh` searches `/fs/sd0/p6/custom/ssh`, `/map`, and

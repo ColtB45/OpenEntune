@@ -4,7 +4,9 @@
 # The tree mirrors the layout expected on the unit:
 #
 #   <out>/custom/boot.sh                -> /fs/sd0/p6/custom/boot.sh
+#   <out>/custom/openentuned            -> /fs/sd0/p6/custom/openentuned
 #   <out>/custom/aa-app                 -> /fs/sd0/p6/custom/aa-app
+#   <out>/custom/touch_diag             -> /fs/sd0/p6/custom/touch_diag
 #   <out>/custom/ssh/start_ssh.sh       -> /fs/sd0/p6/custom/ssh/start_ssh.sh
 #   <out>/custom/ssh/dropbearmulti      -> /fs/sd0/p6/custom/ssh/dropbearmulti
 #   <out>/custom/ssh/authorized_keys    (if AUTHORIZED_KEYS is supplied)
@@ -13,7 +15,9 @@
 # staged on the persistent FAT32 /map partition for recovery/testing.
 #
 # Inputs:
+#   $OPENENTUNE_BUILD/platform/openentuned.stripped
 #   $OPENENTUNE_BUILD/aa-app/aa-app.stripped
+#   $OPENENTUNE_BUILD/tools/touch_diag
 #   $OPENENTUNE_BUILD/dropbear/dropbearmulti
 #   AUTHORIZED_KEYS=/path/to/authorized_keys (optional)
 #
@@ -29,12 +33,22 @@ fi
 : "${OPENENTUNE_BUILD:?source scripts/env.sh first}"
 
 AA_APP=${AA_APP:-$OPENENTUNE_BUILD/aa-app/aa-app.stripped}
+PLATFORM_BIN=${PLATFORM_BIN:-$OPENENTUNE_BUILD/platform/openentuned.stripped}
+TOUCH_DIAG=${TOUCH_DIAG:-$OPENENTUNE_BUILD/tools/touch_diag}
 DROPBEAR=${DROPBEAR:-$OPENENTUNE_BUILD/dropbear/dropbearmulti}
 OUT=${PAYLOAD_OUT:-$OPENENTUNE_BUILD/payload}
 TARBALL=${PAYLOAD_TARBALL:-$OPENENTUNE_BUILD/openentune-entune-2.0-payload.tar.gz}
 
 if [ ! -f "$AA_APP" ]; then
     echo "ERROR: $AA_APP not found (run scripts/build-aa-app.sh)" >&2
+    exit 1
+fi
+if [ ! -f "$PLATFORM_BIN" ]; then
+    echo "ERROR: $PLATFORM_BIN not found (run scripts/build-platform.sh)" >&2
+    exit 1
+fi
+if [ ! -f "$TOUCH_DIAG" ]; then
+    echo "ERROR: $TOUCH_DIAG not found (run scripts/build-tools.sh)" >&2
     exit 1
 fi
 if [ ! -f "$DROPBEAR" ]; then
@@ -49,15 +63,21 @@ cp "$ROOT/targets/entune-2.0/payload/boot.sh" "$OUT/custom/boot.sh"
 cp "$ROOT/targets/entune-2.0/payload/start_ssh.sh" "$OUT/custom/ssh/start_ssh.sh"
 cp "$ROOT/targets/entune-2.0/payload/boot.sh" "$OUT/map/boot.sh"
 cp "$ROOT/targets/entune-2.0/payload/start_ssh.sh" "$OUT/map/ssh/start_ssh.sh"
+cp "$PLATFORM_BIN" "$OUT/custom/openentuned"
+cp "$PLATFORM_BIN" "$OUT/map/openentuned"
 cp "$AA_APP" "$OUT/custom/aa-app"
 cp "$AA_APP" "$OUT/map/aa-app"
+cp "$TOUCH_DIAG" "$OUT/custom/touch_diag"
+cp "$TOUCH_DIAG" "$OUT/map/touch_diag"
 cp "$DROPBEAR" "$OUT/custom/ssh/dropbearmulti"
 cp "$DROPBEAR" "$OUT/map/ssh/dropbearmulti"
 
-chmod 755 "$OUT/custom/boot.sh" "$OUT/custom/aa-app" \
+chmod 755 "$OUT/custom/boot.sh" "$OUT/custom/openentuned" \
+    "$OUT/custom/aa-app" "$OUT/custom/touch_diag" \
     "$OUT/custom/ssh/start_ssh.sh" "$OUT/custom/ssh/dropbearmulti" \
-    "$OUT/map/boot.sh" "$OUT/map/aa-app" \
-    "$OUT/map/ssh/start_ssh.sh" "$OUT/map/ssh/dropbearmulti"
+    "$OUT/map/boot.sh" "$OUT/map/openentuned" "$OUT/map/aa-app" \
+    "$OUT/map/touch_diag" "$OUT/map/ssh/start_ssh.sh" \
+    "$OUT/map/ssh/dropbearmulti"
 
 if [ -n "${AUTHORIZED_KEYS:-}" ]; then
     if [ ! -f "$AUTHORIZED_KEYS" ]; then

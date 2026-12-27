@@ -8,19 +8,28 @@ Entune internals directly.
 
 ## Current state
 
-* `framework/include/openentune/` defines the C++17 platform/app/service
-  contracts (`Platform.hpp`, `Service.hpp`, `App.hpp`, `Runtime.hpp`).
-* `framework/src/Runtime.cpp` implements a minimal deterministic service/app
-  start/stop runtime.
-* The Entune 2.0 platform implementations of these services are the verified
-  pieces currently used by the Android Auto app under
-  `targets/entune-2.0/` and `apps/android-auto/src/`.
-* `scripts/build-framework.sh` builds `libopenentune_framework.a` for the
-  target; it is a skeleton to build on.  The Android Auto app currently keeps
-  its own direct implementations and has not yet been refactored to route every
-  call through the interfaces.
+* `targets/entune-2.0/platform/` builds **`openentuned`**, the platform daemon
+  for Entune 2.0.  It owns ACUA touch takeover/restore and the persistent key
+  listener, physical focus (HOME single/double), the double-APPS app selector
+  and touch_diag launcher, the single QNX Screen H.264 decode/convert/post
+  worker, ALSA playback on card 1/dev 1, Sound.exe VoiceIn/ECNR microphone
+  capture, and USB phone arbitration/child lifecycle.
+* `framework/include/openentune/IpcProtocol.hpp` defines the AF_UNIX wire
+  protocol; `framework/include/openentune/PlatformClient.hpp` and
+  `framework/src/PlatformClient.cpp` are the app-side client library.
+* `apps/android-auto/src/main.cpp` is now a projection client: it owns the
+  aasdk/USB/TLS/session protocol stack, sends compressed video access units,
+  PCM audio, touch attach/detach, microphone open/close, and projection/focus
+  state to the daemon.  It no longer links libscreen/libavc or touches ACUA,
+  ALSA, or Sound.exe directly.
+* `framework/include/openentune/` also retains the original C++17 platform/app
+  contracts (`Platform.hpp`, `Service.hpp`, `App.hpp`, `Runtime.hpp`) for
+  future in-process apps; `scripts/build-framework.sh` builds that skeleton
+  archive.
 
 CarPlay and backup-camera directories are placeholders with no implementation.
+CarPlay hardware prerequisites (MFi authentication, USB NCM, Wi-Fi/BT for
+wireless) remain future work.
 
 ## Platform services
 
@@ -55,10 +64,13 @@ initializes lazily on the first video packet, audio writers run on dedicated
 threads, ACUA listeners own pthreads, and USB/session handling runs on an Asio
 `io_service` with a hotplug thread.
 
-Focus switching (`requestNativeFocus()` / `requestProjectedFocus()`) is
-currently app-local in the Android Auto session (single HOME = native, double
-HOME = projected, `SIGUSR2` = projected).  The framework runtime methods are
-advisory hooks for a future shared focus service.
+Focus switching is owned by `openentuned`: single HOME asks the active app to
+yield to native UI, double HOME asks it to return to projection, and
+`SIGUSR2` remains an aa-app-local projected-focus request.  Double APPS opens
+the daemon selector (Android Auto, CarPlay placeholder, Touch Diagnostic).
+A newly attached phone preempts the previous session; the daemon resets the
+old AOAP accessory device, performs the AOAP handshake for the new phone, and
+restarts the projection app.
 
 ## Target separation
 
@@ -83,22 +95,24 @@ verified hardware details and platform implementations.  Do not assume Entune
 
 ## Packaging model
 
-The current deployment package is a simple payload tree:
+The current deployment package is:
 
 ```
 /fs/sd0/p6/custom/
   boot.sh
-  aa-app                (or another app binary)
+  openentuned           platform daemon
+  aa-app                Android Auto projection app
+  touch_diag            selector-launched panel diagnostic
   ssh/start_ssh.sh
   ssh/dropbearmulti
   ssh/authorized_keys
 ```
 
 The hooked `/prog1/secondary.ifs` `start.sh` runs
-`/fs/sd0/p6/custom/boot.sh &` when present.  `boot.sh` starts SSH and one
-foreground app (`aa-app`).  A full multi-app framework launcher can replace
-this boot script as additional apps are implemented; until then, the Android
-Auto app is the only foreground app.
+`/fs/sd0/p6/custom/boot.sh &` when present.  `boot.sh` starts SSH and
+`openentuned`.  The daemon connects projection apps to its AF_UNIX socket and
+launches `aa-app` when an Android phone is selected (future CarPlay will be a
+second child app behind the same host).
 
 Persistent files belong in `/fs/sd0/p6/custom/`; `/map` is a persistent
 staging/recovery fallback.  Proprietary binaries and firmware are never placed

@@ -6,9 +6,12 @@ video overlay, ALSA audio, microphone capture, ACUA touch/button input,
 persistent storage, and optional SSH diagnostics) plus a common framework so
 multiple projection and native apps can run on the same unit.
 
-The first app is **Android Auto** (native ARMv7 C++ over USB/AOAP using aasdk,
-mbedTLS, protobuf, AOSP libavc, and QNX Screen).  CarPlay and a backup-camera
-app are reserved placeholders only.
+The platform daemon (`openentuned`) owns ACUA touch/keys, focus/selector,
+QNX Screen video decode/presentation, ALSA playback, Sound.exe microphone
+capture, and USB phone arbitration.  The first app is **Android Auto**
+(`aa-app`, native ARMv7 C++ over USB/AOAP using aasdk, mbedTLS, protobuf, and
+the shared platform services).  CarPlay and a backup-camera app are reserved
+placeholders only.
 
 ## Support status
 
@@ -31,10 +34,10 @@ apps/
   android-auto/         Working Android Auto head-unit app (sources + README)
   carplay/              Placeholder; no CarPlay implementation
   backup-camera/        Placeholder; no backup-camera implementation
-framework/              App/platform service contracts and minimal runtime skeleton
+framework/              Shared app/platform contracts and platform IPC client
 targets/
-  entune-2.0/           Entune 2.0 target definitions, ACUA support, Screen shim,
-                        Dropbear config, boot payload scripts, and patches
+  entune-2.0/           Entune 2.0 platform daemon (openentuned), ACUA support,
+                        Screen shim, Dropbear config, payload scripts, patches
 libs/
   aasdk-port/           mbedTLS-backed aasdk SSL wrapper and QNX random source
   libusb-shim/          libusb-1.0 API over QNX io-usb/libusbdi

@@ -84,7 +84,9 @@ Both `custom` and `map` trees contain:
 
 ```
 boot.sh
+openentuned
 aa-app
+touch_diag
 ssh/start_ssh.sh
 ssh/dropbearmulti
 ssh/authorized_keys   (if built with AUTHORIZED_KEYS)
@@ -120,15 +122,20 @@ tools/uart_exec.py --timeout 60 "/map/b64recv /map/aa-app.new 755" \
 tools/uart_exec.py --timeout 5 "mv /map/aa-app.new /map/aa-app"
 ```
 
-Stop a running app with `slay -f aa-app` before replacing/restarting it if
-needed.  Do not kill or restart `vehicle.exe` or `kingdom.exe`.
+Stop `openentuned` (and its child `aa-app`) with `slay -f openentuned` before
+replacing the platform daemon or app if needed.  Do not kill or restart
+`vehicle.exe` or `kingdom.exe`.
 
 ## 3. Temporarily stage on `/map` (safe bring-up)
 
 `/map` is the persistent internal eMMC FAT32 partition (~7.4 GB).  The payload
 scripts prefer `/fs/sd0/p6/custom/`, then fall back to `/map`:
 
-* `boot.sh` looks for `/fs/sd0/p6/custom/aa-app`, then `/map/aa-app`.
+* `boot.sh` looks for `/fs/sd0/p6/custom/openentuned`, then
+  `/map/openentuned`.
+* `openentuned` looks for `/fs/sd0/p6/custom/aa-app`, then `/map/aa-app`, and
+  for `/fs/sd0/p6/custom/touch_diag`, then `/map/touch_diag` (overridable with
+  `OPENENTUNE_AA_APP` and `OPENENTUNE_TOUCH_DIAG`).
 * `boot.sh` looks for `/fs/sd0/p6/custom/ssh/start_ssh.sh`, then
   `/map/ssh/start_ssh.sh`.
 * `start_ssh.sh` finds `dropbearmulti` under `/fs/sd0/p6/custom/ssh`,
@@ -143,10 +150,11 @@ So you can test the entire payload on `/map` without modifying the boot image:
 
    ```sh
    sh /map/ssh/start_ssh.sh &
-   /map/aa-app &
+   /map/openentuned &
    ```
 
    or run `/map/boot.sh &` to start both the same way the boot hook does.
+   The daemon launches `/map/aa-app` when a phone is selected.
 
 This path is easy to recover: files live on `/map`, and a unit reboot with no
 persistent hook simply returns to the stock boot flow.
@@ -248,10 +256,10 @@ writing.
 
 ### Touch listener recovery
 
-`aa-app` snapshots the native `vehicle.exe` touch listeners to
-`/tmp/touch_regs.bak` before taking over touch and restores them on clean exit.
-If it crashes or is killed, native touch may stay unregistered until restored.
-Use the diagnostic:
+`openentuned` snapshots the native `vehicle.exe` touch listeners to
+`/tmp/touch_regs.bak` before taking over touch and restores them on clean exit
+or when the projection app disconnects/crashes.  If the daemon is killed,
+native touch may stay unregistered until restored.  Use the diagnostic:
 
 ```sh
 touch_diag --restore      # restore missing touch listeners from snapshot

@@ -2,28 +2,40 @@
 
 `apps/android-auto/` contains the working Android Auto head-unit app (`aa-app`)
 for **Entune 2.0 only**.  It uses aasdk for the Android Auto protocol, mbedTLS
-for TLS, protobuf for messages, AOSP libavc for software H.264 decode, the QNX
-Screen import stub for overlay output, QNX ALSA for audio, and ACUA for touch
-and physical buttons.
+for TLS, and protobuf for messages.  Display decode/posting, ALSA playback,
+Sound.exe microphone capture, ACUA touch/keys, focus, and USB phone arbitration
+are shared services owned by the `openentuned` platform daemon
+(`targets/entune-2.0/platform/`); `aa-app` is an IPC client over
+`/tmp/openentune-platform.sock`.
 
 ## Verified behavior
 
 * USB/AOAP connect, TLS 1.2 session, and Android Auto service discovery with
   the phone.
-* Software H.264 decode on two Cortex-A15 cores (`AA_VIDEO_CORES=1` available
-  for testing) with NEON conversion to packed B,G,R,A and QNX Screen overlay at
-  Z-order `1000000` above the stock UI. Decode, colour conversion, and Screen
-  posting run on a dedicated video worker thread so touch, USB, and protocol
-  handling stay responsive while complex frames render.
+* Software H.264 decode in `openentuned` on two Cortex-A15 cores
+  (`AA_VIDEO_CORES=1` available for testing) with NEON conversion to packed
+  B,G,R,A and QNX Screen overlay at Z-order `1000000` above the stock UI.
+  Compressed access units arrive over IPC; decode, colour conversion, and
+  Screen posting run on the daemon's video worker thread while the app's
+  asio thread continues USB/touch/control handling.  ACKs return after the
+  daemon processed each packet, preserving two-credit pacing.
 * 48 kHz stereo media audio and 16/48 kHz mono guidance audio on card 1/dev 1
   software mixer with low CPU/memory usage and bounded queue.
 * 16 kHz mono microphone upstream through Sound.exe VoiceIn/ECNR (ALSA
   fallback available).
-* Panel touch through ACUA with native touch takeover/restore; touch can be
-  disabled/passive with `AA_TOUCH_NO_TAKEOVER=1`.
-* Physical HOME key for native/projected toggle: single HOME hides projection
-  and returns to native focus while keeping the USB/control session alive;
-  double HOME restores projected focus (500 ms window).
+* Panel touch through the daemon's ACUA listener with native touch
+  takeover/restore; touch can be disabled/passive with
+  `AA_TOUCH_NO_TAKEOVER=1` (set on `openentuned`).
+* Physical HOME key routed by the daemon for native/projected toggle: single
+  HOME hides projection and returns to native focus while keeping the
+  USB/control session alive; double HOME restores projected focus (500 ms
+  window).
+* Double APPS opens the daemon selector (Android Auto, CarPlay placeholder,
+  Touch Diagnostic).  Selecting Touch Diagnostic launches `touch_diag` on pno
+  `0x7f04` with touch restored afterwards; double APPS again stops it.
+* Newly attached phones preempt the active session: `openentuned` stops the
+  app child, resets the old AOAP accessory device, handshakes the new phone,
+  and restarts `aa-app`.
 * Unplug/replug recovery for phone/USB sessions; `aa-app reset` clears a stale
   AOAP accessory-mode device.
 * SDP advertises Sensor 1, Media audio 3 (48000/16/2), Guidance audio 4
@@ -34,34 +46,41 @@ and physical buttons.
 ## Source layout
 
 * `apps/android-auto/src/main.cpp` — app entry point, USB/session/connection
-  handling, SDP, video/audio/microphone/input channels, ACUA touch/key
-  listeners, touch takeover, HOME key controller, audio/mic instances.
-* `apps/android-auto/src/screen_video.cpp` / `.h` — libavc decode, BT.601
-  limited-range YUV420P to packed B,G,R,A conversion, Screen window/buffers,
-  and frame posting.
+  handling, SDP, video/audio/microphone/input channels, and PlatformClient
+  integration.
+* `targets/entune-2.0/platform/` — `openentuned`: `acua_input.cpp` (touch/keys),
+  `video_service.cpp` + `screen_video.cpp` (libavc/NEON/Screen), `audio_output.h`
+  (ALSA), `mic_capture.cpp` (Sound.exe/ALSA/file), `selector.cpp` (APPS menu),
+  and `main.cpp` (focus, USB arbiter, app host, IPC server).
+* `framework/include/openentune/IpcProtocol.hpp`,
+  `framework/include/openentune/PlatformClient.hpp`,
+  `framework/src/PlatformClient.cpp` — shared platform IPC contract/client.
 
 ## Build
 
-`aa-app` is built by `scripts/build-aa-app.sh` as part of
-`scripts/build-all.sh`; see [building.md](building.md).  It links
-`$OPENENTUNE_BUILD/aasdk-arm/libaasdk.a`, `libs/libusb-shim/libusb.a`,
-mbedTLS/protobuf/libavc static libraries, the generated `libscreen.so` link
-stub, and QNX `libasound.so.2`.
+`aa-app` is built by `scripts/build-aa-app.sh` and `openentuned` by
+`scripts/build-platform.sh` as part of `scripts/build-all.sh`; see
+[building.md](building.md).  `aa-app` links `$OPENENTUNE_BUILD/aasdk-arm/libaasdk.a`,
+`libs/libusb-shim/libusb.a`, and mbedTLS/protobuf static libraries.
+`openentuned` links libavc, the generated `libscreen.so` stub, QNX
+`libasound.so.2`, and the libusb shim.
 
 ## Running and deployment
 
-The packaged payload puts `aa-app` at `/fs/sd0/p6/custom/aa-app` (preferred) or
-`/map/aa-app` (staging fallback), started in the background by `boot.sh` or
-launched manually.  See [deployment.md](deployment.md).  Do not overwrite a
-running binary in place; transfer as `.new` and `mv`.
+The packaged payload puts `openentuned` and `aa-app` at
+`/fs/sd0/p6/custom/` (preferred) or `/map/` (staging fallback).  `boot.sh`
+starts `openentuned`; the daemon launches `/fs/sd0/p6/custom/aa-app` then
+`/map/aa-app` when an Android phone is selected.  See
+[deployment.md](deployment.md).  Do not overwrite a running binary in place;
+transfer as `.new` and `mv`.
 
 ## Runtime switches
 
 | Variable | Effect |
 | :--- | :--- |
-| `AA_TOUCH_NO_TAKEOVER=1` | Do not unregister native touch listeners; passive listen/overlay only. |
+| `AA_TOUCH_NO_TAKEOVER=1` | Do not unregister native touch listeners; passive listen/overlay only (read by `openentuned`). |
 | `AA_TOUCH_CMD=1` | Also listen for synthetic touch commands appended to `/map/touch.cmd` (`x y down|up|move`). |
-| `AA_AUDIO_DEVICE=card,dev` | Override playback device; default 1,1.  `preferred` warns and falls back to 1,1. |
+| `AA_AUDIO_DEVICE=card,dev` | Override playback device; default 1,1.  `preferred` warns and falls back to 1,1 (read by `openentuned`). |
 | `AA_MIC_RAW=1` | Bypass Sound.exe and capture from ALSA `pcmC0D0c` (card 0/dev 0). |
 | `AA_MIC_ECNR=0` | Keep Sound VoiceIn but do not enable ECNR. |
 | `AA_MIC_FILE=<path>` | Stream raw 16 kHz mono S16LE PCM from a file for bench testing. |
@@ -75,6 +94,12 @@ running binary in place; transfer as `.new` and `mv`.
 | `AA_SDP_FILE=<path>` | Override the built SDP with a raw serialized `ServiceDiscoveryResponse` for diagnosis. |
 | `AA_PROFILE=1` (or set) | Enable video profiling logs. |
 
+Display/audio/microphone/input environment switches (`AA_AUDIO_DEVICE`,
+`AA_MIC_*`, `AA_VIDEO_CORES`, `AA_TOUCH_NO_TAKEOVER`, `AA_PROFILE`, `AA_VERBOSE`)
+are read by `openentuned`; launch the daemon with those variables set.  The
+daemon's child `aa-app` inherits the environment and reads its own protocol
+diagnostics (`AA_CAPTURE`, `AA_DUMP_SDP`, `AA_SDP_FILE`, `AA_LOG_DEBUG`,
+`AA_TOUCH_CMD`, `AA_TOUCH_NO_TAKEOVER` is checked by the daemon).
 Logging goes to the QNX console (UART and SSH session); keep logs compact when
 using the serial console.
 
@@ -82,7 +107,8 @@ using the serial console.
 
 * `aa-app reset` — reset USB devices left in Android Auto accessory mode
   (`18d1:2d00` / `18d1:2d01`) and exit.  Use when a phone is stuck and does not
-  re-enumerate on its own.
+  re-enumerate on its own.  Normal preemption is handled by `openentuned`, which
+  also runs the AOAP control handshake for newly attached phones.
 * `SIGUSR2` (`kill -USR2 <pid>`) — request projected focus for an active
   session.
 
