@@ -278,8 +278,10 @@ All OpenEntune apps and target utilities use the shared
 * Logs go to the process's normal stdout/stderr by default (on the persistent
   boot path that is the QNX console; background launchers may still redirect
   explicitly, e.g. the USB menu to `/tmp/openentuned.log`).
-* `OPENENTUNE_VERBOSE=1` enables verbose diagnostics.  Verbose logging is off
-  by default; `AA_VERBOSE=1` remains an alias for `aa-app`/`openentuned`
+* The default threshold is warning/error: informational and verbose lines are
+  suppressed.  `OPENENTUNE_LOG_LEVEL=info` enables normal lifecycle messages;
+  `OPENENTUNE_LOG_LEVEL=verbose` (or `OPENENTUNE_VERBOSE=1`) enables verbose
+  diagnostics.  `AA_VERBOSE=1` remains an alias for `aa-app`/`openentuned`
   video and app diagnostics, and `ENTUNE_BOOTSLOT_DEBUG=1` enables extra
   boot-slot diagnostics.
 * `OPENENTUNE_LOG_FILE=<path>` redirects logs to that file in append mode

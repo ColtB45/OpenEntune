@@ -268,7 +268,10 @@ int Session::run(std::atomic<bool> &stop) {
   platform_.touchDetach();
   platform_.sendProjectionState(false);
   platform_.close();
-  cpLog("session stopped (rc=%d)", rc);
+  if (rc == 0)
+    cpLogi("session stopped (rc=%d)", rc);
+  else
+    cpLog("session stopped (rc=%d)", rc);
   return rc;
 }
 

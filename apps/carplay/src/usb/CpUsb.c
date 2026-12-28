@@ -330,7 +330,7 @@ static void freeze_stock_ipod_stack(void)
     }
     for (i = 0; i < n; ++i)
         if (kill(pids[i], 0) == 0) {
-            say("usb: process %d still present after 20 ms: SIGKILL", (int)pids[i]);
+            sayi("usb: process %d still present after 20 ms: SIGKILL", (int)pids[i]);
             kill(pids[i], SIGKILL);
         }
 }
@@ -374,7 +374,7 @@ static int end_ipod_handlers(unsigned bus, unsigned devno)
     }
     for (i = 0; i < n; ++i)
         if (kill(pids[i], 0) == 0) {
-            say("usb: handler %d still present after 20 ms: SIGKILL", (int)pids[i]);
+            sayi("usb: handler %d still present after 20 ms: SIGKILL", (int)pids[i]);
             kill(pids[i], SIGKILL);
         } else {
             sayv("usb: handler %d exited cleanly", (int)pids[i]);
@@ -872,7 +872,7 @@ int usb_open(struct usb* u, unsigned wait_s)
     g_busy = 0;
     /* nothing attached and nothing busy: the instances went away under us (it re-connected once more): again */
     for (tries = 0; tries < 3 && !g_stop && !(dev = attach(u, 0, ~0u, ~0u, &used)) && !g_busy; ++tries) {
-        say("usb: the iPhone went away while attaching: waiting for it again");
+        sayi("usb: the iPhone went away while attaching: waiting for it again");
         settle(2000, 10);
     }
     if (!dev && g_busy) {   /* held by the car's iPod handlers (plugged in at boot): those of the device that said so */

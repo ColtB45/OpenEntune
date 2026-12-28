@@ -2,8 +2,11 @@
  *
  * By default logs go to the program's normal stdout/stderr streams.  If
  * OPENENTUNE_LOG_FILE is set to a path, stdout/stderr (as requested by the
- * caller) are redirected in append mode to that file.  OPENENTUNE_VERBOSE=1
- * enables verbose diagnostics; verbose logging is off by default.
+ * caller) are redirected in append mode to that file.
+ *
+ * Default log threshold is warning/error.  OPENENTUNE_LOG_LEVEL=info enables
+ * informational logs; OPENENTUNE_LOG_LEVEL=verbose (or OPENENTUNE_VERBOSE=1)
+ * enables verbose diagnostics.
  */
 #pragma once
 
@@ -12,19 +15,46 @@
 #include <string.h>
 #include <unistd.h>
 
-static inline int openentune_verbose(void) {
+enum {
+  OPENENTUNE_LOG_WARN = 1,
+  OPENENTUNE_LOG_INFO = 2,
+  OPENENTUNE_LOG_VERBOSE = 3,
+};
+
+static inline int openentune_truthy(const char *v) {
+  return v != NULL && *v != '\0' && strcmp(v, "0") != 0 &&
+         strcmp(v, "false") != 0 && strcmp(v, "no") != 0 &&
+         strcmp(v, "off") != 0;
+}
+
+static inline int openentune_log_level(void) {
   static int initialized = 0;
-  static int enabled = 0;
+  static int level = OPENENTUNE_LOG_WARN;
   if (!initialized) {
-    const char *v = getenv("OPENENTUNE_VERBOSE");
-    if (v != NULL && *v != '\0' && strcmp(v, "0") != 0 &&
-        strcmp(v, "false") != 0 && strcmp(v, "no") != 0 &&
-        strcmp(v, "off") != 0) {
-      enabled = 1;
+    const char *l = getenv("OPENENTUNE_LOG_LEVEL");
+    if (l != NULL && *l != '\0') {
+      if (strcmp(l, "verbose") == 0 || strcmp(l, "debug") == 0 ||
+          strcmp(l, "trace") == 0) {
+        level = OPENENTUNE_LOG_VERBOSE;
+      } else if (strcmp(l, "info") == 0) {
+        level = OPENENTUNE_LOG_INFO;
+      } else {
+        level = OPENENTUNE_LOG_WARN;
+      }
+    } else if (openentune_truthy(getenv("OPENENTUNE_VERBOSE"))) {
+      level = OPENENTUNE_LOG_VERBOSE;
     }
     initialized = 1;
   }
-  return enabled;
+  return level;
+}
+
+static inline int openentune_log_enabled(int level) {
+  return level <= openentune_log_level();
+}
+
+static inline int openentune_verbose(void) {
+  return openentune_log_level() >= OPENENTUNE_LOG_VERBOSE;
 }
 
 static inline void openentune_log_init(int redirect_stdout) {

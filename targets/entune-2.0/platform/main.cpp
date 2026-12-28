@@ -215,7 +215,7 @@ void releaseEntuneIpodAudioHandlers() {
   }
   for (int i = 0; i < n; ++i) {
     if (kill(pids[i], 0) == 0) {
-      logf("usb: handler %d still present after %d ms: SIGKILL", (int)pids[i],
+      logi("usb: handler %d still present after %d ms: SIGKILL", (int)pids[i],
            kHandlerTermGraceTicks * kHandlerTermStepMs);
       kill(pids[i], SIGKILL);
     } else {
@@ -515,7 +515,7 @@ class AppHost {
 
   void stop() {
     if (stopChild()) {
-      logf("app: stopped child for daemon shutdown");
+      logi("app: stopped child for daemon shutdown");
     }
     if (touchDiagPid_ > 0) {
       kill(touchDiagPid_, SIGTERM);
@@ -1219,7 +1219,7 @@ class Server {
     if (!app_.init()) {
       return false;
     }
-    logf("platform daemon ready at %s", sockPath_.c_str());
+    logi("platform daemon ready at %s", sockPath_.c_str());
     return true;
   }
 
@@ -1877,11 +1877,11 @@ int main(int argc, char **argv) {
   }
   findEntunePeripheralPid();
   server.run();
-  logf("platform daemon shutting down");
+  logi("platform daemon shutting down");
   server.shutdown();
-  logf("platform daemon stopped");
+  logi("platform daemon stopped");
   if (g_rebootRequested.load()) {
-    logf("rebooting via /proc/boot/shutdown");
+    logi("rebooting via /proc/boot/shutdown");
     sync();
     execl("/proc/boot/shutdown", "shutdown", (char *)nullptr);
     execlp("shutdown", "shutdown", (char *)nullptr);

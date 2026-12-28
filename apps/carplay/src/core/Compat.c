@@ -73,6 +73,14 @@ void say(const char *fmt, ...) {
     va_end(ap);
 }
 
+void sayi(const char *fmt, ...) {
+    if (!openentune_log_enabled(OPENENTUNE_LOG_INFO)) return;
+    va_list ap;
+    va_start(ap, fmt);
+    say_va(fmt, ap);
+    va_end(ap);
+}
+
 void sayv(const char *fmt, ...) {
     if (!openentune_verbose()) return;
     va_list ap;

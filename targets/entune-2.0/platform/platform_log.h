@@ -6,4 +6,5 @@
 // objects (ACUA, audio, microphone) use this; the video decoder keeps its
 // own [video] tag.
 void logf(const char *fmt, ...);
+void logi(const char *fmt, ...);
 void vlogf(const char *fmt, ...);

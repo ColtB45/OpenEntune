@@ -386,7 +386,7 @@ class AcuaTouchSource
     pthread_join(thread_, nullptr);
     thread_ = 0;
     started_ = false;
-    logf("touch: ACUA listener stopped");
+    logi("touch: ACUA listener stopped");
   }
 
  private:
@@ -540,7 +540,7 @@ class AcuaTouchSource
     if (g_acuaFaulted) {
       logf("touch: stopping after libacua fault");
     } else {
-      logf("touch: stopping listener");
+      logi("touch: stopping listener");
     }
     bool hadFault = g_acuaFaulted != 0;
     cleanup(true);
@@ -648,7 +648,7 @@ class AcuaTouchSource
 
   void takeoverNative() {
     if (getenv("AA_TOUCH_NO_TAKEOVER") != nullptr) {
-      logf("touch: native takeover disabled; passive listen only");
+      logi("touch: native takeover disabled; passive listen only");
       return;
     }
     if (!delivery_) {
@@ -881,7 +881,7 @@ class AcuaTouchSource
              snap_[i].group, r);
       }
     }
-    logf("touch: restore %d re-registered, %d already present, %d failed", ok,
+    logi("touch: restore %d re-registered, %d already present, %d failed", ok,
          skip, bad);
   }
 
@@ -1001,7 +1001,7 @@ class AcuaKeySource {
     pthread_join(thread_, nullptr);
     thread_ = 0;
     started_ = false;
-    logf("keys: ACUA key listener stopped");
+    logi("keys: ACUA key listener stopped");
   }
 
  private:
@@ -1072,7 +1072,7 @@ class AcuaKeySource {
         usleep(1000);
       }
     }
-    logf("keys: listener stopped");
+    logi("keys: listener stopped");
   }
 
   void bootstrap() {
@@ -1138,7 +1138,7 @@ class AcuaKeySource {
     }
 
     if (acuaKeyEntryPresent(pid, pno_)) {
-      logf("keys: 0x%04x already on group 0x%08x; reusing", pno_,
+      logi("keys: 0x%04x already on group 0x%08x; reusing", pno_,
            kAcuaCmdKey);
       return true;
     }

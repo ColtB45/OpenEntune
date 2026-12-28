@@ -38,6 +38,14 @@ void cpLog(const char *fmt, ...) {
   va_end(ap);
 }
 
+void cpLogi(const char *fmt, ...) {
+  if (!openentune_log_enabled(OPENENTUNE_LOG_INFO)) return;
+  va_list ap;
+  va_start(ap, fmt);
+  cpLogWrite(fmt, ap);
+  va_end(ap);
+}
+
 void cpLogv(const char *fmt, ...) {
   if (!openentune_verbose()) return;
   va_list ap;

@@ -213,7 +213,7 @@ bool SoundVoiceIn::startCapture(FrameCallback callback) {
     return false;
   }
   if (capturingWorker_ || startPending_) {
-    logf("microphone: SoundVoiceIn already capturing");
+    logi("microphone: SoundVoiceIn already capturing");
     return false;
   }
   frameCb_ = std::move(callback);
@@ -366,7 +366,7 @@ void SoundVoiceIn::enableEcnrIfNeeded() {
   ecnrEnabledByUs_ = false;
   const char *env = getenv("AA_MIC_ECNR");
   if (env != nullptr && *env != '\0' && strcmp(env, "0") == 0) {
-    logf("microphone: Sound ECNR disabled by AA_MIC_ECNR=0");
+    logi("microphone: Sound ECNR disabled by AA_MIC_ECNR=0");
     return;
   }
   if (!ecnrEnable_ || !ecnrIsEnabled_) {
@@ -488,7 +488,7 @@ bool SoundVoiceIn::doStartCapture() {
     return false;
   }
 
-  logf("microphone: Sound VoiceIn capture started (list=%u dev=%u, "
+  logi("microphone: Sound VoiceIn capture started (list=%u dev=%u, "
        "16 kHz mono s16, %dx%zu B, ECNR %s)",
        (unsigned)listId_, devId_, kBufCount, kBufBytes,
        ecnrEnabledByUs_ ? "on" : (getenv("AA_MIC_ECNR") != nullptr &&

@@ -38,6 +38,14 @@ void logf(const char *fmt, ...) {
   va_end(ap);
 }
 
+void logi(const char *fmt, ...) {
+  if (!openentune_log_enabled(OPENENTUNE_LOG_INFO)) return;
+  va_list ap;
+  va_start(ap, fmt);
+  logWrite(fmt, ap);
+  va_end(ap);
+}
+
 void vlogf(const char *fmt, ...) {
   if (!openentune_verbose()) return;
   va_list ap;

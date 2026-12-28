@@ -275,8 +275,10 @@ Create `/fs/sd0/p6/openentune/` (and `openentune/ssh/`) if needed, then copy
 `/dev/urandom` is seeded/readable before backgrounding `start_ssh.sh` (first
 match wins) and `openentuned` (which launches the projection apps).  Logs
 default to stdout/stderr, so the daemon's output follows the stock boot
-console; set `OPENENTUNE_LOG_FILE=<path>` to append to a file and
-`OPENENTUNE_VERBOSE=1` for verbose diagnostics.  Keeping the payload in
+console and only warnings/errors are shown by default.  Set
+`OPENENTUNE_LOG_LEVEL=info` (or `verbose`) for more detail,
+`OPENENTUNE_LOG_FILE=<path>` to append to a file, or `OPENENTUNE_VERBOSE=1`
+as shorthand for verbose diagnostics.  Keeping the payload in
 `p6/openentune` survives reboots and USB stick removal.
 
 `/fs/sd0/p6/openentune/openentune.conf` stores the menu settings (currently

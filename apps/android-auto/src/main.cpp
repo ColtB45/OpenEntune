@@ -174,6 +174,28 @@ bool verboseLogging() {
   return getenv("AA_VERBOSE") != nullptr || openentune_verbose();
 }
 
+static bool infoLogging() {
+  return openentune_log_enabled(OPENENTUNE_LOG_INFO) || verboseLogging();
+}
+
+void logi(const char *fmt, ...) {
+  if (!infoLogging()) return;
+  static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
+  char line[1100];
+  va_list ap;
+
+  va_start(ap, fmt);
+  int n = vsnprintf(line, sizeof(line), fmt, ap);
+  va_end(ap);
+  if (n < 0) return;
+  if ((size_t)n >= sizeof(line) - 6) n = (int)sizeof(line) - 7;
+  char out[1110];
+  int len = snprintf(out, sizeof(out), "[aa] %.*s\n", n, line);
+  pthread_mutex_lock(&mutex);
+  ::write(STDERR_FILENO, out, (size_t)(len > 0 ? len : 0));
+  pthread_mutex_unlock(&mutex);
+}
+
 void vlogf(const char *fmt, ...) {
   if (!verboseLogging()) {
     return;
@@ -319,7 +341,7 @@ class VideoSink
     if (stopped_) {
       return;
     }
-    logf("video: requesting projected focus from phone");
+    logi("video: requesting projected focus from phone");
     sendProjectedFocus();
   }
 
@@ -331,7 +353,7 @@ class VideoSink
     if (stopped_) {
       return;
     }
-    logf("video: requesting native focus from phone");
+    logi("video: requesting native focus from phone");
     focusProjected_ = false;
     hideVideo("head-unit native focus");
     notifyProjection(false, "head-unit native focus");
@@ -341,14 +363,14 @@ class VideoSink
   void onChannelOpenRequest(
       const aap_protobuf::service::control::message::ChannelOpenRequest
           &request) override {
-    logf("video: open request priority %d service %d",
+    logi("video: open request priority %d service %d",
          (int)request.priority(), (int)request.service_id());
 
     aap_protobuf::service::control::message::ChannelOpenResponse response;
     response.set_status(aap_protobuf::shared::MessageStatus::STATUS_SUCCESS);
 
     auto promise = aasdk::channel::SendPromise::defer(strand_);
-    promise->then([]() { logf("video: open response sent"); },
+    promise->then([]() { logi("video: open response sent"); },
                   [](const aasdk::error::Error &e) {
                     logf("video: open response failed: %s", e.what());
                   });
@@ -360,7 +382,7 @@ class VideoSink
   void onMediaChannelSetupRequest(
       const aap_protobuf::service::media::shared::message::Setup &request)
       override {
-    logf("video: setup request codec %d", (int)request.type());
+    logi("video: setup request codec %d", (int)request.type());
 
     aap_protobuf::service::media::shared::message::Config response;
     response.set_status(
@@ -379,7 +401,7 @@ class VideoSink
     auto promise = aasdk::channel::SendPromise::defer(strand_);
     promise->then(
         [this, self = shared_from_this()]() {
-          logf("video: setup response sent (READY)");
+          logi("video: setup response sent (READY)");
           /*
            * The DHU announces projected focus immediately after the
            * Config response, before the phone sends Start (reference
@@ -405,7 +427,7 @@ class VideoSink
     focus.set_unsolicited(true);
 
     auto promise = aasdk::channel::SendPromise::defer(strand_);
-    promise->then([]() { logf("video: focus notification sent (projected)"); },
+    promise->then([]() { logi("video: focus notification sent (projected)"); },
                   [](const aasdk::error::Error &e) {
                     logf("video: focus notification failed: %s", e.what());
                   });
@@ -419,7 +441,7 @@ class VideoSink
     focus.set_unsolicited(true);
 
     auto promise = aasdk::channel::SendPromise::defer(strand_);
-    promise->then([]() { logf("video: focus notification sent (native)"); },
+    promise->then([]() { logi("video: focus notification sent (native)"); },
                   [](const aasdk::error::Error &e) {
                     logf("video: focus notification failed: %s", e.what());
                   });
@@ -430,7 +452,7 @@ class VideoSink
       const aap_protobuf::service::media::shared::message::Start &indication)
       override {
     sessionId_ = indication.session_id();
-    logf("video: start session %d configuration %u", (int)sessionId_,
+    logi("video: start session %d configuration %u", (int)sessionId_,
          (unsigned)indication.configuration_index());
 
     /*
@@ -452,7 +474,7 @@ class VideoSink
 
   void onMediaChannelStopIndication(
       const aap_protobuf::service::media::shared::message::Stop &) override {
-    logf("video: stop indication after %d frames", frames_);
+    logi("video: stop indication after %d frames", frames_);
     focusProjected_ = false;
     teardownVideo("video stop");
     notifyProjection(false, "video stop");
@@ -493,7 +515,7 @@ class VideoSink
     if (stopped_.load()) {
       return;
     }
-    logf("video: codec config %zu bytes", buffer.size);
+    logi("video: codec config %zu bytes", buffer.size);
     if (!focusProjected_.load()) {
       sendAck();
       service_->receive(shared_from_this());
@@ -521,7 +543,7 @@ class VideoSink
       const aap_protobuf::service::media::video::message::
           VideoFocusRequestNotification &request) override {
     const int mode = (int)request.mode();
-    logf("video: focus request mode %d reason %d", mode,
+    logi("video: focus request mode %d reason %d", mode,
          (int)request.reason());
 
     aap_protobuf::service::media::video::message::VideoFocusNotification focus;
@@ -529,7 +551,7 @@ class VideoSink
     focus.set_unsolicited(false);
 
     auto promise = aasdk::channel::SendPromise::defer(strand_);
-    promise->then([]() { logf("video: focus response sent"); },
+    promise->then([]() { logi("video: focus response sent"); },
                   [](const aasdk::error::Error &e) {
                     logf("video: focus response failed: %s", e.what());
                   });
@@ -590,7 +612,7 @@ class VideoSink
 
   void runControl(uint32_t kind, const char *verb, const char *why) {
     if (stopped_.load()) return;
-    logf("video: %s projection window (%s)", verb,
+    logi("video: %s projection window (%s)", verb,
          why != nullptr ? why : "control");
     if (!platform_ || !platform_->connected()) return;
     uint32_t seq = platform_->videoControl(kind);
@@ -627,7 +649,7 @@ class VideoSink
         logf("video: cannot open /map/video.h264 for writing");
         return;
       }
-      logf("video: capturing stream to /map/video.h264");
+      logi("video: capturing stream to /map/video.h264");
     }
 
     if (buffer.size > 0) {
@@ -643,7 +665,7 @@ class VideoSink
     if (file_ != nullptr) {
       fclose(file_);
       file_ = nullptr;
-      logf("video: stream closed after %d frames", frames_);
+      logi("video: stream closed after %d frames", frames_);
     }
   }
 
@@ -683,14 +705,14 @@ class InputSource
   void onChannelOpenRequest(
       const aap_protobuf::service::control::message::ChannelOpenRequest
           &request) override {
-    logf("input: open request priority %d service %d", (int)request.priority(),
+    logi("input: open request priority %d service %d", (int)request.priority(),
          (int)request.service_id());
 
     aap_protobuf::service::control::message::ChannelOpenResponse response;
     response.set_status(aap_protobuf::shared::MessageStatus::STATUS_SUCCESS);
 
     auto promise = aasdk::channel::SendPromise::defer(strand_);
-    promise->then([]() { logf("input: open response sent"); },
+    promise->then([]() { logi("input: open response sent"); },
                   [](const aasdk::error::Error &e) {
                     logf("input: open response failed: %s", e.what());
                   });
@@ -702,14 +724,14 @@ class InputSource
   void onKeyBindingRequest(
       const aap_protobuf::service::media::sink::message::KeyBindingRequest
           &request) override {
-    logf("input: key binding request with %d keycodes",
+    logi("input: key binding request with %d keycodes",
          request.keycodes_size());
 
     aap_protobuf::service::media::sink::message::KeyBindingResponse response;
     response.set_status(aap_protobuf::shared::MessageStatus::STATUS_SUCCESS);
 
     auto promise = aasdk::channel::SendPromise::defer(strand_);
-    promise->then([]() { logf("input: key binding response sent"); },
+    promise->then([]() { logi("input: key binding response sent"); },
                   [](const aasdk::error::Error &e) {
                     logf("input: key binding response failed: %s", e.what());
                   });
@@ -813,7 +835,7 @@ class TouchCommandFile : public std::enable_shared_from_this<TouchCommandFile> {
       offset_ = 0;
     }
 
-    logf("touch: listening on %s at offset %ld", path, (long)offset_);
+    logi("touch: listening on %s at offset %ld", path, (long)offset_);
     schedulePoll();
   }
 
@@ -962,14 +984,14 @@ class MicrophoneSource
   void onChannelOpenRequest(
       const aap_protobuf::service::control::message::ChannelOpenRequest
           &request) override {
-    logf("microphone: open request priority %d service %d",
+    logi("microphone: open request priority %d service %d",
          (int)request.priority(), (int)request.service_id());
 
     aap_protobuf::service::control::message::ChannelOpenResponse response;
     response.set_status(aap_protobuf::shared::MessageStatus::STATUS_SUCCESS);
 
     auto promise = aasdk::channel::SendPromise::defer(strand_);
-    promise->then([]() { logf("microphone: open response sent"); },
+    promise->then([]() { logi("microphone: open response sent"); },
                   [](const aasdk::error::Error &e) {
                     logf("microphone: open response failed: %s", e.what());
                   });
@@ -981,7 +1003,7 @@ class MicrophoneSource
   void onMediaChannelSetupRequest(
       const aap_protobuf::service::media::shared::message::Setup &request)
       override {
-    logf("microphone: setup request codec %d", (int)request.type());
+    logi("microphone: setup request codec %d", (int)request.type());
 
     aap_protobuf::service::media::shared::message::Config response;
     response.set_status(
@@ -990,7 +1012,7 @@ class MicrophoneSource
     response.add_configuration_indices(0);
 
     auto promise = aasdk::channel::SendPromise::defer(strand_);
-    promise->then([]() { logf("microphone: setup response sent (READY)"); },
+    promise->then([]() { logi("microphone: setup response sent (READY)"); },
                   [](const aasdk::error::Error &e) {
                     logf("microphone: setup response failed: %s", e.what());
                   });
@@ -1002,7 +1024,7 @@ class MicrophoneSource
   void onMediaSourceOpenRequest(
       const aap_protobuf::service::media::source::message::MicrophoneRequest
           &request) override {
-    logf("microphone: request open=%d anc=%d ec=%d max_unacked=%d",
+    logi("microphone: request open=%d anc=%d ec=%d max_unacked=%d",
          (int)request.open(), (int)request.anc_enabled(),
          (int)request.ec_enabled(),
          request.has_max_unacked() ? (int)request.max_unacked() : -1);
@@ -1084,7 +1106,7 @@ class MicrophoneSource
     auto promise = aasdk::channel::SendPromise::defer(strand_);
     promise->then(
         [self, status]() {
-          logf("microphone: response sent (status %d)", status);
+          logi("microphone: response sent (status %d)", status);
           if (self->open_) {
             self->schedulePump();
           }
@@ -1248,14 +1270,14 @@ class MediaPlayback
   void onChannelOpenRequest(
       const aap_protobuf::service::control::message::ChannelOpenRequest
           &request) override {
-    logf("playback: open request priority %d service %d",
+    logi("playback: open request priority %d service %d",
          (int)request.priority(), (int)request.service_id());
 
     aap_protobuf::service::control::message::ChannelOpenResponse response;
     response.set_status(aap_protobuf::shared::MessageStatus::STATUS_SUCCESS);
 
     auto promise = aasdk::channel::SendPromise::defer(strand_);
-    promise->then([]() { logf("playback: open response sent"); },
+    promise->then([]() { logi("playback: open response sent"); },
                   [](const aasdk::error::Error &e) {
                     logf("playback: open response failed: %s", e.what());
                   });
@@ -1341,7 +1363,7 @@ class SensorSource
   void setParkedMode(bool enabled) {
     if (parked_ == enabled) return;
     parked_ = enabled;
-    logf("sensor: parked state %s", enabled ? "parked" : "moving");
+    logi("sensor: parked state %s", enabled ? "parked" : "moving");
     if (!advertisePark_) {
       if (enabled) {
         logf("sensor: parked sensors not advertised in this session; reconnect required");
@@ -1356,14 +1378,14 @@ class SensorSource
   void onChannelOpenRequest(
       const aap_protobuf::service::control::message::ChannelOpenRequest
           &request) override {
-    logf("sensor: open request priority %d service %d",
+    logi("sensor: open request priority %d service %d",
          (int)request.priority(), (int)request.service_id());
 
     aap_protobuf::service::control::message::ChannelOpenResponse response;
     response.set_status(aap_protobuf::shared::MessageStatus::STATUS_SUCCESS);
 
     auto promise = aasdk::channel::SendPromise::defer(strand_);
-    promise->then([]() { logf("sensor: open response sent"); },
+    promise->then([]() { logi("sensor: open response sent"); },
                   [](const aasdk::error::Error &e) {
                     logf("sensor: open response failed: %s", e.what());
                   });
@@ -1375,7 +1397,7 @@ class SensorSource
   void onSensorStartRequest(
       const aap_protobuf::service::sensorsource::message::SensorRequest
           &request) override {
-    logf("sensor: start request type %d period %lld",
+    logi("sensor: start request type %d period %lld",
          (int)request.type(), (long long)request.min_update_period());
 
     auto self = shared_from_this();
@@ -1464,15 +1486,15 @@ class SensorSource
       return;
     }
     if (type == msg::SENSOR_DRIVING_STATUS_DATA) {
-      logf("sensor: driving status unrestricted sent");
+      logi("sensor: driving status unrestricted sent");
     } else if (type == msg::SENSOR_NIGHT_MODE) {
-      logf("sensor: day mode sent");
+      logi("sensor: day mode sent");
     } else if (type == msg::SENSOR_SPEED) {
-      logf("sensor: speed 0 sent");
+      logi("sensor: speed 0 sent");
     } else if (type == msg::SENSOR_PARKING_BRAKE) {
-      logf("sensor: parking brake %s sent", parked_ ? "on" : "off");
+      logi("sensor: parking brake %s sent", parked_ ? "on" : "off");
     } else if (type == msg::SENSOR_GEAR) {
-      logf("sensor: gear %s sent", parked_ ? "PARK" : "DRIVE");
+      logi("sensor: gear %s sent", parked_ ? "PARK" : "DRIVE");
     }
     sendBatch(batch);
   }
@@ -1586,7 +1608,7 @@ class AudioSink
     auto promise = aasdk::channel::SendPromise::defer(strand_);
     promise->then([this]() { alog("open response sent"); },
                   [this](const aasdk::error::Error &e) {
-                    alog("open response failed: %s", e.what());
+                    aloge("open response failed: %s", e.what());
                   });
     service_->sendChannelOpenResponse(response, std::move(promise));
 
@@ -1609,7 +1631,7 @@ class AudioSink
     auto promise = aasdk::channel::SendPromise::defer(strand_);
     promise->then([this]() { alog("setup response sent (READY)"); },
                   [this](const aasdk::error::Error &e) {
-                    alog("setup response failed: %s", e.what());
+                    aloge("setup response failed: %s", e.what());
                   });
     service_->sendChannelSetupResponse(response, std::move(promise));
 
@@ -1625,7 +1647,7 @@ class AudioSink
     if (index < configs_.size()) {
       format = configs_[index];
     } else {
-      alog("unknown configuration %u, falling back to 0", index);
+      aloge("unknown configuration %u, falling back to 0", index);
       index = 0;
     }
     rate_ = format.rate;
@@ -1654,11 +1676,22 @@ class AudioSink
   }
 
   void onChannelError(const aasdk::error::Error &e) override {
-    alog("channel error: %s", e.what());
+    aloge("channel error: %s", e.what());
   }
 
  private:
   void alog(const char *fmt, ...) {
+    char buffer[512];
+    va_list ap;
+
+    va_start(ap, fmt);
+    vsnprintf(buffer, sizeof(buffer), fmt, ap);
+    va_end(ap);
+
+    logi("%s: %s", tag_, buffer);
+  }
+
+  void aloge(const char *fmt, ...) {
     char buffer[512];
     va_list ap;
 
@@ -1690,7 +1723,7 @@ class AudioSink
     auto promise = aasdk::channel::SendPromise::defer(strand_);
     promise->then([]() {},
                   [this](const aasdk::error::Error &e) {
-                    alog("ack failed: %s", e.what());
+                    aloge("ack failed: %s", e.what());
                   });
     service_->sendMediaAckIndication(ack, std::move(promise));
 
@@ -1777,11 +1810,11 @@ class Session : public aasdk::channel::control::IControlServiceChannelEventHandl
    * the phone can later request projected focus again without replugging. */
   void suspendProjectionUi() {
     if (!touchAttached_) {
-      logf("session: projection suspended; native UI already active");
+      logi("session: projection suspended; native UI already active");
       return;
     }
     stopInput();
-    logf("session: projection suspended; native UI and touch restored");
+    logi("session: projection suspended; native UI and touch restored");
   }
 
   bool attachTouch() {
@@ -1795,11 +1828,11 @@ class Session : public aasdk::channel::control::IControlServiceChannelEventHandl
 
   void resumeProjectionUi() {
     if (touchCommands_) {
-      logf("session: projection resumed (touch command mode)");
+      logi("session: projection resumed (touch command mode)");
       return;
     }
     if (!touchAttached_ && attachTouch()) {
-      logf("session: projection resumed; retaking touch");
+      logi("session: projection resumed; retaking touch");
     }
   }
 
@@ -1858,7 +1891,7 @@ class Session : public aasdk::channel::control::IControlServiceChannelEventHandl
   void onPlatformParkedMode(bool enabled) {
     const bool previous = parkedMode_.exchange(enabled);
     if (previous == enabled) return;
-    logf("session: parked mode %s (sensor values live; reconnect to advertise sensors)",
+    logi("session: parked mode %s (sensor values live; reconnect to advertise sensors)",
          enabled ? "on" : "off");
     auto self = shared_from_this();
     sensorStrand_.post([self, enabled]() {
@@ -1887,7 +1920,7 @@ class Session : public aasdk::channel::control::IControlServiceChannelEventHandl
 
   /* Build the stack on top of an already-resolved AOAP device handle. */
   bool start(aasdk::usb::DeviceHandle handle, bool legacyGal) {
-    logf("AOAP device resolved; bringing up transport");
+    logi("AOAP device resolved; bringing up transport");
 
     try {
       libusb_device *device = usbWrapper_.getDevice(handle);
@@ -1914,7 +1947,7 @@ class Session : public aasdk::channel::control::IControlServiceChannelEventHandl
       const libusb_interface_descriptor *descriptor =
           &configDescriptor_->interface[0].altsetting[0];
 
-      logf("interface %u class 0x%02x endpoints %u",
+      logi("interface %u class 0x%02x endpoints %u",
            (unsigned)descriptor->bInterfaceNumber,
            (unsigned)descriptor->bInterfaceClass,
            (unsigned)descriptor->bNumEndpoints);
@@ -1924,7 +1957,7 @@ class Session : public aasdk::channel::control::IControlServiceChannelEventHandl
       }
 
       for (unsigned i = 0; i < descriptor->bNumEndpoints; ++i) {
-        logf("  ep 0x%02x attr 0x%02x mps %u",
+        logi("  ep 0x%02x attr 0x%02x mps %u",
              (unsigned)descriptor->endpoint[i].bEndpointAddress,
              (unsigned)descriptor->endpoint[i].bmAttributes,
              (unsigned)descriptor->endpoint[i].wMaxPacketSize);
@@ -1945,7 +1978,7 @@ class Session : public aasdk::channel::control::IControlServiceChannelEventHandl
       auto sslWrapper = std::make_shared<aasdk::transport::SSLWrapper>();
       cryptor_ = std::make_shared<aasdk::messenger::Cryptor>(sslWrapper);
       cryptor_->init();
-      logf("TLS context ready (certificate + key loaded)");
+      logi("TLS context ready (certificate + key loaded)");
 
       auto inStream = std::make_shared<aasdk::messenger::MessageInStream>(
           ioService_, transport_, cryptor_);
@@ -1970,7 +2003,7 @@ class Session : public aasdk::channel::control::IControlServiceChannelEventHandl
       } else {
         setenv("AA_GAL_VERSION", "6.0", 1);
       }
-      logf("session: parked mode %s (GAL request %u.%u%s)",
+      logi("session: parked mode %s (GAL request %u.%u%s)",
            parked ? "on" : "off", (unsigned)requestedMajor_,
            (unsigned)requestedMinor_,
            legacyGal ? ", legacy fallback" : "");
@@ -2020,7 +2053,7 @@ class Session : public aasdk::channel::control::IControlServiceChannelEventHandl
         (uint16_t)((minorCode >> 8) | (minorCode << 8));
     versionAnswered_ = true;
     versionTimer_.cancel();
-    logf("version response %u.%u status %d (requested %u.%u)",
+    logi("version response %u.%u status %d (requested %u.%u)",
          (unsigned)major, (unsigned)minor, (int)status,
          (unsigned)requestedMajor_, (unsigned)requestedMinor_);
 
@@ -2035,17 +2068,17 @@ class Session : public aasdk::channel::control::IControlServiceChannelEventHandl
       return;
     }
 
-    logf("version negotiated %u.%u (%s protocol)", (unsigned)major,
+    logi("version negotiated %u.%u (%s protocol)", (unsigned)major,
          (unsigned)minor,
          major >= 6 ? "modern/GAL6" : "legacy");
 
     try {
       bool complete = cryptor_->doHandshake();
-      logf("TLS: doHandshake -> %d (0 = wants peer data)",
+      logi("TLS: doHandshake -> %d (0 = wants peer data)",
            (int)complete);
 
       auto clientHello = cryptor_->readHandshakeBuffer();
-      logf("TLS: client hello %zu bytes", clientHello.size());
+      logi("TLS: client hello %zu bytes", clientHello.size());
       sendHandshake(std::move(clientHello));
     } catch (const std::exception &e) {
       logf("TLS: handshake start failed: %s", e.what());
@@ -2056,13 +2089,13 @@ class Session : public aasdk::channel::control::IControlServiceChannelEventHandl
 
   void onHandshake(const aasdk::common::DataConstBuffer &payload) override {
     ++handshakeRounds_;
-    logf("TLS: peer handshake data %zu bytes (round %d)", payload.size,
+    logi("TLS: peer handshake data %zu bytes (round %d)", payload.size,
          handshakeRounds_);
 
     try {
       cryptor_->writeHandshakeBuffer(payload);
       bool complete = cryptor_->doHandshake();
-      logf("TLS: doHandshake -> %d", (int)complete);
+      logi("TLS: doHandshake -> %d", (int)complete);
 
       if (complete) {
         authenticated_ = true;
@@ -2072,14 +2105,14 @@ class Session : public aasdk::channel::control::IControlServiceChannelEventHandl
 
         auto promise = aasdk::channel::SendPromise::defer(controlStrand_);
         promise->then(
-            [this]() { logf("auth complete sent; TLS session active"); },
+            [this]() { logi("auth complete sent; TLS session active"); },
             [](const aasdk::error::Error &e) {
               logf("auth complete failed: %s", e.what());
             });
         controlChannel_->sendAuthComplete(auth, std::move(promise));
       } else {
         auto reply = cryptor_->readHandshakeBuffer();
-        logf("TLS: handshake reply %zu bytes", reply.size());
+        logi("TLS: handshake reply %zu bytes", reply.size());
         sendHandshake(std::move(reply));
       }
     } catch (const std::exception &e) {
@@ -2092,13 +2125,13 @@ class Session : public aasdk::channel::control::IControlServiceChannelEventHandl
   void onServiceDiscoveryRequest(
       const aap_protobuf::service::control::message::ServiceDiscoveryRequest
           &request) override {
-    logf("service discovery request: label='%s' device='%s'",
+    logi("service discovery request: label='%s' device='%s'",
          request.has_label_text() ? request.label_text().c_str() : "",
          request.has_device_name() ? request.device_name().c_str() : "");
 
     if (request.has_phone_info()) {
       const auto &info = request.phone_info();
-      logf("  phone instance_id='%s' lifetime_id='%s'",
+      logi("  phone instance_id='%s' lifetime_id='%s'",
            info.has_instance_id() ? info.instance_id().c_str() : "",
            info.has_connectivity_lifetime_id()
                ? info.connectivity_lifetime_id().c_str()
@@ -2157,7 +2190,7 @@ class Session : public aasdk::channel::control::IControlServiceChannelEventHandl
             replacement;
         if (replacement.ParseFromString(raw)) {
           response = replacement;
-          logf("SDP overridden from %s (%zu bytes)", sdpFile, raw.size());
+          logi("SDP overridden from %s (%zu bytes)", sdpFile, raw.size());
         } else {
           logf("SDP override parse failed: %s", sdpFile);
         }
@@ -2166,7 +2199,7 @@ class Session : public aasdk::channel::control::IControlServiceChannelEventHandl
       }
     }
 
-    logf("replying with %d channels", response.channels_size());
+    logi("replying with %d channels", response.channels_size());
 
     /* Offline cross-check against the Desktop Head Unit reference.  Only
      * do the disk write/hex formatting when explicitly debugging. */
@@ -2177,7 +2210,7 @@ class Session : public aasdk::channel::control::IControlServiceChannelEventHandl
         if (f != nullptr) {
           fwrite(serialized.data(), 1, serialized.size(), f);
           fclose(f);
-          logf("service discovery response dumped: %zu bytes",
+          logi("service discovery response dumped: %zu bytes",
                serialized.size());
         }
 
@@ -2195,7 +2228,7 @@ class Session : public aasdk::channel::control::IControlServiceChannelEventHandl
     auto promise = aasdk::channel::SendPromise::defer(controlStrand_);
     promise->then(
         [this]() {
-          logf("service discovery response sent; arming service channels");
+          logi("service discovery response sent; arming service channels");
           /*
            * The phone opens the channels it wants (ChannelOpenRequest) and
            * the head unit only answers (ChannelOpenResponse).  Every sink
@@ -2216,7 +2249,7 @@ class Session : public aasdk::channel::control::IControlServiceChannelEventHandl
   void onAudioFocusRequest(
       const aap_protobuf::service::control::message::AudioFocusRequest &request)
       override {
-    logf("audio focus request type %d", (int)request.audio_focus_type());
+    logi("audio focus request type %d", (int)request.audio_focus_type());
 
     /*
      * The phone will not open any media channels until it has an answer.
@@ -2238,7 +2271,7 @@ class Session : public aasdk::channel::control::IControlServiceChannelEventHandl
 
     auto promise = aasdk::channel::SendPromise::defer(controlStrand_);
     promise->then(
-        []() { logf("audio focus response sent"); },
+        []() { logi("audio focus response sent"); },
         [](const aasdk::error::Error &e) {
           logf("audio focus response failed: %s", e.what());
         });
@@ -2250,14 +2283,14 @@ class Session : public aasdk::channel::control::IControlServiceChannelEventHandl
   void onByeByeRequest(
       const aap_protobuf::service::control::message::ByeByeRequest &request)
       override {
-    logf("phone sent bye-bye (reason %d)", (int)request.reason());
+    logi("phone sent bye-bye (reason %d)", (int)request.reason());
 
     aap_protobuf::service::control::message::ByeByeResponse response;
     auto self = shared_from_this();
     auto promise = aasdk::channel::SendPromise::defer(controlStrand_);
     promise->then(
         [this, self]() {
-          logf("bye-bye response sent");
+          logi("bye-bye response sent");
           if (!stopping_.load() && connection_) {
             connection_->notifyDisconnected("phone bye-bye");
           }
@@ -2274,35 +2307,35 @@ class Session : public aasdk::channel::control::IControlServiceChannelEventHandl
   void onByeByeResponse(
       const aap_protobuf::service::control::message::ByeByeResponse &response)
       override {
-    logf("phone acknowledged bye-bye");
+    logi("phone acknowledged bye-bye");
     controlChannel_->receive(shared_from_this());
   }
 
   void onBatteryStatusNotification(
       const aap_protobuf::service::control::message::
           BatteryStatusNotification &notification) override {
-    logf("battery status %d%%", (int)notification.battery_level());
+    logi("battery status %d%%", (int)notification.battery_level());
     controlChannel_->receive(shared_from_this());
   }
 
   void onNavigationFocusRequest(
       const aap_protobuf::service::control::message::NavFocusRequestNotification
           &request) override {
-    logf("navigation focus request %d", (int)request.focus_type());
+    logi("navigation focus request %d", (int)request.focus_type());
     controlChannel_->receive(shared_from_this());
   }
 
   void onVoiceSessionRequest(
       const aap_protobuf::service::control::message::VoiceSessionNotification
           &request) override {
-    logf("voice session notification %d", (int)request.status());
+    logi("voice session notification %d", (int)request.status());
     controlChannel_->receive(shared_from_this());
   }
 
   void onPingRequest(
       const aap_protobuf::service::control::message::PingRequest &request)
       override {
-    logf("ping request %lld", (long long)request.timestamp());
+    logi("ping request %lld", (long long)request.timestamp());
 
     /* The phone aborts the session if its pings go unanswered. */
     aap_protobuf::service::control::message::PingResponse response;
@@ -2525,7 +2558,7 @@ class Session : public aasdk::channel::control::IControlServiceChannelEventHandl
       return;
     }
     channelsOpened_ = true;
-    logf("opening service channels (%s)", reason);
+    logi("opening service channels (%s)", reason);
     sensorSource_->start();
     videoSink_->start();
     audioSink_->start();
@@ -2600,7 +2633,7 @@ class Session : public aasdk::channel::control::IControlServiceChannelEventHandl
 
     auto promise = aasdk::channel::SendPromise::defer(controlStrand_);
     promise->then(
-        [this]() { logf("version request sent"); },
+        [this]() { logi("version request sent"); },
         [](const aasdk::error::Error &e) {
           logf("version request failed: %s", e.what());
         });
@@ -2610,7 +2643,7 @@ class Session : public aasdk::channel::control::IControlServiceChannelEventHandl
   void sendHandshake(aasdk::common::Data buffer) {
     auto promise = aasdk::channel::SendPromise::defer(controlStrand_);
     promise->then(
-        []() { logf("TLS: handshake message sent"); },
+        []() { logi("TLS: handshake message sent"); },
         [](const aasdk::error::Error &e) {
           logf("TLS: handshake send failed: %s", e.what());
         });
@@ -2772,7 +2805,7 @@ static int onHotplugLeft(libusb_context *, libusb_device *device,
     }
   }
   if (connection) {
-    logf("usb: active phone disconnected");
+    logi("usb: active phone disconnected");
     connection->notifyDisconnected("USB device removed");
   }
   return 0;
@@ -2816,9 +2849,16 @@ int main(int argc, char **argv) {
    * is how we tell "the phone stopped sending video" apart from "we
    * stopped reading it".
    */
-  if (getenv("AA_LOG_DEBUG") != nullptr) {
-    aasdk::common::ModernLogger::getInstance().setLevel(
-        aasdk::common::LogLevel::DEBUG);
+  {
+    auto &logger = aasdk::common::ModernLogger::getInstance();
+    if (getenv("AA_LOG_DEBUG") != nullptr) {
+      logger.setLevel(aasdk::common::LogLevel::DEBUG);
+    } else if (getenv("AA_VERBOSE") != nullptr ||
+               openentune_log_enabled(OPENENTUNE_LOG_INFO)) {
+      logger.setLevel(aasdk::common::LogLevel::INFO);
+    } else {
+      logger.setLevel(aasdk::common::LogLevel::WARN);
+    }
   }
 
   libusb_context *context = nullptr;
@@ -2827,7 +2867,7 @@ int main(int argc, char **argv) {
     logf("libusb_init failed: %d", result);
     return 1;
   }
-  logf("libusb initialised");
+  logi("libusb initialised");
 
   auto platform = std::make_shared<openentune::PlatformClient>();
   platform->setTouchCallback([](int x, int y, int action) {
@@ -2843,7 +2883,7 @@ int main(int argc, char **argv) {
     if (session) session->onPlatformVideoDone();
   });
   platform->setParkedModeCallback([](bool enabled) {
-    logf("platform: parked mode %s", enabled ? "on" : "off");
+    logi("platform: parked mode %s", enabled ? "on" : "off");
     auto session = currentSessionForPlatform();
     if (session) session->onPlatformParkedMode(enabled);
   });
@@ -2856,7 +2896,7 @@ int main(int argc, char **argv) {
     libusb_exit(context);
     return 1;
   }
-  logf("platform: connected to openentuned");
+  logi("platform: connected to openentuned");
 
   libusb_hotplug_callback_handle leftCallback = 0;
   int hotplugResult = libusb_hotplug_register_callback(
@@ -2948,7 +2988,7 @@ int main(int argc, char **argv) {
   auto delivery = std::make_shared<HubDelivery>();
 
   armHub(delivery);
-  logf("waiting for an Android Auto phone on the USB port");
+  logi("waiting for an Android Auto phone on the USB port");
 
   while (g_running.load()) {
     pruneRetired(false);
@@ -2956,7 +2996,7 @@ int main(int argc, char **argv) {
     if (g_resumeRequested) {
       g_resumeRequested = 0;
       if (session) {
-        logf("resume: projected focus requested (SIGUSR2)");
+        logi("resume: projected focus requested (SIGUSR2)");
         session->requestProjectedFocus();
       } else {
         logf("resume: SIGUSR2 with no active Android Auto session");
@@ -2991,7 +3031,7 @@ int main(int argc, char **argv) {
         break;
       }
       if (disconnected) {
-        logf("session: phone disconnected (%s)",
+        logi("session: phone disconnected (%s)",
              reason.empty() ? "unknown" : reason.c_str());
         if (reason == "USB device removed") {
           /* A physical unplug/replug gets a fresh GAL attempt. */
@@ -3011,9 +3051,9 @@ int main(int argc, char **argv) {
           g_callbackSession.reset();
         }
         session->beginShutdown();
-        logf("session: native UI and touch restored");
+        logi("session: native UI and touch restored");
         session->shutdownIo();
-        logf("session: I/O stopped; waiting for next phone");
+        logi("session: I/O stopped; waiting for next phone");
 
         retired.push_back({session, std::chrono::steady_clock::now()});
         session.reset();
@@ -3034,15 +3074,15 @@ int main(int argc, char **argv) {
         hub->cancel();
         delivery = std::make_shared<HubDelivery>();
         armHub(delivery);
-        logf("waiting for an Android Auto phone on the USB port");
+        logi("waiting for an Android Auto phone on the USB port");
         continue;
       }
       if (projectionChanged) {
         if (projected) {
-          logf("session: projection active (%s)", projectionReason.c_str());
+          logi("session: projection active (%s)", projectionReason.c_str());
           session->resumeProjectionUi();
         } else {
-          logf("session: projection suspended (%s)",
+          logi("session: projection suspended (%s)",
                projectionReason.c_str());
           session->suspendProjectionUi();
         }
@@ -3075,7 +3115,7 @@ int main(int argc, char **argv) {
       break;
     }
     if (aborted) {
-      logf("hub: no device: %s", hubError.c_str());
+      logi("hub: no device: %s", hubError.c_str());
       hub->cancel();
       delivery = std::make_shared<HubDelivery>();
       armHub(delivery);
@@ -3105,7 +3145,7 @@ int main(int argc, char **argv) {
       continue;
     }
 
-    logf("hub: AOAP device ready");
+    logi("hub: AOAP device ready");
     auto newSession = std::make_shared<Session>(
         usbWrapper, ioService, newConnection, platform);
     if (!newSession->start(std::move(handle), legacyGalFallback)) {
@@ -3132,7 +3172,7 @@ int main(int argc, char **argv) {
     }
   }
 
-  logf("shutting down");
+  logi("shutting down");
   {
     std::lock_guard<std::mutex> lock(g_callbackMutex);
     g_callbackSession.reset();
@@ -3140,9 +3180,9 @@ int main(int argc, char **argv) {
   if (session) {
     clearActiveConnection(connection);
     session->beginShutdown();
-    logf("shutdown: input stopped");
+    logi("shutdown: input stopped");
     session->shutdownIo();
-    logf("shutdown: session I/O stopped");
+    logi("shutdown: session I/O stopped");
     retired.push_back({session, std::chrono::steady_clock::now()});
     session.reset();
     connection.reset();
@@ -3163,7 +3203,7 @@ int main(int argc, char **argv) {
     std::unique_lock<std::mutex> lock(m);
     cv.wait_for(lock, std::chrono::seconds(2), [&done]() { return done; });
   }
-  logf("shutdown: hub cancelled");
+  logi("shutdown: hub cancelled");
 
   /* Let cancelled bulk transfers complete and release their handles while
    * both the asio and libusb event threads are still running. */
@@ -3177,12 +3217,12 @@ int main(int argc, char **argv) {
   std::this_thread::sleep_for(std::chrono::milliseconds(500));
 
   work.reset();
-  logf("shutdown: work reset");
+  logi("shutdown: work reset");
   ioService.stop();
-  logf("shutdown: io_service stopped");
+  logi("shutdown: io_service stopped");
 
   asioThread.join();
-  logf("shutdown: asio thread joined");
+  logi("shutdown: asio thread joined");
 
   /* Execute any handlers still queued in the stopped io_service so their
    * captured USB handles are released before libusb_exit(). */
@@ -3192,19 +3232,19 @@ int main(int argc, char **argv) {
 
   g_usbRunning.store(false);
   usbThread.join();
-  logf("shutdown: usb thread joined");
+  logi("shutdown: usb thread joined");
 
   retired.clear();
   hub.reset();
-  logf("shutdown: hub reset");
+  logi("shutdown: hub reset");
   if (leftCallback != 0) {
     libusb_hotplug_deregister_callback(context, leftCallback);
   }
   libusb_exit(context);
-  logf("shutdown: libusb exited");
+  logi("shutdown: libusb exited");
   platform->close();
-  logf("shutdown: platform disconnected");
+  logi("shutdown: platform disconnected");
 
-  logf("done");
+  logi("done");
   return 0;
 }

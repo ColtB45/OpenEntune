@@ -114,7 +114,8 @@ transfer as `.new` and `mv`.
 | `AA_MIC_DEVICE=preferred\|card,dev` | ALSA capture device override; default card 0/dev 0. |
 | `AA_VIDEO_CORES=1` | Restrict H.264 decode to one core (default two; can reduce CPU but may stutter on complex frames). |
 | `AA_VERBOSE=1` | Enable verbose app/video logging (alias for `OPENENTUNE_VERBOSE=1`). |
-| `OPENENTUNE_VERBOSE=1` | Enable verbose diagnostics across OpenEntune apps/utilities (off by default). |
+| `OPENENTUNE_LOG_LEVEL=warn\|info\|verbose` | Log threshold; default `warn` shows warnings/errors only. |
+| `OPENENTUNE_VERBOSE=1` | Shorthand for `OPENENTUNE_LOG_LEVEL=verbose`. |
 | `OPENENTUNE_LOG_FILE=<path>` | Append logs to `<path>` instead of stdout/stderr (`-` disables). |
 | `AA_LOG_DEBUG=1` | Enable aasdk debug logging. |
 | `AA_CAPTURE=1` (or set) | Capture the H.264 Annex-B stream (SPS/PPS first) to `/map/video.h264`. |
@@ -129,9 +130,11 @@ daemon's child `aa-app` inherits the environment and reads its own protocol
 diagnostics (`AA_CAPTURE`, `AA_DUMP_SDP`, `AA_SDP_FILE`, `AA_LOG_DEBUG`,
 `AA_TOUCH_CMD`, `AA_TOUCH_NO_TAKEOVER` is checked by the daemon).
 By default logs go to the program's stdout/stderr (the QNX console/UART or
-SSH session); verbose output is off unless `OPENENTUNE_VERBOSE=1` or
-`AA_VERBOSE=1` is set.  Set `OPENENTUNE_LOG_FILE=<path>` to append logs to a
-file instead; keep logs compact when using the serial console.
+SSH session) at warning/error threshold.  Set `OPENENTUNE_LOG_LEVEL=info` for
+normal lifecycle logs, `OPENENTUNE_LOG_LEVEL=verbose` (or
+`OPENENTUNE_VERBOSE=1`/`AA_VERBOSE=1`) for detailed diagnostics, and
+`OPENENTUNE_LOG_FILE=<path>` to append logs to a file instead; keep logs
+compact when using the serial console.
 
 ## Commands and signals
 

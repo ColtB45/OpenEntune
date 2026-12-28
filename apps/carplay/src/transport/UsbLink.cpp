@@ -29,7 +29,7 @@ bool UsbLink::open(unsigned waitSeconds) {
     return false;
   }
   opened_.store(true);
-  cpLog("usb: CarPlay link ready: mux if=%u out_packet=%u, NCM if=%u/%u, MAC %s",
+  cpLogi("usb: CarPlay link ready: mux if=%u out_packet=%u, NCM if=%u/%u, MAC %s",
         usb_.mux_ifc, usb_.mux_out.packet, usb_.ncm_ctrl, usb_.ncm_data,
         macString().c_str());
   return true;
