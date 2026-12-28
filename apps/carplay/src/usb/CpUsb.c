@@ -235,6 +235,42 @@ static struct usbd_device* attach(struct usb* u, unsigned first, unsigned cfg, u
     return 0;
 }
 
+/* First instance whose configuration is not skip_cfg that we can attach to;
+ * same busy bookkeeping as attach(). */
+static struct usbd_device* attach_except(struct usb* u, unsigned skip_cfg,
+                                         usbd_device_instance_t* used)
+{
+    unsigned i;
+    const unsigned n = count();
+    for (i = 0; i < n; ++i) {
+        struct usbd_device* dev = 0;
+        usbd_device_instance_t inst;
+        int rc, removed_already;
+        pthread_mutex_lock(&g_m);
+        inst = g_inst[i];
+        removed_already = g_removed[i];
+        pthread_mutex_unlock(&g_m);
+        if (removed_already || inst.config == skip_cfg)
+            continue;
+        rc = usbd_attach(u->conn, &inst, 0, &dev);
+        if (rc == EOK) {
+            if (used)
+                *used = inst;
+            g_devno = inst.devno;
+            g_path = inst.path;
+            return dev;
+        }
+        if (rc == EBUSY) {
+            g_busy = 1;
+            g_busy_inst = inst;
+        }
+        if (!g_quiet)
+            say("usb: attach to configuration %u interface %u: %s",
+                (unsigned)inst.config, (unsigned)inst.iface, strerror(rc));
+    }
+    return 0;
+}
+
 /* the number after "key" in s (0 if not there) */
 static int number_after(const char* s, const char* key, unsigned* v)
 {
@@ -660,7 +696,47 @@ int usb_open(struct usb* u, unsigned wait_s)
         say(g_busy ? "usb: every interface of the iPhone is held" : "usb: the iPhone did not stay connected");
         return -1;
     }
-    if (find_carplay(u, dev)) {   /* not yet: the CarPlay configurations */
+    int have_carplay = find_carplay(u, dev) == 0;
+    if (!have_carplay && used.config == 1) {
+        /* iPhone configuration 1 is PTP-only.  A locked iPhone stays there
+         * and refuses 0x52; sending the request anyway drops the phone from
+         * the bus and can wedge xHCI until reboot (bad device insert).
+         * Unlocked phones are switched to configuration 2 (iPod) by the
+         * stock iPod manager, so give that a moment and never request
+         * CarPlay from configuration 1. */
+        long long deadline;
+        say("usb: iPhone is PTP-only; waiting for unlock or iPod configuration");
+        usbd_detach(dev);
+        dev = 0;
+        deadline = mono_ms() + 6000;
+        g_busy = 0;
+        dev = attach_except(u, 1, &used);
+        while (!dev && !g_stop && mono_ms() < deadline) {
+            if (g_busy) {
+                const usbd_device_instance_t held = g_busy_inst;
+                int released;
+                g_busy = 0;
+                g_quiet = 1;
+                released = end_ipod_handlers(held.path, held.devno);
+                g_quiet = 0;
+                if (released)
+                    dev = attach_except(u, 1, &used);
+                if (dev)
+                    break;
+            }
+            usleep(100000);
+            g_busy = 0;
+            dev = attach_except(u, 1, &used);
+        }
+        if (g_stop)
+            return -1;
+        if (!dev) {
+            say("usb: iPhone is locked (PTP-only); unlock it and reconnect");
+            return -2;
+        }
+        have_carplay = find_carplay(u, dev) == 0;
+    }
+    if (!have_carplay) {   /* not yet: the CarPlay configurations */
         {
             struct usbd_desc_node* dn = 0;
             usbd_device_descriptor_t* dd = usbd_device_descriptor(dev, &dn);
