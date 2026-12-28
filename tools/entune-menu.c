@@ -46,6 +46,7 @@
 #include <screen/screen.h>
 
 #include "acua_gotfix.h"
+#include "system_info.h"
 
 #define OFF_GETPNO      0x6a584u
 #define CMD_TOUCH       0x80000040u
@@ -715,8 +716,10 @@ enum {
     SCR_MAIN = 0,
     SCR_CONFIRM_BACKUP,
     SCR_CONFIRM_RUN,
+    SCR_CONFIRM_REBOOT,
     SCR_BACKUP,
     SCR_BACKUP_RESULT,
+    SCR_SYSTEM_INFO,
     SCR_MESSAGE
 };
 
@@ -724,13 +727,16 @@ enum {
     BTN_NONE = -1,
     BTN_MAIN_BACKUP = 100,
     BTN_MAIN_RUN = 101,
-    BTN_MAIN_INSTALL = 102,
-    BTN_MAIN_EXIT = 103,
+    BTN_MAIN_SYSTEM = 102,
+    BTN_MAIN_INSTALL = 103,
+    BTN_MAIN_REBOOT = 104,
+    BTN_MAIN_EXIT = 105,
     BTN_CONFIRM_START = 200,
     BTN_CONFIRM_CANCEL = 201,
     BTN_MSG_OK = 300,
     BTN_RESULT_BACK = 400,
-    BTN_RESULT_SHUTDOWN = 401
+    BTN_RESULT_SHUTDOWN = 401,
+    BTN_INFO_BACK = 500
 };
 
 static void draw_button(canvas_t *cv, int x, int y, int w, int h,
@@ -785,8 +791,10 @@ static char g_msg_line2[128];
 static int g_msg_next = SCR_MAIN;
 static int g_launched;
 static int g_shutdown_requested;
+static int g_reboot_requested;
 static int g_cleaned;
 static int g_exit_code;
+static struct oe_system_info g_sysinfo;
 
 /* ---- SPID identity (for backup destination display) ------------- */
 
@@ -1073,13 +1081,13 @@ static void launch_from_usb(void)
     g_stop = 1;
 }
 
-static void do_shutdown(void)
+static void do_power_action(const char *action)
 {
-    say("shutting down");
+    say("%s", action);
     sync();
     execl("/proc/boot/shutdown", "shutdown", (char *)NULL);
     execlp("shutdown", "shutdown", (char *)NULL);
-    say("shutdown command failed: %s", strerror(errno));
+    say("%s command failed: %s", action, strerror(errno));
 }
 
 static void stop_backup_child(void)
@@ -1233,10 +1241,19 @@ static void activate_button(int btn)
         g_screen = SCR_CONFIRM_RUN;
         return;
     }
+    if (btn == BTN_MAIN_SYSTEM) {
+        oe_read_system_info(&g_sysinfo);
+        g_screen = SCR_SYSTEM_INFO;
+        return;
+    }
     if (btn == BTN_MAIN_INSTALL) {
         set_message("COMING SOON",
                     "INSTALLING OPENENTUNE IS NOT IMPLEMENTED YET.",
                     "USE BACKUP OR RUN-FROM-USB FOR NOW.", SCR_MAIN);
+        return;
+    }
+    if (btn == BTN_MAIN_REBOOT) {
+        g_screen = SCR_CONFIRM_REBOOT;
         return;
     }
     if (btn == BTN_MAIN_EXIT) {
@@ -1250,6 +1267,14 @@ static void activate_button(int btn)
     if (btn == BTN_CONFIRM_START) {
         if (g_screen == SCR_CONFIRM_BACKUP) start_backup();
         else if (g_screen == SCR_CONFIRM_RUN) launch_from_usb();
+        else if (g_screen == SCR_CONFIRM_REBOOT) {
+            g_reboot_requested = 1;
+            g_stop = 1;
+        }
+        return;
+    }
+    if (btn == BTN_INFO_BACK) {
+        g_screen = SCR_MAIN;
         return;
     }
     if (btn == BTN_MSG_OK) {
@@ -1271,72 +1296,75 @@ static void activate_button(int btn)
 
 static void draw_main(canvas_t *cv)
 {
-    static const int row_y[3] = {104, 194, 284};
-    static const char *titles[3] = {
+    static const int row_y[6] = {100, 158, 216, 274, 332, 390};
+    static const char *titles[6] = {
         "BACKUP UNIT",
         "RUN OPENENTUNE FROM USB",
-        "INSTALL OPENENTUNE"
+        "SYSTEM INFO",
+        "INSTALL OPENENTUNE",
+        "REBOOT UNIT",
+        "EXIT TO STOCK UI"
     };
-    char desc[3][128];
-    char footer[160];
+    char footer[200];
     int i;
-    int avail[3];
+    int avail[6];
 
     avail[0] = g_have_backup_script;
     avail[1] = g_have_openentuned;
-    avail[2] = 0;
-
-    snprintf(desc[0], sizeof(desc[0]),
-             "DUMP IDENTITY LOGS RAM NOR AND EMMC TO USB");
-    snprintf(desc[1], sizeof(desc[1]),
-             "START SSH + OPENENTUNE FROM THIS FLASH DRIVE");
-    snprintf(desc[2], sizeof(desc[2]),
-             "COMING SOON - NOT IMPLEMENTED YET");
+    avail[2] = 1;
+    avail[3] = 0;
+    avail[4] = 1;
+    avail[5] = 1;
 
     fill_rect(cv, 0, 0, SCR_W, SCR_H, rgb(9, 13, 20));
     draw_header(cv, "OPENENTUNE USB", "ENTUNE 2.0 STOCK UNIT MENU",
                 rgb(18, 72, 122));
 
-    for (i = 0; i < 3; i++) {
+    for (i = 0; i < 6; i++) {
         int y = row_y[i];
         int pressed = (g_pressed == BTN_MAIN_BACKUP + i);
-        unsigned int bg, edge, fg, sub;
+        unsigned int bg, edge, fg, stripe;
         if (avail[i]) {
-            if (pressed) {
-                bg = rgb(37, 92, 138);
-                edge = rgb(120, 180, 225);
+            if (i == 4) {
+                bg = pressed ? rgb(132, 48, 48) : rgb(66, 30, 30);
+                edge = pressed ? rgb(225, 130, 120) : rgb(132, 58, 58);
+                stripe = rgb(190, 74, 62);
             } else {
-                bg = rgb(27, 48, 70);
-                edge = rgb(60, 100, 140);
+                bg = pressed ? rgb(37, 92, 138) : rgb(27, 48, 70);
+                edge = pressed ? rgb(120, 180, 225) : rgb(60, 100, 140);
+                stripe = (i == 2 || i == 5) ? rgb(58, 118, 170)
+                                            : rgb(54, 146, 102);
             }
             fg = rgb(244, 249, 255);
-            sub = rgb(172, 205, 232);
         } else {
             bg = rgb(21, 27, 35);
             edge = rgb(42, 52, 64);
             fg = rgb(118, 130, 145);
-            sub = rgb(88, 100, 114);
+            stripe = rgb(60, 68, 78);
         }
-        fill_rect(cv, 32, y, 736, 80, edge);
-        fill_rect(cv, 34, y + 2, 732, 76, bg);
-        draw_text(cv, 64, y + 9, 3, titles[i], fg);
-        draw_text_clipped(cv, 64, y + 46, 2, 680, desc[i], sub);
-        fill_rect(cv, 32, y, 6, 80,
-                  avail[i] ? rgb(54, 146, 102) : rgb(60, 68, 78));
+        fill_rect(cv, 32, y, 736, 50, edge);
+        fill_rect(cv, 34, y + 2, 732, 46, bg);
+        fill_rect(cv, 34, y + 2, 6, 46, stripe);
+        draw_text(cv, 56, y + 14, 3, titles[i], fg);
     }
 
-    draw_button(cv, 32, 380, 736, 52, "EXIT TO STOCK UI", 2, 1,
-                g_pressed == BTN_MAIN_EXIT);
     snprintf(footer, sizeof(footer), "USB: %s  -  TOUCH TAKEOVER ACTIVE",
              g_root);
-    draw_text_clipped(cv, 32, 448, 2, 736, footer, rgb(130, 148, 168));
+    draw_text_clipped(cv, 32, 452, 2, 736, footer, rgb(130, 148, 168));
 }
 
 static void draw_confirm(canvas_t *cv)
 {
     char l1[160], l2[160], l3[160], l4[160];
+    const char *title, *sub, *start_label;
+    unsigned int accent;
+
     if (g_screen == SCR_CONFIRM_BACKUP) {
         char done[320];
+        title = "START BACKUP?";
+        sub = "THIS WRITES TO THE USB FLASH DRIVE";
+        accent = rgb(90, 68, 18);
+        start_label = "START";
         snprintf(l1, sizeof(l1), "DESTINATION:");
         snprintf(l2, sizeof(l2), "%s", g_backup_out);
         snprintf(l3, sizeof(l3), "DUMPS LOGS, RAM, NOR AND EMMC (~4 GB).");
@@ -1344,7 +1372,11 @@ static void draw_confirm(canvas_t *cv)
         snprintf(done, sizeof(done), "%s/done", g_backup_out);
         if (file_exists_nonempty(done))
             snprintf(l1, sizeof(l1), "BACKUP ALREADY EXISTS - WILL SKIP");
-    } else {
+    } else if (g_screen == SCR_CONFIRM_RUN) {
+        title = "RUN OPENENTUNE?";
+        sub = "STARTS FROM THE USB FLASH DRIVE";
+        accent = rgb(19, 78, 56);
+        start_label = "START";
         snprintf(l1, sizeof(l1), "OPENENTUNED: %s/openentuned", g_root);
         snprintf(l2, sizeof(l2), "AA: %s/aa-app   CP: %s/cp-app", g_root, g_root);
         if (g_have_touch_diag)
@@ -1352,16 +1384,18 @@ static void draw_confirm(canvas_t *cv)
         else
             snprintf(l3, sizeof(l3), "TOUCH DIAG: NOT FOUND ON USB");
         snprintf(l4, sizeof(l4), "LOG: /TMP/OPENENTUNE.LOG");
+    } else {
+        title = "REBOOT UNIT?";
+        sub = "RESTART THE HEAD UNIT";
+        accent = rgb(100, 36, 36);
+        start_label = "REBOOT";
+        snprintf(l1, sizeof(l1), "REBOOT THE HEAD UNIT NOW?");
+        snprintf(l2, sizeof(l2), "ACTIVE PHONE SESSIONS WILL CLOSE.");
+        snprintf(l3, sizeof(l3), "THE UNIT WILL RESTART AUTOMATICALLY.");
+        snprintf(l4, sizeof(l4), "SELECT CANCEL TO RETURN TO THE MENU.");
     }
     fill_rect(cv, 0, 0, SCR_W, SCR_H, rgb(9, 13, 20));
-    draw_header(cv,
-                g_screen == SCR_CONFIRM_BACKUP ? "START BACKUP?" :
-                                                 "RUN OPENENTUNE?",
-                g_screen == SCR_CONFIRM_BACKUP ?
-                    "THIS WRITES TO THE USB FLASH DRIVE" :
-                    "STARTS FROM THE USB FLASH DRIVE",
-                g_screen == SCR_CONFIRM_BACKUP ? rgb(90, 68, 18) :
-                                                 rgb(19, 78, 56));
+    draw_header(cv, title, sub, accent);
     draw_text_clipped(cv, 48, 126, 2, 704, l1, rgb(230, 238, 248));
     draw_text_clipped(cv, 48, 156, 2, 704, l2, rgb(175, 205, 230));
     draw_text_clipped(cv, 48, 198, 2, 704, l3, rgb(175, 205, 230));
@@ -1377,8 +1411,36 @@ static void draw_confirm(canvas_t *cv)
 
     draw_button(cv, 40, 370, 340, 68, "CANCEL", 3, 1,
                 g_pressed == BTN_CONFIRM_CANCEL);
-    draw_button(cv, 420, 370, 340, 68, "START", 3, 1,
+    draw_button(cv, 420, 370, 340, 68, start_label, 3, 1,
                 g_pressed == BTN_CONFIRM_START);
+}
+
+static void draw_system_info(canvas_t *cv)
+{
+    char lines[10][256];
+    int i, y = 102;
+
+    snprintf(lines[0], sizeof(lines[0]), "DIST: %s", g_sysinfo.dist);
+    snprintf(lines[1], sizeof(lines[1]), "PART: %s", g_sysinfo.part);
+    snprintf(lines[2], sizeof(lines[2]), "MODEL: %s", g_sysinfo.model);
+    snprintf(lines[3], sizeof(lines[3]), "PLATFORM: %s", g_sysinfo.platform);
+    snprintf(lines[4], sizeof(lines[4]), "VEHICLE: %s", g_sysinfo.vehicle);
+    snprintf(lines[5], sizeof(lines[5]), "SERIAL: %s", g_sysinfo.serial);
+    snprintf(lines[6], sizeof(lines[6]), "MAIN FW: %s", g_sysinfo.main_fw);
+    snprintf(lines[7], sizeof(lines[7]), "J5 FW: %s", g_sysinfo.j5_fw);
+    snprintf(lines[8], sizeof(lines[8]), "NAV FW: %s", g_sysinfo.nav_fw);
+    snprintf(lines[9], sizeof(lines[9]), "OS: %s %s %s",
+             g_sysinfo.os_sys, g_sysinfo.os_release, g_sysinfo.os_version);
+
+    fill_rect(cv, 0, 0, SCR_W, SCR_H, rgb(9, 13, 20));
+    draw_header(cv, "SYSTEM INFO", "UNIT IDENTITY AND FIRMWARE",
+                rgb(28, 68, 112));
+    for (i = 0; i < 10; i++) {
+        draw_text_clipped(cv, 36, y, 2, 728, lines[i], rgb(230, 239, 250));
+        y += 25;
+    }
+    draw_button(cv, 240, 368, 320, 60, "BACK", 3, 1,
+                g_pressed == BTN_INFO_BACK);
 }
 
 static void draw_backup(canvas_t *cv)
@@ -1506,10 +1568,12 @@ static void render_ui(void)
     if (!cv.pixels) return;
 
     if (g_screen == SCR_MAIN) draw_main(&cv);
-    else if (g_screen == SCR_CONFIRM_BACKUP || g_screen == SCR_CONFIRM_RUN)
+    else if (g_screen == SCR_CONFIRM_BACKUP || g_screen == SCR_CONFIRM_RUN ||
+             g_screen == SCR_CONFIRM_REBOOT)
         draw_confirm(&cv);
     else if (g_screen == SCR_BACKUP) draw_backup(&cv);
     else if (g_screen == SCR_BACKUP_RESULT) draw_result(&cv);
+    else if (g_screen == SCR_SYSTEM_INFO) draw_system_info(&cv);
     else draw_message(&cv);
 
     screen_post_window(g_win, g_bufs[g_curbuf], 1, rect, 0);
@@ -1622,20 +1686,24 @@ static void cleanup_all(void)
 static int ui_hit(int x, int y)
 {
     if (g_screen == SCR_MAIN) {
-        static const int row_y[3] = {104, 194, 284};
+        static const int row_y[6] = {100, 158, 216, 274, 332, 390};
         int i;
-        for (i = 0; i < 3; i++)
-            if (x >= 32 && x < 768 && y >= row_y[i] && y < row_y[i] + 80)
+        for (i = 0; i < 6; i++)
+            if (x >= 32 && x < 768 && y >= row_y[i] && y < row_y[i] + 50)
                 return BTN_MAIN_BACKUP + i;
-        if (x >= 32 && x < 768 && y >= 380 && y < 432)
-            return BTN_MAIN_EXIT;
         return BTN_NONE;
     }
-    if (g_screen == SCR_CONFIRM_BACKUP || g_screen == SCR_CONFIRM_RUN) {
+    if (g_screen == SCR_CONFIRM_BACKUP || g_screen == SCR_CONFIRM_RUN ||
+        g_screen == SCR_CONFIRM_REBOOT) {
         if (x >= 40 && x < 380 && y >= 370 && y < 438)
             return BTN_CONFIRM_CANCEL;
         if (x >= 420 && x < 760 && y >= 370 && y < 438)
             return BTN_CONFIRM_START;
+        return BTN_NONE;
+    }
+    if (g_screen == SCR_SYSTEM_INFO) {
+        if (x >= 240 && x < 560 && y >= 368 && y < 428)
+            return BTN_INFO_BACK;
         return BTN_NONE;
     }
     if (g_screen == SCR_MESSAGE) {
@@ -1792,6 +1860,10 @@ int main(int argc, char **argv)
     say("usb: backup=%d openentuned=%d aa=%d cp=%d diag=%d ssh=%d",
         g_have_backup_script, g_have_openentuned, g_have_aa_app,
         g_have_cp_app, g_have_touch_diag, g_have_start_ssh);
+    oe_read_system_info(&g_sysinfo);
+    say("system: %s %s main=%s j5=%s nav=%s",
+        g_sysinfo.os_sys, g_sysinfo.os_release, g_sysinfo.main_fw,
+        g_sysinfo.j5_fw, g_sysinfo.nav_fw);
 
     if (init_screen(zorder) != 0) {
         cleanup_all();
@@ -1861,7 +1933,8 @@ int main(int argc, char **argv)
     }
 
     cleanup_all();
-    if (g_shutdown_requested) do_shutdown();
+    if (g_shutdown_requested) do_power_action("shutting down");
+    if (g_reboot_requested) do_power_action("rebooting");
     say("exiting (launched=%d exit=%d)", g_launched, g_exit_code);
     return g_exit_code;
 }

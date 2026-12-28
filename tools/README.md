@@ -253,7 +253,9 @@ perform the update through the backup API.
 
 ## 5. Stock-unit USB menu (`entune-menu`)
 
-`entune-menu` is a standalone 800x480 Screen overlay for a stock Entune 2.0
+`entune-menu` and `openentuned`'s double-APPS selector share the same system
+identity reader (`targets/entune-2.0/system_info.c`) for their **SYSTEM INFO**
+screens.  `entune-menu` is a standalone 800x480 Screen overlay for a stock Entune 2.0
 unit.  It is meant to be launched from a FAT32 USB flash drive by the stock
 boot `start.sh`: when `/fs/U0/HfofshbSnnk.ti` exists, stock `start.sh` runs
 `decode /fs/U0/HfofshbSnnk.ti /tmp/GenericTool.sh` and executes the decoded
@@ -281,8 +283,14 @@ native touch listeners on exit or `SIGTERM`.
   `/fs/U0/openentune.conf`); logs go to `/tmp/openentuned.log` and
   `/tmp/start_ssh.log`.  It refuses to launch a second copy if an
   `openentuned` process is already present.
+* **SYSTEM INFO** — reads the per-unit SPID identity fields, firmware versions
+  (`13cymain_version.dat`, `j5_version.dat`, `USRCONF` `NAV_APL_VERSION`) and
+  `uname()` values matching the `ident.txt` backup data, and displays them on
+  an 800x480 info screen with a Back button.
 * **INSTALL OPENENTUNE** — reserved placeholder; shown as coming soon until
   installation is implemented later.
+* **REBOOT UNIT** — asks for confirmation, restores native touch/closes the
+  menu, then runs `sync` + `/proc/boot/shutdown` to restart the head unit.
 * **EXIT TO STOCK UI** — restores native touch and closes the overlay.
 
 ### Build and package

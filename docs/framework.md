@@ -72,7 +72,10 @@ threads, ACUA listeners own pthreads, and USB/session handling runs on an Asio
 Focus switching is owned by `openentuned`: single HOME asks the active app to
 yield to native UI, double HOME asks it to return to projection, and
 `SIGUSR2` remains an aa-app-local projected-focus request.  Double APPS opens
-the daemon selector (Android Auto, CarPlay, Touch Diagnostic, Parked Mode).
+the daemon selector (Android Auto, CarPlay, Touch Diagnostic, Parked Mode,
+System Info, Reboot Unit).  System Info displays SPID/firmware/uname data;
+Reboot Unit confirms and restarts via `/proc/boot/shutdown` after daemon
+shutdown.
 The Parked Mode row toggles the persisted platform setting delivered to apps
 via `MsgParkedMode` (`PlatformClient::parkedMode()` /
 `setParkedModeCallback()`).  Selecting

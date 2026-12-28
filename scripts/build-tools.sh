@@ -45,9 +45,11 @@ $CC -O2 -mfpu=neon -mfloat-abi=softfp -include stddef.h \
 
 echo "==> building entune-menu"
 $CC -O2 -Wall -Wextra -mfpu=neon -mfloat-abi=softfp -include stddef.h \
+    -I"$ROOT/targets/entune-2.0" \
     -I"$ROOT/targets/entune-2.0/include" \
     -I"$ROOT/targets/entune-2.0/acua" \
     "$ROOT/tools/entune-menu.c" \
+    "$ROOT/targets/entune-2.0/system_info.c" \
     "$ROOT/targets/entune-2.0/acua/acua_gotfix.c" \
     "$ROOT/targets/entune-2.0/acua/acua_gotfix_table.c" \
     -o "$OUT/entune-menu" \

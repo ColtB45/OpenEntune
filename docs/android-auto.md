@@ -31,7 +31,9 @@ are shared services owned by the `openentuned` platform daemon
   USB/control session alive; double HOME restores projected focus (500 ms
   window).
 * Double APPS opens the daemon selector (Android Auto, CarPlay, Touch
-  Diagnostic, Parked Mode).  CarPlay currently launches `cp-app`'s platform
+  Diagnostic, Parked Mode, System Info, Reboot Unit).  System Info shows the
+  unit identity/firmware data; Reboot Unit has a confirmation screen and then
+  restarts the head unit via `/proc/boot/shutdown`.  CarPlay currently launches `cp-app`'s platform
   shell until the protocol stack is implemented.  Single or double APPS
   dismisses the menu; HOME dismisses the menu and then performs its normal
   native/projected focus action.  Selecting Touch Diagnostic launches

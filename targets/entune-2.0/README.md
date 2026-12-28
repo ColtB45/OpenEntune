@@ -17,7 +17,8 @@ SP1 on TI DRA74x.
 | `payload/backup.sh` | Backup implementation run by the USB menu; follows the known-good `start.sh` dump format, omits the unsafe `pidin fds` probe, and leaves shutdown to the menu. |
 | `payload/HfofshbSnnk.ti.sh` | Launcher source encoded into the USB `HfofshbSnnk.ti`; kills `dumper` and starts `/fs/U0/entune-menu`. |
 | `payload/USB-README.txt` | Short instructions copied to the USB flash drive root. |
-| `platform/` | `openentuned` platform daemon: ACUA input, focus/selector, Screen/libavc video, ALSA/mic, USB arbiter (launches `aa-app`/`cp-app`), IPC server. |
+| `system_info.c`, `system_info.h` | Shared SPID/version/USRCONF/uname reader used by the USB menu and the double-APPS selector System Info screen. |
+| `platform/` | `openentuned` platform daemon: ACUA input, focus/selector (including System Info and Reboot Unit), Screen/libavc video, ALSA/mic, USB arbiter (launches `aa-app`/`cp-app`), IPC server. |
 
 See [docs/entune-2.0.md](../../docs/entune-2.0.md) for verified display,
 ACUA input, audio, microphone, USB/SDP, and focus-switching behavior, and

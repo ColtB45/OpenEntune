@@ -55,6 +55,7 @@ extern char **environ;
 namespace {
 
 std::atomic<bool> g_running(true);
+std::atomic<bool> g_rebootRequested(false);
 void onSignal(int) { g_running.store(false); }
 
 /* Release a stock peripheral.exe that a previous cp-app paused for the
@@ -1330,6 +1331,8 @@ class Server {
           queueAction(ActionSelectTouchDiag);
         } else if (row == 3) {
           queueAction(ActionToggleParkedMode);
+        } else if (row == 5) {
+          queueAction(ActionReboot);
         }
       }
       return;
@@ -1524,12 +1527,18 @@ class Server {
         if (isSelectorOpen()) {
           selector_.show(selectorStatus(), enabled);
         }
+      } else if (action == ActionReboot) {
+        logf("selector: reboot requested");
+        closeSelectorIfOpen();
+        g_rebootRequested.store(true);
+        g_running.store(false);
       }
     }
   }
 
   enum { ActionNone = -1, ActionSelectAA = 0, ActionSelectCarplay = 1,
-         ActionSelectTouchDiag = 2, ActionToggleParkedMode = 3 };
+         ActionSelectTouchDiag = 2, ActionToggleParkedMode = 3,
+         ActionReboot = 4 };
 
   std::string settingsPath() const {
     const char *env = getenv("OPENENTUNE_CONFIG");
@@ -1634,5 +1643,12 @@ int main(int argc, char **argv) {
   logf("platform daemon shutting down");
   server.shutdown();
   logf("platform daemon stopped");
+  if (g_rebootRequested.load()) {
+    logf("rebooting via /proc/boot/shutdown");
+    sync();
+    execl("/proc/boot/shutdown", "shutdown", (char *)nullptr);
+    execlp("shutdown", "shutdown", (char *)nullptr);
+    logf("reboot exec failed: %s", strerror(errno));
+  }
   return 0;
 }

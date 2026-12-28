@@ -227,8 +227,18 @@ Menu actions:
   `OPENENTUNE_CONFIG` pointing at the USB drive.  The stock UI returns until
   a phone connects; logs are `/tmp/openentuned.log` and `/tmp/start_ssh.log`.
   If an `openentuned` is already running, the menu refuses to start another.
+* **SYSTEM INFO** — displays the unit identity/firmware fields from SPID,
+  `13cymain_version.dat`, `j5_version.dat`, `USRCONF` and `uname()` (the same
+  data saved in the backup `ident.txt`), with a Back button.
 * **INSTALL OPENENTUNE** — shown as coming soon; not implemented yet.
+* **REBOOT UNIT** — asks for confirmation, restores native touch/closes the
+  menu, then runs `sync` + `/proc/boot/shutdown` to restart the unit.
 * **EXIT TO STOCK UI** — restores native touch and closes the overlay.
+
+The double-APPS OpenEntune selector has the same **SYSTEM INFO** screen and a
+**REBOOT UNIT** entry (with its own confirmation screen); confirmed reboot
+puts `openentuned` through its normal shutdown path before invoking
+`/proc/boot/shutdown`.
 
 If the menu is interrupted abnormally, rerun it (restores the previous
 snapshot before taking over again) or run `/fs/U0/entune-menu --restore` from

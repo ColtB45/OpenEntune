@@ -42,6 +42,7 @@ CFLAGS="-O2 -fPIC -include stddef.h $ARCHFLAGS"
 CXXFLAGS="$CXXFLAGS -I$REPO/framework/include"
 CXXFLAGS="$CXXFLAGS -I$PREFIX/include -I$OPENENTUNE_TP"
 CXXFLAGS="$CXXFLAGS -I$REPO/libs/libusb-shim/include"
+CXXFLAGS="$CXXFLAGS -I$REPO/targets/entune-2.0"
 CXXFLAGS="$CXXFLAGS -I$REPO/targets/entune-2.0/include"
 CXXFLAGS="$CXXFLAGS -I$REPO/targets/entune-2.0/acua"
 CXXFLAGS="$CXXFLAGS -I$PREFIX/include/libavc"
@@ -65,9 +66,10 @@ for f in $SRCS; do
 done
 $CC $CFLAGS -I"$REPO/targets/entune-2.0/acua" -c -o "$OUT/acua_gotfix.o" "$REPO/targets/entune-2.0/acua/acua_gotfix.c"
 $CC $CFLAGS -I"$REPO/targets/entune-2.0/acua" -c -o "$OUT/acua_gotfix_table.o" "$REPO/targets/entune-2.0/acua/acua_gotfix_table.c"
+$CC $CFLAGS -I"$REPO/targets/entune-2.0" -c -o "$OUT/system_info.o" "$REPO/targets/entune-2.0/system_info.c"
 
 echo "==> linking openentuned"
-$CXX -o "$OUT/openentuned" $OBJS "$OUT/acua_gotfix.o" "$OUT/acua_gotfix_table.o" $LDFLAGS $LIBS
+$CXX -o "$OUT/openentuned" $OBJS "$OUT/acua_gotfix.o" "$OUT/acua_gotfix_table.o" "$OUT/system_info.o" $LDFLAGS $LIBS
 $STRIP -o "$OUT/openentuned.stripped" "$OUT/openentuned" 2>/dev/null || cp "$OUT/openentuned" "$OUT/openentuned.stripped"
 echo "==> $OUT/openentuned"
 ls -l "$OUT/openentuned" "$OUT/openentuned.stripped"

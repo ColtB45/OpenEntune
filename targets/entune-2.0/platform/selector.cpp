@@ -16,8 +16,8 @@ namespace {
 
 constexpr int kWidth = 800;
 constexpr int kHeight = 480;
-constexpr int kRowHeight = 64;
-constexpr int kRowsY[4] = {132, 200, 268, 336};
+constexpr int kRowHeight = 44;
+constexpr int kRowsY[6] = {108, 156, 204, 252, 300, 348};
 constexpr const char *kRows[3] = {
     "ANDROID AUTO", "CARPLAY", "TOUCH DIAGNOSTIC"};
 
@@ -70,6 +70,7 @@ const Glyph kGlyphs[] = {
     {'.', {0x00, 0x60, 0x60, 0x00, 0x00}},
     {'/', {0x20, 0x10, 0x08, 0x04, 0x02}},
     {'?', {0x02, 0x01, 0x51, 0x09, 0x06}},
+    {'_', {0x40, 0x40, 0x40, 0x40, 0x40}},
 };
 
 const uint8_t *glyphFor(char c) {
@@ -87,10 +88,19 @@ inline uint32_t bgra(int r, int g, int b) {
 
 void fillRect(uint32_t *dst, int stridePx, int x, int y, int w, int h,
               uint32_t color) {
+  if (x < 0) { w += x; x = 0; }
+  if (y < 0) { h += y; y = 0; }
+  if (x + w > kWidth) w = kWidth - x;
+  if (y + h > kHeight) h = kHeight - y;
+  if (w <= 0 || h <= 0) return;
   for (int row = y; row < y + h; ++row) {
     uint32_t *p = dst + row * stridePx + x;
     for (int col = 0; col < w; ++col) p[col] = color;
   }
+}
+
+int textWidth(const char *s, int scale) {
+  return (int)strlen(s) * 6 * scale;
 }
 
 }  // namespace
@@ -169,6 +179,16 @@ bool SelectorOverlay::ensureWindow() {
   return bufferCount_ > 0;
 }
 
+void SelectorOverlay::present() {
+  int rect[4] = {0, 0, kWidth, kHeight};
+  if (screen_post_window((screen_window_t)window_, buffers_[bufferIndex_], 1,
+                         rect, 0) != 0) {
+    logf("selector: screen_post_window failed: errno %d", errno);
+  } else {
+    bufferIndex_ = (bufferIndex_ + 1) % bufferCount_;
+  }
+}
+
 void SelectorOverlay::drawText(int x, int y, const char *text, int scale,
                                uint32_t color) {
   if (bufferCount_ == 0) return;
@@ -194,7 +214,32 @@ void SelectorOverlay::drawText(int x, int y, const char *text, int scale,
   }
 }
 
-void SelectorOverlay::draw(const std::string &status) {
+void SelectorOverlay::drawTextClipped(int x, int y, int scale, int maxWidth,
+                                      const char *text, uint32_t color) {
+  char buf[256];
+  int maxChars = maxWidth / (6 * scale);
+  if (maxChars < 1) return;
+  int n = (int)strlen(text);
+  if (n > maxChars) n = maxChars;
+  if (n > (int)sizeof(buf) - 1) n = (int)sizeof(buf) - 1;
+  memcpy(buf, text, (size_t)n);
+  buf[n] = '\0';
+  drawText(x, y, buf, scale, color);
+}
+
+void SelectorOverlay::drawButton(uint32_t *dst, int stridePx, int x, int y,
+                                 int w, int h, const char *label, int scale,
+                                 bool pressed) {
+  uint32_t bg = pressed ? bgra(44, 112, 162) : bgra(30, 58, 88);
+  uint32_t edge = pressed ? bgra(120, 185, 230) : bgra(70, 115, 155);
+  uint32_t fg = bgra(245, 250, 255);
+  fillRect(dst, stridePx, x, y, w, h, edge);
+  fillRect(dst, stridePx, x + 2, y + 2, w - 4, h - 4, bg);
+  int tw = textWidth(label, scale);
+  drawText(x + (w - tw) / 2, y + (h - 7 * scale) / 2, label, scale, fg);
+}
+
+void SelectorOverlay::drawMenu(const char *status) {
   if (!ensureWindow()) return;
   int idx = bufferIndex_;
   uint32_t *dst = (uint32_t *)pointers_[idx];
@@ -203,40 +248,108 @@ void SelectorOverlay::draw(const std::string &status) {
   fillRect(dst, stridePx, 0, 0, kWidth, kHeight, bgra(10, 14, 20));
   fillRect(dst, stridePx, 0, 0, kWidth, 86, bgra(24, 92, 150));
   drawText(36, 22, "OPENENTUNE", 3, bgra(245, 248, 255));
-  drawText(36, 86, status.c_str(), 2, bgra(160, 200, 230));
+  drawText(36, 86, status, 2, bgra(160, 200, 230));
 
-  for (int row = 0; row < 4; ++row) {
+  for (int row = 0; row < 6; ++row) {
     int y = kRowsY[row];
+    int h = kRowHeight;
     uint32_t bg = bgra(32, 48, 68);
     uint32_t fg = bgra(240, 245, 255);
     if (row == 3) {
       bg = parkedMode_ ? bgra(32, 96, 72) : bg;
       fg = parkedMode_ ? bgra(240, 255, 245) : bgra(220, 230, 240);
+    } else if (row == 5) {
+      bg = bgra(74, 32, 32);
+      fg = bgra(255, 238, 232);
     }
-    fillRect(dst, stridePx, 70, y, 660, kRowHeight - 12, bg);
+    fillRect(dst, stridePx, 70, y, 660, h, bg);
+    const char *label;
     if (row < 3) {
-      drawText(110, y + 16, kRows[row], 3, fg);
+      label = kRows[row];
+    } else if (row == 3) {
+      label = parkedMode_ ? "PARKED MODE: ON" : "PARKED MODE: OFF";
+    } else if (row == 4) {
+      label = "SYSTEM INFO";
     } else {
-      drawText(110, y + 16, parkedMode_ ? "PARKED MODE: ON" : "PARKED MODE: OFF",
-               3, fg);
+      label = "REBOOT UNIT";
     }
+    drawText(110, y + 11, label, 3, fg);
   }
-  drawText(36, 440, "PARKED MODE APPLIES ON NEXT CONNECTION", 2,
+  drawText(36, 420, "DOUBLE APPS OR HOME CLOSES MENU", 2,
            bgra(150, 165, 180));
 
-  int rect[4] = {0, 0, kWidth, kHeight};
-  if (screen_post_window((screen_window_t)window_, buffers_[idx], 1, rect,
-                         0) != 0) {
-    logf("selector: screen_post_window failed: errno %d", errno);
-  } else {
-    bufferIndex_ = (idx + 1) % bufferCount_;
+  present();
+}
+
+void SelectorOverlay::drawSystemInfo() {
+  if (!ensureWindow()) return;
+  if (!infoLoaded_) {
+    oe_read_system_info(&info_);
+    infoLoaded_ = true;
   }
+  int idx = bufferIndex_;
+  uint32_t *dst = (uint32_t *)pointers_[idx];
+  int stridePx = strides_[idx] / 4;
+  char lines[10][256];
+
+  snprintf(lines[0], sizeof(lines[0]), "DIST: %s", info_.dist);
+  snprintf(lines[1], sizeof(lines[1]), "PART: %s", info_.part);
+  snprintf(lines[2], sizeof(lines[2]), "MODEL: %s", info_.model);
+  snprintf(lines[3], sizeof(lines[3]), "PLATFORM: %s", info_.platform);
+  snprintf(lines[4], sizeof(lines[4]), "VEHICLE: %s", info_.vehicle);
+  snprintf(lines[5], sizeof(lines[5]), "SERIAL: %s", info_.serial);
+  snprintf(lines[6], sizeof(lines[6]), "MAIN FW: %s", info_.main_fw);
+  snprintf(lines[7], sizeof(lines[7]), "J5 FW: %s", info_.j5_fw);
+  snprintf(lines[8], sizeof(lines[8]), "NAV FW: %s", info_.nav_fw);
+  snprintf(lines[9], sizeof(lines[9]), "OS: %s %s %s", info_.os_sys,
+           info_.os_release, info_.os_version);
+
+  fillRect(dst, stridePx, 0, 0, kWidth, kHeight, bgra(10, 14, 20));
+  fillRect(dst, stridePx, 0, 0, kWidth, 86, bgra(24, 92, 150));
+  drawText(36, 16, "SYSTEM INFO", 3, bgra(245, 248, 255));
+  drawText(36, 58, "UNIT IDENTITY AND FIRMWARE", 2, bgra(190, 220, 240));
+
+  int y = 102;
+  for (int i = 0; i < 10; ++i) {
+    drawTextClipped(36, y, 2, 728, lines[i], bgra(232, 240, 250));
+    y += 25;
+  }
+  drawButton(dst, stridePx, 240, 368, 320, 58, "BACK", 3, pressedRow_ == 1);
+
+  present();
+}
+
+void SelectorOverlay::drawRebootConfirm() {
+  if (!ensureWindow()) return;
+  int idx = bufferIndex_;
+  uint32_t *dst = (uint32_t *)pointers_[idx];
+  int stridePx = strides_[idx] / 4;
+
+  fillRect(dst, stridePx, 0, 0, kWidth, kHeight, bgra(10, 14, 20));
+  fillRect(dst, stridePx, 0, 0, kWidth, 86, bgra(100, 36, 36));
+  drawText(36, 16, "REBOOT UNIT?", 3, bgra(255, 245, 240));
+  drawText(36, 58, "RESTART THE HEAD UNIT", 2, bgra(240, 205, 195));
+
+  drawText(48, 126, "REBOOT THE HEAD UNIT NOW?", 2, bgra(235, 242, 250));
+  drawText(48, 158, "ACTIVE PHONE SESSIONS WILL CLOSE.", 2,
+           bgra(175, 200, 222));
+  drawText(48, 190, "THE UNIT WILL RESTART AUTOMATICALLY.", 2,
+           bgra(175, 200, 222));
+  drawText(48, 222, "SELECT CANCEL TO RETURN TO THE MENU.", 2,
+           bgra(175, 200, 222));
+
+  drawButton(dst, stridePx, 40, 340, 340, 64, "CANCEL", 3, pressedRow_ == 0);
+  drawButton(dst, stridePx, 420, 340, 340, 64, "REBOOT", 3,
+             pressedRow_ == 1);
+
+  present();
 }
 
 void SelectorOverlay::show(const std::string &status, bool parkedMode) {
   std::lock_guard<std::mutex> lock(mutex_);
   snprintf(status_, sizeof(status_), "%s", status.c_str());
   parkedMode_ = parkedMode;
+  mode_ = ModeMenu;
   if (!ensureWindow()) return;
   visible_ = true;
   pressedRow_ = -1;
@@ -246,7 +359,7 @@ void SelectorOverlay::show(const std::string &status, bool parkedMode) {
   int vis = 1;
   screen_set_window_property_iv((screen_window_t)window_,
                                 SCREEN_PROPERTY_VISIBLE, &vis);
-  draw(status_);
+  drawMenu(status_);
   logf("selector: shown (parked mode %s)", parkedMode_ ? "on" : "off");
 }
 
@@ -255,6 +368,7 @@ void SelectorOverlay::hide() {
   if (!visible_ && window_ == nullptr) return;
   visible_ = false;
   pressedRow_ = -1;
+  mode_ = ModeMenu;
   /* Setting SCREEN_PROPERTY_VISIBLE=0 did not reliably remove this overlay
    * from the panel composition.  Destroy the window/context instead; show()
    * recreates it lazily. */
@@ -279,8 +393,50 @@ void SelectorOverlay::hide() {
 int SelectorOverlay::handleTouch(int x, int y, int action) {
   std::lock_guard<std::mutex> lock(mutex_);
   if (!visible_) return -1;
+
+  if (mode_ == ModeSystemInfo) {
+    bool onBack = x >= 240 && x < 560 && y >= 368 && y < 426;
+    if (action == 0) {
+      pressedRow_ = onBack ? 1 : -1;
+      return -1;
+    }
+    if (action == 1) {
+      int pressed = pressedRow_;
+      pressedRow_ = -1;
+      if (pressed == 1 && onBack) {
+        mode_ = ModeMenu;
+        drawMenu(status_);
+      }
+    }
+    return -1;
+  }
+
+  if (mode_ == ModeRebootConfirm) {
+    int btn = -1;
+    if (x >= 40 && x < 380 && y >= 340 && y < 404) btn = 0;
+    else if (x >= 420 && x < 760 && y >= 340 && y < 404) btn = 1;
+    if (action == 0) {
+      pressedRow_ = btn;
+      return -1;
+    }
+    if (action == 1) {
+      int pressed = pressedRow_;
+      pressedRow_ = -1;
+      if (pressed >= 0 && pressed == btn) {
+        if (btn == 0) {
+          mode_ = ModeMenu;
+          drawMenu(status_);
+        } else if (btn == 1) {
+          mode_ = ModeMenu;
+          return 5;
+        }
+      }
+    }
+    return -1;
+  }
+
   int row = -1;
-  for (int i = 0; i < 4; ++i) {
+  for (int i = 0; i < 6; ++i) {
     if (y >= kRowsY[i] && y < kRowsY[i] + kRowHeight) {
       row = i;
       break;
@@ -294,7 +450,19 @@ int SelectorOverlay::handleTouch(int x, int y, int action) {
     int pressed = pressedRow_;
     pressedRow_ = -1;
     if (pressed >= 0 && pressed == row) {
-      return pressed;
+      if (row == 4) {
+        oe_read_system_info(&info_);
+        infoLoaded_ = true;
+        mode_ = ModeSystemInfo;
+        drawSystemInfo();
+        return -1;
+      }
+      if (row == 5) {
+        mode_ = ModeRebootConfirm;
+        drawRebootConfirm();
+        return -1;
+      }
+      return row;
     }
   }
   return -1;

@@ -3,14 +3,18 @@
 #include <mutex>
 #include <string>
 
+#include "system_info.h"
+
 namespace openentune {
 
 // Lightweight fullscreen app selector shown on double-APPS.  Drawn directly
 // into a QNX Screen overlay above projection (z-order 3000000) using a small
 // embedded 5x7 uppercase font.  Touch input is routed here by the daemon
 // while the menu is open; selecting Android Auto closes the menu, selecting
-// Touch Diagnostic asks the daemon to launch the diagnostic overlay, and the
-// fourth row toggles the platform parked-mode setting.
+// Touch Diagnostic asks the daemon to launch the diagnostic overlay, the
+// fourth row toggles the platform parked-mode setting, System Info opens an
+// internal info sub-screen, and Reboot opens a confirmation sub-screen and
+// returns row 5 when confirmed.
 class SelectorOverlay {
  public:
   SelectorOverlay();
@@ -24,13 +28,22 @@ class SelectorOverlay {
 
   // action: 0 down, 1 up, 2 move.  Returns selected row on a completed tap:
   //   0 = Android Auto, 1 = CarPlay, 2 = Touch Diagnostic,
-  //   3 = toggle parked mode, -1 = none.
+  //   3 = toggle parked mode, 5 = Reboot confirmed, -1 = none/internal.
   int handleTouch(int x, int y, int action);
 
  private:
+  enum Mode { ModeMenu = 0, ModeSystemInfo, ModeRebootConfirm };
+
   bool ensureWindow();
-  void draw(const std::string &status);
+  void present();
+  void drawMenu(const char *status);
+  void drawSystemInfo();
+  void drawRebootConfirm();
   void drawText(int x, int y, const char *text, int scale, uint32_t color);
+  void drawTextClipped(int x, int y, int scale, int maxWidth,
+                       const char *text, uint32_t color);
+  void drawButton(uint32_t *dst, int stridePx, int x, int y, int w, int h,
+                  const char *label, int scale, bool pressed);
 
   void *context_ = nullptr;
   void *window_ = nullptr;
@@ -42,6 +55,9 @@ class SelectorOverlay {
   bool visible_ = false;
   bool parkedMode_ = false;
   int pressedRow_ = -1;
+  Mode mode_ = ModeMenu;
+  struct oe_system_info info_ {};
+  bool infoLoaded_ = false;
   char status_[128] = {0};
   std::mutex mutex_;
 };

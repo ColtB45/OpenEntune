@@ -8,7 +8,9 @@ OpenEntune Entune 2.0 USB menu
 3. Choose an action on the touchscreen:
    - BACKUP UNIT: dumps logs, RAM, QSPI NOR and eMMC to this drive.
    - RUN OPENENTUNE FROM USB: starts SSH and openentuned from this drive.
+   - SYSTEM INFO: shows unit identity, firmware versions and OS.
    - INSTALL OPENENTUNE: not implemented yet.
+   - REBOOT UNIT: confirms, closes the menu and restarts the unit.
    - EXIT TO STOCK UI: restores native touch and closes the menu.
 
 The backup is written to <Platform>_<serial>/ on this drive. It can take
