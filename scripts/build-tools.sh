@@ -1,7 +1,7 @@
 #!/bin/sh
 # Cross-build the curated target-side diagnostics and transfer tools.
 #
-# Output: $OPENENTUNE_BUILD/tools/{b64recv,b64send,touch_diag}
+# Output: $OPENENTUNE_BUILD/tools/{b64recv,b64send,touch_diag,entune-bootslot}
 set -eu
 
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
@@ -43,4 +43,15 @@ $CC -O2 -mfpu=neon -mfloat-abi=softfp -include stddef.h \
     -o "$OUT/touch_diag" \
     -L"$PREFIX/lib" -lscreen -lsocket
 
-ls -l "$OUT/b64recv" "$OUT/b64send" "$OUT/touch_diag"
+echo "==> building entune-bootslot"
+$CC -O2 -Wall -Wextra -mfpu=neon -mfloat-abi=softfp -include stddef.h \
+    -I"$ROOT/targets/entune-2.0/acua" \
+    "$ROOT/tools/entune-bootslot.c" \
+    "$ROOT/targets/entune-2.0/acua/acua_gotfix.c" \
+    "$ROOT/targets/entune-2.0/acua/acua_gotfix_table.c" \
+    -o "$OUT/entune-bootslot"
+$STRIP -o "$OUT/entune-bootslot.stripped" "$OUT/entune-bootslot" \
+    2>/dev/null || cp "$OUT/entune-bootslot" "$OUT/entune-bootslot.stripped"
+
+ls -l "$OUT/b64recv" "$OUT/b64send" "$OUT/touch_diag" \
+    "$OUT/entune-bootslot" "$OUT/entune-bootslot.stripped"

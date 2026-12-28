@@ -8,6 +8,7 @@
 #   <out>/custom/aa-app                 -> /fs/sd0/p6/custom/aa-app
 #   <out>/custom/cp-app                 -> /fs/sd0/p6/custom/cp-app
 #   <out>/custom/touch_diag             -> /fs/sd0/p6/custom/touch_diag
+#   <out>/custom/entune-bootslot        -> /fs/sd0/p6/custom/entune-bootslot
 #   <out>/custom/ssh/start_ssh.sh       -> /fs/sd0/p6/custom/ssh/start_ssh.sh
 #   <out>/custom/ssh/dropbearmulti      -> /fs/sd0/p6/custom/ssh/dropbearmulti
 #   <out>/custom/ssh/authorized_keys    (if AUTHORIZED_KEYS is supplied)
@@ -20,6 +21,7 @@
 #   $OPENENTUNE_BUILD/aa-app/aa-app.stripped
 #   $OPENENTUNE_BUILD/cp-app/cp-app.stripped
 #   $OPENENTUNE_BUILD/tools/touch_diag
+#   $OPENENTUNE_BUILD/tools/entune-bootslot.stripped
 #   $OPENENTUNE_BUILD/dropbear/dropbearmulti
 #   AUTHORIZED_KEYS=/path/to/authorized_keys (optional)
 #
@@ -38,6 +40,7 @@ AA_APP=${AA_APP:-$OPENENTUNE_BUILD/aa-app/aa-app.stripped}
 CP_APP=${CP_APP:-$OPENENTUNE_BUILD/cp-app/cp-app.stripped}
 PLATFORM_BIN=${PLATFORM_BIN:-$OPENENTUNE_BUILD/platform/openentuned.stripped}
 TOUCH_DIAG=${TOUCH_DIAG:-$OPENENTUNE_BUILD/tools/touch_diag}
+BOOTSLOT=${BOOTSLOT:-$OPENENTUNE_BUILD/tools/entune-bootslot.stripped}
 DROPBEAR=${DROPBEAR:-$OPENENTUNE_BUILD/dropbear/dropbearmulti}
 OUT=${PAYLOAD_OUT:-$OPENENTUNE_BUILD/payload}
 TARBALL=${PAYLOAD_TARBALL:-$OPENENTUNE_BUILD/openentune-entune-2.0-payload.tar.gz}
@@ -56,6 +59,10 @@ if [ ! -f "$PLATFORM_BIN" ]; then
 fi
 if [ ! -f "$TOUCH_DIAG" ]; then
     echo "ERROR: $TOUCH_DIAG not found (run scripts/build-tools.sh)" >&2
+    exit 1
+fi
+if [ ! -f "$BOOTSLOT" ]; then
+    echo "ERROR: $BOOTSLOT not found (run scripts/build-tools.sh)" >&2
     exit 1
 fi
 if [ ! -f "$DROPBEAR" ]; then
@@ -78,15 +85,18 @@ cp "$CP_APP" "$OUT/custom/cp-app"
 cp "$CP_APP" "$OUT/map/cp-app"
 cp "$TOUCH_DIAG" "$OUT/custom/touch_diag"
 cp "$TOUCH_DIAG" "$OUT/map/touch_diag"
+cp "$BOOTSLOT" "$OUT/custom/entune-bootslot"
+cp "$BOOTSLOT" "$OUT/map/entune-bootslot"
 cp "$DROPBEAR" "$OUT/custom/ssh/dropbearmulti"
 cp "$DROPBEAR" "$OUT/map/ssh/dropbearmulti"
 
 chmod 755 "$OUT/custom/boot.sh" "$OUT/custom/openentuned" \
     "$OUT/custom/aa-app" "$OUT/custom/cp-app" "$OUT/custom/touch_diag" \
+    "$OUT/custom/entune-bootslot" \
     "$OUT/custom/ssh/start_ssh.sh" "$OUT/custom/ssh/dropbearmulti" \
     "$OUT/map/boot.sh" "$OUT/map/openentuned" "$OUT/map/aa-app" \
-    "$OUT/map/cp-app" "$OUT/map/touch_diag" "$OUT/map/ssh/start_ssh.sh" \
-    "$OUT/map/ssh/dropbearmulti"
+    "$OUT/map/cp-app" "$OUT/map/touch_diag" "$OUT/map/entune-bootslot" \
+    "$OUT/map/ssh/start_ssh.sh" "$OUT/map/ssh/dropbearmulti"
 
 if [ -n "${AUTHORIZED_KEYS:-}" ]; then
     if [ ! -f "$AUTHORIZED_KEYS" ]; then

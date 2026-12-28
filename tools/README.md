@@ -12,6 +12,7 @@ here; only the transfer tools and the touch diagnostic are maintained.
 | `b64pull.py` | Host | Pull a file from the target using `b64send`. |
 | `entune_encode.py` | Host | Encode/decode Entune `.ti` files (bitwise NOT). |
 | `touch_diag.c` | Target | Panel touch/button diagnostic with touch takeover/restore. |
+| `entune-bootslot.c` | Target | Inspect or change the persistent `/prog1`/`/prog2` boot slot. |
 
 Prebuilt target binaries are written to `$OPENENTUNE_BUILD/tools/` by
 `scripts/build-tools.sh`.
@@ -172,3 +173,66 @@ and the daemon also stops it on double `HOME`/`APPS`.
 | 36 | APPS |
 
 Knob rotation is not observable on the ACUA broadcast.
+
+---
+
+## 4. Boot slot selector (`entune-bootslot`)
+
+`entune-bootslot` changes the Entune 2.0 boot slot through the stock
+backup-data interface instead of poking OCM/loadjudge or flashing QSPI
+directly.  It uses libacua's `Backup_DataRd`/`Backup_DataWt` with logical ID
+100 (`SHRN`), updates `FROM_SYS_UPTBL_MNG` (offset `4`), clears
+`FROM_SYS_ERR_RESET_CNT` (offset `0x31c`), sets `FROM_SYS_ROLLBACK_FLAG`
+(offset `0x31d`), then calls `_sys_AsyncFWt()` and waits until the stock
+flash manager has committed the QSPI record.
+
+### Build and deploy
+
+```bash
+source scripts/env.sh
+scripts/build-tools.sh
+# target binaries:
+#   build/tools/entune-bootslot
+#   build/tools/entune-bootslot.stripped
+```
+
+Deploy to the shared eMMC path so it is available on both slots (including
+stock `/prog2`, which has no SSH):
+
+```bash
+cat build/tools/entune-bootslot.stripped | \
+    ssh root@10.1.1.47 'cat > /fs/sd0/p6/custom/entune-bootslot && chmod 755 /fs/sd0/p6/custom/entune-bootslot'
+```
+
+### Usage
+
+```bash
+entune-bootslot status            # current slot + persistent record fields
+entune-bootslot current           # prints prog1 or prog2
+entune-bootslot next              # persistent next-boot slot
+entune-bootslot prog1             # set next boot to /prog1 (0xaa)
+entune-bootslot prog2             # set next boot to /prog2 (0x55)
+entune-bootslot set <prog1|prog2> # explicit form
+entune-bootslot toggle            # flip persistent next-boot slot
+```
+
+`status` prints `current`, `next`, boot `counter`, `rollback`,
+`install_status`, and `pending_switch`.  The set commands are idempotent: if
+the record is already queued for the requested slot with counter `0` and
+rollback flag `1`, they return without another flash write.  On success the
+command prints `next=<slot>` and exits `0`; runtime or flash-commit errors
+exit `1`; usage errors exit `2`.
+
+The utility returns only after the QSPI backup blocks are valid again and
+their contents have changed, so it is safe to initiate a clean reboot after
+the command returns.  On `/prog1` use `/proc/boot/shutdown` over SSH/UART;
+on stock `/prog2` run the utility from the UART console:
+
+```bash
+/fs/sd0/p6/custom/entune-bootslot prog1
+```
+
+Wait at least ~45 seconds after a `/prog1` boot before shutting down so the
+boot hook's stock startup delay and SSH/OpenEntuned launch are not
+interrupted.  Do not edit QSPI NOR directly; let the stock flash manager
+perform the update through the backup API.
