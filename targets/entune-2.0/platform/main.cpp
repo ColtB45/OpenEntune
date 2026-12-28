@@ -74,6 +74,25 @@ void resumeEntunePeripheral() {
   pclose(f);
 }
 
+/* Freeze the stock iPod manager as soon as a new Apple device appears so it
+ * cannot race cp-app's config-2/0x52 switch.  cp-app keeps the freeze through
+ * the request and resumes it immediately after; every cp-app exit/stop path
+ * in the daemon resumes it defensively. */
+void freezeEntunePeripheral() {
+  FILE *f = popen("pidin arg", "r");
+  if (f == nullptr) return;
+  char line[1024];
+  while (fgets(line, sizeof(line), f) != nullptr) {
+    unsigned pid = 0;
+    if (strstr(line, "peripheral.exe") == nullptr) continue;
+    if (sscanf(line, "%u", &pid) != 1 || (pid_t)pid == getpid()) continue;
+    if (kill((pid_t)pid, SIGSTOP) == 0)
+      logf("usb: pre-freezing stock peripheral.exe pid %u for CarPlay switch",
+           pid);
+  }
+  pclose(f);
+}
+
 template <typename T>
 bool payloadAs(const uint8_t *data, uint32_t len, T &out) {
   if (data == nullptr || len < sizeof(T)) return false;
@@ -519,6 +538,7 @@ class AppHost {
         logf("usb: new Apple phone %04x:%04x at %u:%u -> preempting active session",
              d.vid, d.pid, d.bus, d.addr);
         stopChild();
+        freezeEntunePeripheral();
         cpFailures_ = 0;
         cpBlocked_ = false;
         usleep(150000);
@@ -526,7 +546,7 @@ class AppHost {
         ignoreNormalUntil_ = now + std::chrono::seconds(3);
         activeKey_ = d.key;
         expectAccessory_ = false;
-        launchCp();
+        launchCp(true);
         continue;
       }
       if (expectAccessory_ && isAccessoryAndroid(d.vid, d.pid)) {
@@ -897,10 +917,11 @@ class AppHost {
     launchApp(aaPath_, "aa-app", ChildAA, true);
   }
 
-  void launchCp() {
+  void launchCp(bool preFrozen = false) {
     if (child_ > 0) return;
-    resumeEntunePeripheral();
+    if (!preFrozen) resumeEntunePeripheral();
     launchApp(cpPath_, "cp-app", ChildCP, false);
+    if (child_ <= 0) resumeEntunePeripheral();
   }
 
  public:

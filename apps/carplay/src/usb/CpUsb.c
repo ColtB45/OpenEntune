@@ -235,42 +235,6 @@ static struct usbd_device* attach(struct usb* u, unsigned first, unsigned cfg, u
     return 0;
 }
 
-/* First instance whose configuration is not skip_cfg that we can attach to;
- * same busy bookkeeping as attach(). */
-static struct usbd_device* attach_except(struct usb* u, unsigned skip_cfg,
-                                         usbd_device_instance_t* used)
-{
-    unsigned i;
-    const unsigned n = count();
-    for (i = 0; i < n; ++i) {
-        struct usbd_device* dev = 0;
-        usbd_device_instance_t inst;
-        int rc, removed_already;
-        pthread_mutex_lock(&g_m);
-        inst = g_inst[i];
-        removed_already = g_removed[i];
-        pthread_mutex_unlock(&g_m);
-        if (removed_already || inst.config == skip_cfg)
-            continue;
-        rc = usbd_attach(u->conn, &inst, 0, &dev);
-        if (rc == EOK) {
-            if (used)
-                *used = inst;
-            g_devno = inst.devno;
-            g_path = inst.path;
-            return dev;
-        }
-        if (rc == EBUSY) {
-            g_busy = 1;
-            g_busy_inst = inst;
-        }
-        if (!g_quiet)
-            say("usb: attach to configuration %u interface %u: %s",
-                (unsigned)inst.config, (unsigned)inst.iface, strerror(rc));
-    }
-    return 0;
-}
-
 /* the number after "key" in s (0 if not there) */
 static int number_after(const char* s, const char* key, unsigned* v)
 {
@@ -426,7 +390,8 @@ static int carplay_request(struct usbd_device* dev)
                       0, 4, buf, 1);
     rc = usbd_io(urb, pipe, 0, 0, 1000);
     usbd_urb_status(urb, &status, &actual);
-    say("usb: CarPlay request (vendor 0x52): result %d, %u byte(s) back", rc, (unsigned)actual);
+    say("usb: CarPlay request (vendor 0x52): result %d, %u byte(s) back (0x%02x)",
+        rc, (unsigned)actual, actual ? (unsigned)buf[0] : 0);
 out:
     if (pipe)
         usbd_close_pipe(pipe);
@@ -435,6 +400,232 @@ out:
     if (buf)
         usbd_free(buf);
     return rc;
+}
+
+/* Send Apple vendor request 0x40 (OUT, value 500, index 500) on a control
+ * pipe; stock Entune's iPod setup does this while opening the iPod config. */
+static int apple_power_on_pipe(struct usbd_pipe* pipe)
+{
+    struct usbd_urb* urb = usbd_alloc_urb(0);
+    unsigned char* buf = (unsigned char*)usbd_alloc(8);
+    _Uint32t status = 0, actual = 0;
+    int rc = -1;
+    if (!urb || !buf) {
+        say("usb: no memory for power request");
+        goto out;
+    }
+    memset(buf, 0, 8);
+    usbd_setup_vendor(urb, URB_DIR_OUT, 0x40, 0x40, 500, 500, buf, 0);
+    rc = usbd_io(urb, pipe, 0, 0, 3000);
+    usbd_urb_status(urb, &status, &actual);
+    say("usb: Apple power request (vendor 0x40): result %d, %u byte(s) back",
+        rc, (unsigned)actual);
+out:
+    if (urb)
+        usbd_free_urb(urb);
+    if (buf)
+        usbd_free(buf);
+    return rc;
+}
+
+/* HID interface's control endpoint (the stock iPod config exposes endpoint
+ * 0x00 with control attributes on its HID interface). */
+static int open_hid_control_pipe(struct usbd_device* dev, unsigned cfg,
+                                 unsigned ifc, struct usbd_pipe** out)
+{
+    struct usbd_desc_node *inode = 0, *enode;
+    usbd_descriptors_t* e;
+    int k, rc;
+    *out = 0;
+    if (!usbd_interface_descriptor(dev, (unsigned char)cfg,
+                                   (unsigned char)ifc, 0, &inode))
+        return -1;
+    for (k = 0; (e = usbd_parse_descriptors(dev, inode, USB_DESC_ENDPOINT, k,
+                                            &enode)) != 0; ++k) {
+        if ((e->endpoint.bmAttributes & 3) == 0) {
+            rc = usbd_open_pipe(dev, e, out);
+            say("usb: HID control endpoint 0x%02x pipe: %s",
+                (unsigned)e->endpoint.bEndpointAddress,
+                rc == EOK ? "open" : strerror(rc));
+            return rc == EOK ? 0 : -1;
+        }
+    }
+    return -1;
+}
+
+static int apple_set_power(struct usbd_device* dev)
+{
+    struct usbd_desc_node* node;
+    usbd_descriptors_t* d = usbd_parse_descriptors(dev, 0, USB_DESC_DEVICE, 0, &node);
+    struct usbd_pipe* pipe = 0;
+    int rc = -1;
+    if (!d || usbd_open_pipe(dev, d, &pipe) != EOK) {
+        say("usb: no control pipe for power request");
+        return -1;
+    }
+    rc = apple_power_on_pipe(pipe);
+    usbd_close_pipe(pipe);
+    return rc;
+}
+
+/* Find the configuration/interface with HID class (3), the way stock Entune's
+ * iPod manager chooses the Apple accessory configuration before its 0x52
+ * equivalent setup. */
+static int find_hid_interface(struct usbd_device* dev, unsigned* cfg_out,
+                              unsigned* ifc_out)
+{
+    struct usbd_desc_node* node;
+    unsigned cfg, ifc;
+    for (cfg = 1; cfg <= 16; ++cfg) {
+        usbd_configuration_descriptor_t* cd =
+            usbd_configuration_descriptor(dev, (unsigned char)cfg, &node);
+        if (!cd)
+            continue;
+        for (ifc = 0; ifc < (unsigned)cd->bNumInterfaces && ifc < 16; ++ifc) {
+            usbd_interface_descriptor_t* id = usbd_interface_descriptor(
+                dev, (unsigned char)cfg, (unsigned char)ifc, 0, &node);
+            if (!id)
+                continue;
+            if (id->bInterfaceClass == 3) {
+                *cfg_out = cfg;
+                *ifc_out = ifc;
+                return 0;
+            }
+        }
+    }
+    return -1;
+}
+
+/* Open the HID interface's control and interrupt-IN pipes.  Stock Entune
+ * attaches to this interface (alternate 0) after selecting the iPod config
+ * and keeps these pipes open across the CarPlay mode switch. */
+static int open_hid_pipes(struct usbd_device* dev, unsigned cfg, unsigned ifc,
+                          struct usbd_pipe** ctrl, struct usbd_pipe** intr)
+{
+    struct usbd_desc_node *inode = 0, *enode;
+    usbd_descriptors_t* e;
+    int k, rc;
+    *ctrl = 0;
+    *intr = 0;
+    if (!usbd_interface_descriptor(dev, (unsigned char)cfg,
+                                   (unsigned char)ifc, 0, &inode)) {
+        say("usb: HID interface %u has no descriptor", ifc);
+        return -1;
+    }
+    for (k = 0; (e = usbd_parse_descriptors(dev, inode, USB_DESC_ENDPOINT, k,
+                                            &enode)) != 0; ++k) {
+        unsigned attr = e->endpoint.bmAttributes & 3;
+        say("usb: HID endpoint 0x%02x attributes %u packet %u",
+            (unsigned)e->endpoint.bEndpointAddress, attr,
+            (unsigned)(e->endpoint.wMaxPacketSize & 0x7ff));
+        if (attr == 0 && !*ctrl) {
+            rc = usbd_open_pipe(dev, e, ctrl);
+            say("usb: HID control pipe 0x%02x: %s",
+                (unsigned)e->endpoint.bEndpointAddress,
+                rc == EOK ? "open" : strerror(rc));
+        } else if (attr == 3 && (e->endpoint.bEndpointAddress & 0x80) && !*intr) {
+            rc = usbd_open_pipe(dev, e, intr);
+            say("usb: HID interrupt pipe 0x%02x: %s",
+                (unsigned)e->endpoint.bEndpointAddress,
+                rc == EOK ? "open" : strerror(rc));
+        }
+    }
+    return 0;
+}
+
+/* Stock Entune's iPod manager prepares the Apple accessory configuration
+ * before CarPlay is requested: Apple 0x40 power request, select the HID
+ * configuration, attach/select interface 1 alternate 1, then detach and
+ * reattach the device to the HID interface at alternate 0 while opening its
+ * control/interrupt pipes.  Reproduce that on a phone that came up in PTP
+ * configuration 1 so it reaches the same state as a stock-configured phone. */
+static int prepare_ipod_config(struct usb* u, struct usbd_device** devp,
+                               usbd_device_instance_t* usedp,
+                               struct usbd_pipe** ctrl_out,
+                               struct usbd_pipe** intr_out)
+{
+    struct usbd_device* dev = *devp;
+    usbd_device_instance_t used = *usedp;
+    unsigned hid_cfg = 2, hid_ifc = 1;
+    usbd_device_instance_t alt, hid;
+    struct usbd_device* alt_dev = 0;
+    int rc, tries, released = 0;
+
+    if (find_hid_interface(dev, &hid_cfg, &hid_ifc) != 0)
+        say("usb: no HID configuration found; using configuration 2");
+    else
+        say("usb: HID configuration %u interface %u", hid_cfg, hid_ifc);
+    {
+        struct usbd_pipe* pre_ctrl = 0;
+        rc = -1;
+        if (open_hid_control_pipe(dev, hid_cfg, hid_ifc, &pre_ctrl) == 0) {
+            rc = apple_power_on_pipe(pre_ctrl);
+            usbd_close_pipe(pre_ctrl);
+        }
+        if (rc != EOK) {
+            say("usb: retrying Apple power request on default control pipe");
+            rc = apple_set_power(dev);
+        }
+    }
+    if (rc != EOK) {
+        say("usb: Apple power request failed: %s", strerror(rc));
+        return -1;
+    }
+    rc = usbd_select_config(dev, (unsigned char)hid_cfg);
+    say("usb: selecting configuration %u before CarPlay request: %s",
+        hid_cfg, rc == EOK ? "OK" : strerror(rc));
+    if (rc != EOK)
+        return -1;
+    used.config = hid_cfg;
+    /* Synthetic config N interface 1 alternate 1, as stock does. */
+    alt = used;
+    alt.config = hid_cfg;
+    alt.iface = 1;
+    alt.alternate = 1;
+    rc = usbd_attach(u->conn, &alt, 0, &alt_dev);
+    say("usb: attach config %u interface 1 alt 1: %s", hid_cfg,
+        rc == EOK ? "OK" : strerror(rc));
+    if (rc != EOK || !alt_dev)
+        return -1;
+    rc = usbd_select_interface(alt_dev, 1, 1);
+    say("usb: select interface 1 alt 1 before request: %s",
+        rc == EOK ? "OK" : strerror(rc));
+    usbd_detach(alt_dev);
+    if (rc != EOK)
+        return -1;
+    /* Detach the old attachment and reattach to the HID interface at
+     * alternate 0, with its pipes open (stock's iPodComm_USBOpenPipe). */
+    usbd_detach(dev);
+    *devp = 0;
+    hid = used;
+    hid.config = hid_cfg;
+    hid.iface = hid_ifc;
+    hid.alternate = 0;
+    for (tries = 0; tries < 50 && !dev && !g_stop; ++tries) {
+        rc = usbd_attach(u->conn, &hid, 0, &dev);
+        if (rc == EOK && dev)
+            break;
+        dev = 0;
+        if (rc == EBUSY && !released) {
+            released = 1;
+            g_quiet = 1;
+            end_ipod_handlers(hid.path, hid.devno);
+            g_quiet = 0;
+        }
+        usleep(100000);
+    }
+    if (!dev) {
+        say("usb: could not attach HID interface %u: %s", hid_ifc,
+            strerror(rc));
+        return -1;
+    }
+    *usedp = hid;
+    g_path = hid.path;
+    g_devno = hid.devno;
+    open_hid_pipes(dev, hid_cfg, hid_ifc, ctrl_out, intr_out);
+    usleep(100000);
+    *devp = dev;
+    return 0;
 }
 
 /* the highest configuration with the multiplexor and NCM: its number, the multiplexor's interface, the first NCM
@@ -666,14 +857,22 @@ int usb_open(struct usb* u, unsigned wait_s)
     usbd_device_instance_t used;
     unsigned before, tries;
     int rc;
+    struct usbd_pipe *hid_ctrl_pipe = 0, *hid_int_pipe = 0;
     memset(u, 0, sizeof(*u));
     if (connect_stack(u))
         return -1;
     say("usb: waiting up to %u s for an iPhone", wait_s);
-    if (wait_for(0, wait_s)) {
+    for (tries = 0; tries < wait_s * 10 && !g_stop && count() == 0; ++tries)
+        usleep(100000);
+    if (g_stop)
+        return -1;
+    if (count() == 0) {
         say("usb: no iPhone");
         return -1;
     }
+    /* Freeze the stock iPod manager as soon as the phone appears so it cannot
+     * race the config-2/0x52 switch; resumed right after the request. */
+    freeze_stock_ipod_stack();
     cp_step(STEP_USB_MODE, "CarPlay: switching the iPhone to CarPlay mode");
     settle(2000, 15);   /* see g_removed: not while it still re-connects */
     g_busy = 0;
@@ -694,89 +893,59 @@ int usb_open(struct usb* u, unsigned wait_s)
     }
     if (!dev) {
         say(g_busy ? "usb: every interface of the iPhone is held" : "usb: the iPhone did not stay connected");
+        resume_stock_ipod_stack();
         return -1;
     }
-    int have_carplay = find_carplay(u, dev) == 0;
-    if (!have_carplay && used.config == 1) {
-        /* iPhone configuration 1 is PTP-only.  A locked iPhone stays there
-         * and refuses 0x52; sending the request anyway drops the phone from
-         * the bus and can wedge xHCI until reboot (bad device insert).
-         * Unlocked phones are switched to configuration 2 (iPod) by the
-         * stock iPod manager, so give that a moment and never request
-         * CarPlay from configuration 1. */
-        long long deadline;
-        say("usb: iPhone is PTP-only; waiting for unlock or iPod configuration");
-        usbd_detach(dev);
-        dev = 0;
-        deadline = mono_ms() + 6000;
-        g_busy = 0;
-        dev = attach_except(u, 1, &used);
-        while (!dev && !g_stop && mono_ms() < deadline) {
-            if (g_busy) {
-                const usbd_device_instance_t held = g_busy_inst;
-                int released;
-                g_busy = 0;
-                g_quiet = 1;
-                released = end_ipod_handlers(held.path, held.devno);
-                g_quiet = 0;
-                if (released)
-                    dev = attach_except(u, 1, &used);
-                if (dev)
-                    break;
-            }
-            usleep(100000);
-            g_busy = 0;
-            dev = attach_except(u, 1, &used);
-        }
-        if (g_stop)
-            return -1;
-        if (!dev) {
+    if (find_carplay(u, dev)) {   /* not yet: the CarPlay configurations */
+        struct usbd_desc_node* dn = 0;
+        usbd_device_descriptor_t* dd = usbd_device_descriptor(dev, &dn);
+        const unsigned ncfg = dd ? (unsigned)dd->bNumConfigurations : 0;
+        say("usb: iPhone advertises %u configuration(s)", ncfg);
+        if (ncfg <= 1) {
+            /* A locked iPhone exposes only its PTP configuration and
+             * refuses the CarPlay mode switch; sending 0x52 here can
+             * wedge the head unit's USB path until reboot.  Leave the
+             * device alone and let the user unlock it and reconnect. */
             say("usb: iPhone is locked (PTP-only); unlock it and reconnect");
+            usbd_detach(dev);
+            resume_stock_ipod_stack();
             return -2;
         }
-        have_carplay = find_carplay(u, dev) == 0;
-    }
-    if (!have_carplay) {   /* not yet: the CarPlay configurations */
-        {
-            struct usbd_desc_node* dn = 0;
-            usbd_device_descriptor_t* dd = usbd_device_descriptor(dev, &dn);
-            const unsigned ncfg = dd ? (unsigned)dd->bNumConfigurations : 0;
-            say("usb: iPhone advertises %u configuration(s)", ncfg);
-            if (ncfg <= 1) {
-                /* A locked iPhone exposes only its PTP configuration and
-                 * refuses the CarPlay mode switch; sending 0x52 here can
-                 * wedge the head unit's USB path until reboot.  Leave the
-                 * device alone and let the user unlock it and reconnect. */
-                say("usb: iPhone is locked (PTP-only); unlock it and reconnect");
-                usbd_detach(dev);
-                return -2;
+        if (used.config != 2) {
+            if (prepare_ipod_config(u, &dev, &used, &hid_ctrl_pipe, &hid_int_pipe) != 0) {
+                if (dev)
+                    usbd_detach(dev);
+                resume_stock_ipod_stack();
+                return -1;
             }
         }
-        /* Send the Apple vendor request from whatever configuration the
-         * iPhone has (config 1 PTP or config 2 iPod).  Upstream projects use
-         * this as the normal path; pause peripheral.exe only for the switch.
-         * Resume it right after the request so it processes the phone's
-         * re-enumeration before we select configuration 6; leaving it paused
-         * until after config 6 makes its queued USB events switch the phone
-         * back and abort our pipes.  Keeping it running afterwards also keeps
-         * the stock backup manager alive. */
-        freeze_stock_ipod_stack();
         before = count();
         carplay_request(dev);
-        usbd_detach(dev);
         resume_stock_ipod_stack();
-        /* came more than once within that second: still re-connecting, so as before the first attach. In the logs of
-         * JayJay3071/nbt-android-auto #82 (a bench, 2026.11.28 and .12.04.13) and #21 (cars, 2026.11.26) all 26
-         * requests after which the iPhone came 2 or 3 times failed here, "No such device" even on the newest; the 23
-         * that worked came once and were attached 1.0-1.1 s after it, which stays as it was */
+        /* Keep our attachment (and the HID pipes) open until the iPhone has
+         * re-enumerated and reported its new instances, or until the timeout.
+         * io-usb then defers old-device cleanup until the new device is fully
+         * enumerated, as in the known-good stock path. */
         rc = wait_for(before, 15);
         if (!rc && count() > before + 1)
             settle(2000, 10);
-        dev = 0;
+        if (hid_ctrl_pipe) {
+            usbd_close_pipe(hid_ctrl_pipe);
+            hid_ctrl_pipe = 0;
+        }
+        if (hid_int_pipe) {
+            usbd_close_pipe(hid_int_pipe);
+            hid_int_pipe = 0;
+        }
+        if (dev) {
+            usbd_detach(dev);
+            dev = 0;
+        }
         if (!rc) {
-            /* After 0x52 the iPhone first reports its PTP configuration.  Entune's
-             * peripheral launcher may spawn a fresh per-device io-audio handler for
-             * that configuration and hold interface 0; release it and attach again. */
+            /* After 0x52 the iPhone first reports its PTP configuration.
+             * Entune's peripheral launcher may spawn a fresh per-device
+             * io-audio handler for it and hold interface 0; release it and
+             * attach again. */
             for (tries = 0; tries < 3 && !g_stop && !dev; ++tries) {
                 g_busy = 0;
                 dev = attach(u, before, ~0u, ~0u, &used);
@@ -799,17 +968,15 @@ int usb_open(struct usb* u, unsigned wait_s)
                 }
             }
         }
-        if (rc) {
+        if (rc || !dev) {
             say("usb: no CarPlay configuration (multiplexor + NCM) after the request");
-            return -1;
-        }
-        if (!dev) {
-            say("usb: no CarPlay configuration (multiplexor + NCM) after the request");
+            resume_stock_ipod_stack();
             return -1;
         }
         if (find_carplay(u, dev)) {
             say("usb: no CarPlay configuration (multiplexor + NCM) after the request");
             usbd_detach(dev);
+            resume_stock_ipod_stack();
             return -1;
         }
     }

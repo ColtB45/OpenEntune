@@ -213,20 +213,27 @@ real microphone/DCM hardware; see the limitations below.
   uses raw `io-usb`/`libusbdi` in `apps/carplay/src/usb/` and
   `transport/UsbLink` rather than the Android Auto libusb shim.  It follows the
   nbt-aacp flow: attach an available Apple interface, send the Apple `0x52`
-  request from the current configuration (fresh config-1 PTP or config-2
-  iPod), wait for re-enumeration, then select the mux+NCM configuration.
-  `cp-app` pauses Entune's stock iPod manager (`peripheral.exe`) with
-  `SIGSTOP` only around the `0x52` request and sends `SIGCONT` immediately
-  after the request, before selecting the mux+NCM configuration; any
-  per-device `io-audio -d usb ... cap_name=ipod-...` handler holding an
-  interface is released.  This stops the stock config/vendor activity racing
-  the switch without killing `peripheral.exe`: its BackupMng threads must stay
+  request, wait for re-enumeration, then select the mux+NCM configuration.
+  If the phone came up in PTP configuration 1, `cp-app` first reproduces
+  stock Entune's iPod setup before sending `0x52`: it sends Apple's vendor
+  `0x40` power request on the HID interface's control endpoint, selects the
+  HID configuration (2), attaches/selects interface 1 alternate 1, then
+  detaches and reattaches to the HID interface at alternate 0 while opening
+  its control (`0x00`) and interrupt-IN (`0x83`) pipes.  It keeps that
+  attachment open across the reset so `io-usb` defers old-device cleanup
+  until the new device enumerates, releases any new stock per-device
+  `io-audio -d usb ... cap_name=ipod-...` handler that holds an interface on
+  `EBUSY`, and finally selects the mux+NCM CarPlay configuration.  If stock
+  Entune already selected configuration 2, `cp-app` sends `0x52` directly.
+  `openentuned` freezes `peripheral.exe` with `SIGSTOP` when a new Apple
+  device appears and `cp-app` resumes it with `SIGCONT` immediately after
+  the request; freezing instead of killing keeps its BackupMng threads
   available, because stock callers that block in `Backup_DataWt` can stop
   `kingdom.exe` draining its ACUA queue until the shared message slots fill
-  and TimerEntryDrv forces a hard reset.  `openentuned` no longer kills the
-  stock manager and defensively resumes it if `cp-app` exits abnormally;
-  respawning a killed instance is also avoided because its init path can
-  trigger a stock system reset on stale IPC resources.
+  and TimerEntryDrv forces a hard reset.  `openentuned` also defensively
+  resumes `peripheral.exe` if `cp-app` exits abnormally; respawning a killed
+  instance is avoided because its init path can trigger a stock system reset
+  on stale IPC resources.
 * Note: `start_ssh.sh` searches `/fs/sd0/p6/openentune/ssh`, `/map`, and
   `/fs/U0` for its binaries and keys, so the persistent payload works without
   relying on `/map`.
