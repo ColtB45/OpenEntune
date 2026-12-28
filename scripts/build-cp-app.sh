@@ -28,8 +28,8 @@ REPO=$ROOT
 DEPS=$OPENENTUNE_BUILD/cp-deps
 
 ARCHFLAGS="-mcpu=cortex-a15 -mtune=cortex-a15 -mfpu=neon-vfpv4 -mfloat-abi=softfp"
-CXXFLAGS="-std=c++17 -O2 -fPIC -include stddef.h -DSA_RESTART=0 -Wno-narrowing $ARCHFLAGS"
-CFLAGS="-std=gnu99 -O2 -fPIC -include stddef.h -DSA_RESTART=0 $ARCHFLAGS"
+CXXFLAGS="-std=c++17 -O2 -fPIC -include stddef.h -DSA_RESTART=0 -Wno-narrowing -ffunction-sections -fdata-sections $ARCHFLAGS"
+CFLAGS="-std=gnu99 -O2 -fPIC -include stddef.h -DSA_RESTART=0 -ffunction-sections -fdata-sections $ARCHFLAGS"
 INC="-I$REPO/apps/carplay/src -I$REPO/framework/include -I$OPENENTUNE_PREFIX/include"
 INC="$INC -I$REPO/apps/carplay/src/net/lwip_port -I$OPENENTUNE_TP/lwip-2.2.1/src/include"
 INC="$INC -I$OPENENTUNE_TP/monocypher-4.0.2/src -I$OPENENTUNE_TP/monocypher-4.0.2/src/optional"

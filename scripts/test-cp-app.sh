@@ -59,7 +59,7 @@ echo "==> host Monocypher"
 gcc -O2 -w -I"$MONO/src" -I"$MONO/src/optional" -c "$MONO/src/monocypher.c" -o "$OUT/monocypher.o"
 gcc -O2 -w -I"$MONO/src" -I"$MONO/src/optional" -c "$MONO/src/optional/monocypher-ed25519.c" -o "$OUT/monocypher-ed25519.o"
 
-INC="-I$SRC $MBED_INC -I$MONO/src -I$MONO/src/optional"
+INC="-I$SRC -I$ROOT/framework/include $MBED_INC -I$MONO/src -I$MONO/src/optional"
 COMMON="$OUT/monocypher.o $OUT/monocypher-ed25519.o $MBED_LIB -lpthread -lm"
 
 gcc -O2 -fPIC -include stddef.h -DSA_RESTART=0 $INC -c "$SRC/core/Compat.c" -o "$OUT/Compat.o"

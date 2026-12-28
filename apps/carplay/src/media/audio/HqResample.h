@@ -16,7 +16,8 @@
  *   16000 -> 48000: L 3, M 1, 72 taps, 104 dB.
  * Cost: 2 x taps multiply-adds per output frame (about 6.7 million a second for 48 -> 44.1 kHz stereo). Where the CPU
  * and QNX have SSE (the NBT's Atom: the syspage says so, and BMW's HmiMain3D itself uses SSE registers) the sums run 4
- * at a time in SSE (hqrs_dot_sse, the only SSE code in the program); otherwise on the x87 unit as everything else.
+ * at a time in SSE (hqrs_dot_sse, the only SSE code in the program); on ARM the same 4-frame dot product uses
+ * NEON/VFPv4 (hqrs_dot_neon, with FMA when the target has it); otherwise the scalar float path is used.
  *
  * The coefficient tables are made once per rate pair and kept for the life of the program (at most HQRS_TABLES pairs;
  * 44 KB for 48 -> 44.1 kHz). A converter holds only its history. Equal rates are not this file's business: the callers
@@ -37,6 +38,10 @@
 #if !defined(HQRS_NO_SIMD) && defined(__GNUC__) && (defined(__i386__) || defined(__x86_64__))
 #define HQRS_SSE 1
 #endif
+#if !defined(HQRS_NO_SIMD) && (defined(__ARM_NEON) || defined(__ARM_NEON__))
+#include <arm_neon.h>
+#define HQRS_NEON 1
+#endif
 
 #define HQRS_MAX_TAPS 96   /* a multiple of 4 */
 #define HQRS_TABLES 16
@@ -51,7 +56,7 @@
 #endif
 
 static int g_hqrs_off;   /* set by the program at start: no tables, so every converter falls back */
-static int g_hqrs_simd = -1;   /* the sums in SSE: 1 yes, 0 no (x87), -1 not asked yet (hqrs_simd) */
+static int g_hqrs_simd = -1;   /* SIMD sums: 1 yes (SSE/NEON), 0 scalar, -1 not asked yet (hqrs_simd) */
 
 struct hqrs_table {
     unsigned in_rate, out_rate, L, M, taps;
@@ -77,17 +82,21 @@ HQRS_FN float* hqrs_hist(struct hqrs* r)
     return (float*)(((size_t)r->hb + 15) & ~(size_t)15);
 }
 
-/* whether the sums may use SSE: the CPU has it and the OS saves its registers (QNX enables that with FXSR) */
+/* whether the sums may use SIMD: on ARM NEON is compile-time; on x86 check the CPU and OS state */
 HQRS_FN int hqrs_simd(void)
 {
     if (g_hqrs_simd < 0) {
-#if !defined(HQRS_SSE)
-        g_hqrs_simd = 0;
-#elif defined(__QNXNTO__)
+#if defined(HQRS_NEON)
+        g_hqrs_simd = 1;   /* Cortex-A15 target is always NEON/VFPv4 */
+#elif defined(HQRS_SSE)
+#if defined(__QNXNTO__)
         const unsigned f = SYSPAGE_ENTRY(cpuinfo)->flags;
         g_hqrs_simd = (f & X86_CPU_SIMD) && (f & X86_CPU_FXSR) ? 1 : 0;
 #elif defined(__x86_64__)
         g_hqrs_simd = 1;   /* always there on x86-64 */
+#else
+        g_hqrs_simd = 0;
+#endif
 #else
         g_hqrs_simd = 0;
 #endif
@@ -289,6 +298,65 @@ static void hqrs_dot_sse(const float* x, const float* c, unsigned taps, float* f
 }
 #endif
 
+#if defined(HQRS_NEON)
+static inline float hqrs_hsum_f32(float32x4_t v)
+{
+    const float32x2_t s = vadd_f32(vget_low_f32(v), vget_high_f32(v));
+    return vget_lane_f32(vpadd_f32(s, s), 0);
+}
+
+/* x: taps frames (left / right pairs) from a 16-byte address, c: taps coefficients from one; taps a multiple of 4.
+ * Four frames a turn: vld2q_f32 deinterleaves left/right, the coefficient vector multiplies both, and VFPv4 FMA
+ * accumulates 4 taps per instruction-pair. */
+__attribute__((noinline, unused))
+static void hqrs_dot_neon(const float* x, const float* c, unsigned taps, float* f, int* o)
+{
+    float32x4_t sl0 = vdupq_n_f32(0.0f), sr0 = sl0, sl1 = sl0, sr1 = sl0;
+    unsigned k = 0;
+    /* Two independent accumulators hide VFPv4 FMA latency. */
+    for (; k + 8 <= taps; k += 8) {
+        const float32x4x2_t xv0 = vld2q_f32(x + 2 * k);
+        const float32x4_t cv0 = vld1q_f32(c + k);
+        const float32x4x2_t xv1 = vld2q_f32(x + 2 * k + 8);
+        const float32x4_t cv1 = vld1q_f32(c + k + 4);
+#if defined(__ARM_FEATURE_FMA)
+        sl0 = vfmaq_f32(sl0, xv0.val[0], cv0);
+        sr0 = vfmaq_f32(sr0, xv0.val[1], cv0);
+        sl1 = vfmaq_f32(sl1, xv1.val[0], cv1);
+        sr1 = vfmaq_f32(sr1, xv1.val[1], cv1);
+#else
+        sl0 = vmlaq_f32(sl0, xv0.val[0], cv0);
+        sr0 = vmlaq_f32(sr0, xv0.val[1], cv0);
+        sl1 = vmlaq_f32(sl1, xv1.val[0], cv1);
+        sr1 = vmlaq_f32(sr1, xv1.val[1], cv1);
+#endif
+    }
+    for (; k + 4 <= taps; k += 4) {
+        const float32x4x2_t xv = vld2q_f32(x + 2 * k);
+        const float32x4_t cv = vld1q_f32(c + k);
+#if defined(__ARM_FEATURE_FMA)
+        sl0 = vfmaq_f32(sl0, xv.val[0], cv);
+        sr0 = vfmaq_f32(sr0, xv.val[1], cv);
+#else
+        sl0 = vmlaq_f32(sl0, xv.val[0], cv);
+        sr0 = vmlaq_f32(sr0, xv.val[1], cv);
+#endif
+    }
+    float l = hqrs_hsum_f32(vaddq_f32(sl0, sl1));
+    float rr = hqrs_hsum_f32(vaddq_f32(sr0, sr1));
+    for (; k < taps; ++k) {
+        l += x[2 * k] * c[k];
+        rr += x[2 * k + 1] * c[k];
+    }
+    f[0] = l;
+    f[1] = rr;
+    if (o) {
+        o[0] = hqrs_round(l);
+        o[1] = hqrs_round(rr);
+    }
+}
+#endif
+
 /* the output at `phase` (0 .. L-1) between the newest input and the next one, unrounded. Silence in the whole window:
  * 0 without the sums (exactly what they give). On the x87 unit two sums per channel, so the NBT's Atom (in order) does
  * not wait for each addition before the next. */
@@ -303,6 +371,15 @@ HQRS_FN void hqrs_calc(struct hqrs* r, unsigned phase, float* l, float* rr)
         *l = *rr = 0.0f;
         return;
     }
+#if defined(HQRS_NEON)
+    if (g_hqrs_simd > 0) {
+        float f[2];
+        hqrs_dot_neon(x, c, taps, f, 0);
+        *l = f[0];
+        *rr = f[1];
+        return;
+    }
+#endif
 #if defined(HQRS_SSE)
     if (g_hqrs_simd > 0) {
         float f[2];
@@ -322,10 +399,22 @@ HQRS_FN void hqrs_calc(struct hqrs* r, unsigned phase, float* l, float* rr)
     *rr = r0 + r1;
 }
 
-/* the output at `phase`, rounded to 16 bits (hqrs_calc, then hqrs_round; with SSE both in hqrs_dot_sse) */
+/* the output at `phase`, rounded to 16 bits (hqrs_calc, then hqrs_round; with NEON/SSE both in the SIMD dot) */
 HQRS_FN void hqrs_out(struct hqrs* r, unsigned phase, int* l, int* rr)
 {
     float a, b;
+#if defined(HQRS_NEON)
+    if (g_hqrs_simd > 0 && r->zeros < r->t->taps) {
+        const unsigned taps = r->t->taps;
+        const float* x = hqrs_hist(r) + (r->w & 1u ? HQRS_RING + 2 * (r->w + 1) : 2 * r->w);
+        float f[2];
+        int o[2];
+        hqrs_dot_neon(x, r->t->coef + (size_t)phase * taps, taps, f, o);
+        *l = o[0];
+        *rr = o[1];
+        return;
+    }
+#endif
 #if defined(HQRS_SSE)
     if (g_hqrs_simd > 0 && r->zeros < r->t->taps) {
         const unsigned taps = r->t->taps;

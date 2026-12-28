@@ -7,6 +7,7 @@
 #include <cstring>
 
 #include "crypto/Crypto.h"
+#include "media/audio/Swap16.h"
 #include "util/Log.hpp"
 
 namespace openentune {
@@ -79,12 +80,8 @@ void MicSender::sendPacket() {
   unsigned char wire[12 + 2048 * 2 * 2 + 16 + 8];
   const unsigned bytes = perPacket_ * 2u * (unsigned)channels_;
   unsigned char *body = wire + 12;
-  for (unsigned i = 0; i < bytes; i += 2) {
-    // Platform PCM is little-endian S16; CarPlay wants big-endian.
-    const uint16_t s = (uint16_t)pending_[i / 2];
-    body[i] = (unsigned char)(s >> 8);
-    body[i + 1] = (unsigned char)s;
-  }
+  // Platform PCM is little-endian S16; CarPlay wants big-endian.
+  cp_swap16(reinterpret_cast<const uint8_t *>(pending_), body, bytes);
   wire[0] = 0x80;
   wire[1] = (unsigned char)(payloadType_ & 0x7f);
   put16(wire + 2, seq_++ & 0xffff);

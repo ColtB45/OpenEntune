@@ -20,6 +20,7 @@ SRC=${PROTOBUF_SRC:-$OPENENTUNE_TP/protobuf-3.19.6/cmake}
 HOST_BUILD=${PROTOBUF_HOST_BUILD:-$OPENENTUNE_BUILD/protobuf-host}
 TARGET_BUILD=${PROTOBUF_TARGET_BUILD:-$OPENENTUNE_BUILD/protobuf-arm}
 JOBS=${JOBS:-$(nproc 2>/dev/null || echo 2)}
+ARCHFLAGS="-mcpu=cortex-a15 -mtune=cortex-a15 -mfpu=neon-vfpv4 -mfloat-abi=softfp"
 
 if [ ! -f "$SRC/CMakeLists.txt" ]; then
     echo "ERROR: protobuf source not found at $SRC (run scripts/fetch-deps.sh)" >&2
@@ -46,7 +47,8 @@ cmake -S "$SRC" -B "$TARGET_BUILD" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_TOOLCHAIN_FILE="$ROOT/scripts/qnx-armv7.cmake" \
     -DCMAKE_INSTALL_PREFIX="$OPENENTUNE_PREFIX" \
-    -DCMAKE_CXX_FLAGS="-include stddef.h -O2" \
+    -DCMAKE_CXX_FLAGS="-include stddef.h -O2 $ARCHFLAGS -ffunction-sections -fdata-sections" \
+    -DCMAKE_C_FLAGS="-include stddef.h -O2 $ARCHFLAGS -ffunction-sections -fdata-sections" \
     -Dprotobuf_BUILD_TESTS=OFF \
     -Dprotobuf_BUILD_CONFORMANCE=OFF \
     -Dprotobuf_BUILD_EXAMPLES=OFF \

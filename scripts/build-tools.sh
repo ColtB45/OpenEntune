@@ -16,6 +16,7 @@ CC=${CC:-ntoarmv7-gcc}
 AR=${AR:-ntoarmv7-ar}
 OUT=${TOOLS_OUT:-$OPENENTUNE_BUILD/tools}
 PREFIX=$OPENENTUNE_PREFIX
+ARCHFLAGS="-mcpu=cortex-a15 -mtune=cortex-a15 -mfpu=neon-vfpv4 -mfloat-abi=softfp"
 
 # Make sure the libscreen link stub exists.
 if [ ! -f "$PREFIX/lib/libscreen.so" ]; then
@@ -28,15 +29,15 @@ fi
 mkdir -p "$OUT/obj"
 
 echo "==> building b64recv"
-$CC -O2 -Wall -Wextra -s -I"$ROOT/framework/include" \
+$CC -O2 -Wall -Wextra -s $ARCHFLAGS -I"$ROOT/framework/include" \
     "$ROOT/tools/b64recv.c" -o "$OUT/b64recv"
 
 echo "==> building b64send"
-$CC -O2 -Wall -Wextra -s -I"$ROOT/framework/include" \
+$CC -O2 -Wall -Wextra -s $ARCHFLAGS -I"$ROOT/framework/include" \
     "$ROOT/tools/b64send.c" -o "$OUT/b64send" -lz
 
 echo "==> building touch_diag"
-$CC -O2 -mfpu=neon -mfloat-abi=softfp -include stddef.h \
+$CC -O2 $ARCHFLAGS -include stddef.h \
     -I"$ROOT/framework/include" \
     -I"$ROOT/targets/entune-2.0/include" \
     -I"$ROOT/targets/entune-2.0/acua" \
@@ -47,7 +48,7 @@ $CC -O2 -mfpu=neon -mfloat-abi=softfp -include stddef.h \
     -L"$PREFIX/lib" -lscreen -lsocket
 
 echo "==> building entune-menu"
-$CC -O2 -Wall -Wextra -mfpu=neon -mfloat-abi=softfp -include stddef.h \
+$CC -O2 -Wall -Wextra $ARCHFLAGS -include stddef.h \
     -I"$ROOT/targets/entune-2.0" \
     -I"$ROOT/framework/include" \
     -I"$ROOT/targets/entune-2.0/include" \
@@ -60,7 +61,7 @@ $CC -O2 -Wall -Wextra -mfpu=neon -mfloat-abi=softfp -include stddef.h \
     -L"$PREFIX/lib" -lscreen -lsocket
 
 echo "==> building entune-bootslot"
-$CC -O2 -Wall -Wextra -mfpu=neon -mfloat-abi=softfp -include stddef.h \
+$CC -O2 -Wall -Wextra $ARCHFLAGS -include stddef.h \
     -I"$ROOT/framework/include" \
     -I"$ROOT/targets/entune-2.0/acua" \
     "$ROOT/tools/entune-bootslot.c" \

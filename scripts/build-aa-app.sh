@@ -55,9 +55,9 @@ make -C "$REPO/libs/libusb-shim" >/dev/null
 # The DRA74x is a dual Cortex-A15 with NEON + VFPv4.
 ARCHFLAGS="-mcpu=cortex-a15 -mtune=cortex-a15 -mfpu=neon-vfpv4 -mfloat-abi=softfp"
 
-CXXFLAGS="-std=c++17 -O2 -fPIC -include stddef.h -DSA_RESTART=0 -Wno-narrowing"
+CXXFLAGS="-std=c++17 -O2 -fPIC -include stddef.h -DSA_RESTART=0 -Wno-narrowing -ffunction-sections -fdata-sections"
 CXXFLAGS="$CXXFLAGS $ARCHFLAGS"
-CFLAGS="-O2 -fPIC -include stddef.h $ARCHFLAGS"
+CFLAGS="-O2 -fPIC -include stddef.h -ffunction-sections -fdata-sections $ARCHFLAGS"
 # libs/aasdk-port/include must precede the SDP so that <openssl/ssl.h>
 # resolves to the mbedTLS-backed compatibility header.
 CXXFLAGS="$CXXFLAGS -I$REPO/libs/aasdk-port/include"

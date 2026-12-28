@@ -32,7 +32,7 @@ fi
 cp "$ROOT/targets/entune-2.0/dropbear/localoptions.h" "$SRC/localoptions.h"
 
 echo "==> building QNX compatibility object"
-$CC -march=armv7-a -mtune=cortex-a15 -mfpu=neon -mfloat-abi=softfp \
+$CC -mcpu=cortex-a15 -mtune=cortex-a15 -mfpu=neon-vfpv4 -mfloat-abi=softfp \
     -O2 -fno-stack-protector -c "$ROOT/targets/entune-2.0/dropbear/qnx_compat.c" \
     -o "$SRC/qnx_compat.o"
 
@@ -40,7 +40,7 @@ if [ ! -f "$SRC/config.status" ]; then
     echo "==> configuring Dropbear"
     (
         cd "$SRC"
-        CC="$CC -march=armv7-a -mtune=cortex-a15 -mfpu=neon -mfloat-abi=softfp" \
+        CC="$CC -mcpu=cortex-a15 -mtune=cortex-a15 -mfpu=neon-vfpv4 -mfloat-abi=softfp" \
         CFLAGS="-O2 -fno-stack-protector" \
         LDFLAGS="-lsocket" \
         ./configure \

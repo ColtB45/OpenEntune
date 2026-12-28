@@ -7,7 +7,8 @@
 
 CC      ?= ntoarmv7-gcc
 AR      ?= ntoarmv7-ar
-CFLAGS  ?= -O2 -Wall -Wextra -include stddef.h
+ARCHFLAGS ?= -mcpu=cortex-a15 -mtune=cortex-a15 -mfpu=neon-vfpv4 -mfloat-abi=softfp
+CFLAGS  ?= -O2 -Wall -Wextra -include stddef.h -ffunction-sections -fdata-sections $(ARCHFLAGS)
 CPPFLAGS += -Iinclude
 
 all: libusb.a

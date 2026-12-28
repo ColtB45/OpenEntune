@@ -85,21 +85,21 @@ bool VideoReceiver::handleMessage(unsigned char *body, unsigned size,
   unsigned char nonce[12];
   nonce_counter(nonce, counter_++);
   if (!hasKey_) return true;
-  std::vector<uint8_t> plain(size - 16);
+  plain_.resize(size - 16);
   if (aead_open(key_, nonce, header_, sizeof(header_), body, size,
-                plain.data()) != 0) {
+                plain_.data()) != 0) {
     cpLog("video: frame not authentic, stopping stream");
     return false;
   }
-  std::vector<uint8_t> annexb;
+  annexb_.clear();
   bool key = false;
-  convertFrameToAnnexB(plain.data(), plain.size(), config_.nalLengthSize,
-                       &annexb, &key);
+  convertFrameToAnnexB(plain_.data(), plain_.size(), config_.nalLengthSize,
+                       &annexb_, &key);
   if (key && !config_.annexB.empty())
     platform_.sendVideoConfig(config_.annexB.data(), config_.annexB.size());
-  if (!annexb.empty()) {
-    annexb.insert(annexb.end(), std::begin(kAud), std::end(kAud));
-    platform_.sendVideoFrame(annexb.data(), annexb.size(),
+  if (!annexb_.empty()) {
+    annexb_.insert(annexb_.end(), std::begin(kAud), std::end(kAud));
+    platform_.sendVideoFrame(annexb_.data(), annexb_.size(),
                              (uint64_t)ms_now());
   }
   lastFrameMs_ = ms_now();
@@ -147,9 +147,9 @@ void VideoReceiver::run() {
         cpLog("video: oversized message %u bytes", size);
         break;
       }
-      std::vector<unsigned char> body(size ? size : 1);
-      if (size && recvFull(c, body.data(), size, stop_) != 0) break;
-      if (!handleMessage(body.data(), size, opcode)) closed = true;
+      body_.resize(size ? size : 1);
+      if (size && recvFull(c, body_.data(), size, stop_) != 0) break;
+      if (!handleMessage(body_.data(), size, opcode)) closed = true;
     }
     net_close(c);
   }

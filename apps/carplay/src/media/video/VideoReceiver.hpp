@@ -8,6 +8,7 @@
 #include <functional>
 #include <mutex>
 #include <thread>
+#include <vector>
 
 #include "media/video/H264.hpp"
 
@@ -51,6 +52,9 @@ class VideoReceiver {
   int64_t lastFrameMs_ = 0;
   int64_t lastKeyRequestMs_ = 0;
   unsigned char header_[128];
+  std::vector<unsigned char> body_;
+  std::vector<uint8_t> plain_;
+  std::vector<uint8_t> annexb_;
 };
 
 }  // namespace carplay

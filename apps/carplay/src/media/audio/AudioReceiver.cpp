@@ -18,6 +18,7 @@
 #include "crypto/Crypto.h"
 #include "media/audio/AudioFormat.h"
 #include "media/audio/HqResample.h"
+#include "media/audio/Swap16.h"
 #include "net/Net.h"
 #include "openentune/IpcProtocol.hpp"
 #include "platform/PlatformBridge.hpp"
@@ -44,6 +45,8 @@ struct AudioReceiver::Stream {
   bool havePrev = false;
   uint64_t packets = 0, bad = 0;
   unsigned char packet[8192];
+  std::vector<int16_t> out;
+  std::vector<int16_t> swapped;
 
   ~Stream() {
     stop.store(true);
@@ -163,22 +166,32 @@ void AudioReceiver::process(Stream *s, const unsigned char *pkt, unsigned n) {
     cpLogv("audio %d: first packet, %u bytes, %u frames, RTP payload type %u",
           s->type, pcmBytes, frames, pkt[1] & 0x7f);
 
-  std::vector<int16_t> out;
+  std::vector<int16_t> &out = s->out;
+  out.clear();
+  if (!s->useResampler) {
+    /* No rate conversion: the payload is already the output sample stream,
+     * only big-endian instead of host little-endian. */
+    out.resize((size_t)pcmBytes / 2u);
+    if (!out.empty()) {
+      cp_swap16(plain, reinterpret_cast<uint8_t *>(out.data()), pcmBytes);
+      platform_.sendAudio(s->stream, (uint32_t)s->outRate,
+                          (uint32_t)s->channels,
+                          reinterpret_cast<const uint8_t *>(out.data()),
+                          out.size() * sizeof(int16_t));
+    }
+    return;
+  }
+
+  s->swapped.resize(pcmBytes / 2u);
+  cp_swap16(plain, reinterpret_cast<uint8_t *>(s->swapped.data()), pcmBytes);
+  const int16_t *pcm = s->swapped.data();
   out.reserve((size_t)frames * (unsigned)s->channels * 2u + 8u);
   EmitCtx ctx{&out, s->channels};
-  auto emitSample = [&](int l, int r) {
-    if (s->useResampler) {
-      hqrs_push(&s->resampler, l, r, emitStereo, &ctx);
-    } else {
-      emitStereo(&ctx, l, r);
-    }
-  };
   for (unsigned i = 0; i < frames; ++i) {
-    const unsigned char *f = plain + i * frameBytes;
-    int l = (int16_t)(((unsigned)f[0] << 8) | f[1]);
-    int r = l;
-    if (s->channels > 1) r = (int16_t)(((unsigned)f[2] << 8) | f[3]);
-    emitSample(l, r);
+    const int16_t *f = pcm + i * (unsigned)s->channels;
+    int l = f[0];
+    int r = s->channels > 1 ? f[1] : l;
+    hqrs_push(&s->resampler, l, r, emitStereo, &ctx);
   }
   if (!out.empty()) {
     platform_.sendAudio(s->stream, (uint32_t)s->outRate,

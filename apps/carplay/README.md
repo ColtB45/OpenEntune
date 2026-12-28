@@ -39,7 +39,7 @@ regression still needs a full target/car test.
 | `src/net/` | CDC-NCM NTB16 framing + in-process lwIP IPv6/TCP/UDP (`NetLwip.c`, `Ncm.c`, `lwip_port/`); host `NetPosix.c`. |
 | `src/mfi/` | `/dev/i2c2` + GPIO2 bit-30 MFi driver (lazy cert read, signing with certificate self-check/retry, guaranteed power-off) and Phase 1 probe. |
 | `src/media/video/` | Stream 110 receiver: avcC -> Annex-B, ChaCha20-Poly1305 frames, sends `VideoConfig`/`VideoFrame` via `PlatformBridge`. |
-| `src/media/audio/` | Streams 100/101/102 RTP decrypt, big-endian LPCM, polyphase resample to 48 kHz, sends PCM via `PlatformBridge`. |
+| `src/media/audio/` | Streams 100/101/102 RTP decrypt, NEON-accelerated big-endian LPCM conversion, polyphase resample to 48 kHz, sends PCM via `PlatformBridge`. |
 | `src/media/mic/` | Platform 16 kHz mono mic callback -> resample/RTP/ChaCha20-Poly1305 to the iPhone. |
 | `src/input/` | Platform touch/focus events -> AirPlay touch HID reports; touch stays owned by `openentuned`. |
 | `src/usb/CpUsb.*` | Persistent raw QNX `usbdi` device/pipes for the wired session, adapted from the GPLv3 reference: descriptor scan, direct `0x52` from the current configuration, re-enumeration, config select, full-speed 4096-byte read cap, pending-URB-safe close, and pausing Entune's stock `peripheral.exe` iPod manager only around the `0x52` request (resumed right after, before config select, with `openentuned` disabling stock's post-`0x52` insertion callback for the session) while releasing any per-device `io-audio -d usb ... cap_name=ipod-...` handler. |
