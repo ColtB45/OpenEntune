@@ -158,7 +158,8 @@ scripts/build-all.sh
 13. `scripts/build-dropbear.sh`
 14. `scripts/build-tools.sh`
 15. `scripts/package-payload.sh`
-16. `scripts/build-ifs.sh "$STOCK_IFS"` (unless `SKIP_IFS=1`; skipped with a
+16. `scripts/package-usb.sh`
+17. `scripts/build-ifs.sh "$STOCK_IFS"` (unless `SKIP_IFS=1`; skipped with a
     note if `STOCK_IFS` is unset)
 
 Each script can be run individually after `source scripts/env.sh`.
@@ -289,8 +290,12 @@ Cross-builds the curated target tools from `tools/`:
 * `b64send` — UART Base64/zlib sender (links `-lz`).
 * `touch_diag` — ACUA touch/button diagnostic linked against the screen stub
   and `targets/entune-2.0/acua/` GOT support.
+* `entune-menu` — fullscreen stock-unit USB menu (backup, run-from-USB,
+  future install) linked against the screen stub and `libacua` GOT support.
+* `entune-bootslot` — boot-slot selector using the stock backup API.
 
-Outputs: `$OPENENTUNE_BUILD/tools/{b64recv,b64send,touch_diag}`.
+Outputs: `$OPENENTUNE_BUILD/tools/{b64recv,b64send,touch_diag,entune-menu,entune-bootslot}`
+(plus stripped copies of the last two).
 
 ### `scripts/package-payload.sh`
 
@@ -320,6 +325,34 @@ map/                    # stage/copy to /map/
 
 It also writes a tar.gz archive
 `$OPENENTUNE_BUILD/openentune-entune-2.0-payload.tar.gz`.
+
+### `scripts/package-usb.sh`
+
+Assembles the stock-unit USB flash-drive tree at
+`$OPENENTUNE_BUILD/usb-stick/` (and
+`$OPENENTUNE_BUILD/openentune-entune-2.0-usb.tar.gz`).  Copy the tree contents
+to the root of a FAT32 USB drive:
+
+```
+HfofshbSnnk.ti        # encoded launcher for stock start.sh
+USB-README.txt
+entune-menu
+backup.sh
+openentuned
+aa-app
+cp-app
+touch_diag
+entune-bootslot
+ssh/start_ssh.sh
+ssh/dropbearmulti
+ssh/authorized_keys   # if AUTHORIZED_KEYS was supplied
+```
+
+`HfofshbSnnk.ti` is generated from
+`targets/entune-2.0/payload/HfofshbSnnk.ti.sh` with
+`tools/entune_encode.py`.  This tree is independent of the persistent
+`/fs/sd0/p6/custom/` payload and does not install anything on internal
+storage.
 
 ### `scripts/build-ifs.sh`
 
@@ -370,5 +403,9 @@ source scripts/env.sh
 scripts/build-libavc.sh
 scripts/build-aasdk.sh
 scripts/build-aa-app.sh
+scripts/build-tools.sh
 scripts/package-payload.sh
+DROPBEAR=$OPENENTUNE_BUILD/dropbear/dropbearmulti \
+    AUTHORIZED_KEYS=/path/to/authorized_keys \
+    scripts/package-usb.sh
 ```

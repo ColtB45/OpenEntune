@@ -40,6 +40,7 @@ run "$ROOT/scripts/build-platform.sh"
 run "$ROOT/scripts/build-dropbear.sh"
 run "$ROOT/scripts/build-tools.sh"
 run "$ROOT/scripts/package-payload.sh"
+run "$ROOT/scripts/package-usb.sh"
 
 if [ "${SKIP_IFS:-0}" = "1" ]; then
     echo "==> skipping IFS hook build (SKIP_IFS=1)"

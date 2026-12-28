@@ -1,7 +1,7 @@
 #!/bin/sh
 # Cross-build the curated target-side diagnostics and transfer tools.
 #
-# Output: $OPENENTUNE_BUILD/tools/{b64recv,b64send,touch_diag,entune-bootslot}
+# Output: $OPENENTUNE_BUILD/tools/{b64recv,b64send,touch_diag,entune-menu,entune-bootslot}
 set -eu
 
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
@@ -43,6 +43,16 @@ $CC -O2 -mfpu=neon -mfloat-abi=softfp -include stddef.h \
     -o "$OUT/touch_diag" \
     -L"$PREFIX/lib" -lscreen -lsocket
 
+echo "==> building entune-menu"
+$CC -O2 -Wall -Wextra -mfpu=neon -mfloat-abi=softfp -include stddef.h \
+    -I"$ROOT/targets/entune-2.0/include" \
+    -I"$ROOT/targets/entune-2.0/acua" \
+    "$ROOT/tools/entune-menu.c" \
+    "$ROOT/targets/entune-2.0/acua/acua_gotfix.c" \
+    "$ROOT/targets/entune-2.0/acua/acua_gotfix_table.c" \
+    -o "$OUT/entune-menu" \
+    -L"$PREFIX/lib" -lscreen -lsocket
+
 echo "==> building entune-bootslot"
 $CC -O2 -Wall -Wextra -mfpu=neon -mfloat-abi=softfp -include stddef.h \
     -I"$ROOT/targets/entune-2.0/acua" \
@@ -53,5 +63,9 @@ $CC -O2 -Wall -Wextra -mfpu=neon -mfloat-abi=softfp -include stddef.h \
 $STRIP -o "$OUT/entune-bootslot.stripped" "$OUT/entune-bootslot" \
     2>/dev/null || cp "$OUT/entune-bootslot" "$OUT/entune-bootslot.stripped"
 
+$STRIP -o "$OUT/entune-menu.stripped" "$OUT/entune-menu" \
+    2>/dev/null || cp "$OUT/entune-menu" "$OUT/entune-menu.stripped"
+
 ls -l "$OUT/b64recv" "$OUT/b64send" "$OUT/touch_diag" \
+    "$OUT/entune-menu" "$OUT/entune-menu.stripped" \
     "$OUT/entune-bootslot" "$OUT/entune-bootslot.stripped"

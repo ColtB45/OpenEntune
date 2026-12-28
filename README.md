@@ -49,7 +49,7 @@ libs/
   libusb-shim/          libusb-1.0 API over QNX io-usb/libusbdi
   libavc-compat/        QNX libc compatibility for AOSP libavc
   patches/              Maintained upstream and target patches
-tools/                  Curated UART/file-transfer tools and touch diagnostic
+tools/                  Curated UART/file-transfer tools, touch diagnostic, and USB stock-unit menu
 scripts/                Dependency fetch, cross-build, IFS, and payload scripts
 docs/                   Hardware, build, deployment, target, and framework docs
 ```

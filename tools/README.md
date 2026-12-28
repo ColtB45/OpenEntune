@@ -12,6 +12,9 @@ here; only the transfer tools and the touch diagnostic are maintained.
 | `b64pull.py` | Host | Pull a file from the target using `b64send`. |
 | `entune_encode.py` | Host | Encode/decode Entune `.ti` files (bitwise NOT). |
 | `touch_diag.c` | Target | Panel touch/button diagnostic with touch takeover/restore. |
+| `entune-menu.c` | Target | Stock-unit fullscreen USB menu for backup, run-from-USB, and future install. |
+| `../targets/entune-2.0/payload/backup.sh` | Target | Backup script used by `entune-menu` (adapted from `tools/start.sh`). |
+| `../targets/entune-2.0/payload/HfofshbSnnk.ti.sh` | Target | Launcher script encoded into the USB `HfofshbSnnk.ti`. |
 | `entune-bootslot.c` | Target | Inspect or change the persistent `/prog1`/`/prog2` boot slot. |
 
 Prebuilt target binaries are written to `$OPENENTUNE_BUILD/tools/` by
@@ -245,3 +248,86 @@ Wait at least ~45 seconds after a `/prog1` boot before shutting down so the
 boot hook's stock startup delay and SSH/OpenEntuned launch are not
 interrupted.  Do not edit QSPI NOR directly; let the stock flash manager
 perform the update through the backup API.
+
+---
+
+## 5. Stock-unit USB menu (`entune-menu`)
+
+`entune-menu` is a standalone 800x480 Screen overlay for a stock Entune 2.0
+unit.  It is meant to be launched from a FAT32 USB flash drive by the stock
+boot `start.sh`: when `/fs/U0/HfofshbSnnk.ti` exists, stock `start.sh` runs
+`decode /fs/U0/HfofshbSnnk.ti /tmp/GenericTool.sh` and executes the decoded
+launcher, which stops the stock crash `dumper` and runs `/fs/U0/entune-menu`.
+The menu takes over panel touch, draws above the stock HMI, and restores the
+native touch listeners on exit or `SIGTERM`.
+
+### Actions
+
+* **BACKUP UNIT** — runs `backup.sh` from the USB root and shows staged
+  progress, elapsed time, result, and output folder.  The script follows
+  `Android-Auto-on-Entune-13.5CY/tools/start.sh`: it writes
+  `<Platform>_<serial>/` with `ident.txt`, logs, `ramfs.cpio`,
+  `qspi_nor.dump`, `sd0.dump`, `pidin_runtime.log`, and `done`, and skips an
+  existing completed folder.  Unlike the old boot script it never runs the
+  unsafe `pidin fds` probe (hardware watchdog), and it leaves shutdown to the
+  menu's **SHUTDOWN UNIT** button so the user can see the result first.
+  It performs `sync` + `/proc/boot/shutdown` rather than unmounting `/fs/U0`
+  while the menu binary itself is still running from that filesystem.
+* **RUN OPENENTUNE FROM USB** — restores native touch, closes the menu, starts
+  `ssh/start_ssh.sh` and `openentuned` from the USB root, and exits so the
+  stock UI is usable until a phone connects.  `openentuned` receives
+  `OPENENTUNE_AA_APP`, `OPENENTUNE_CP_APP`, `OPENENTUNE_TOUCH_DIAG`, and
+  `OPENENTUNE_CONFIG` pointing at `/fs/U0/...` (configuration is
+  `/fs/U0/openentune.conf`); logs go to `/tmp/openentuned.log` and
+  `/tmp/start_ssh.log`.  It refuses to launch a second copy if an
+  `openentuned` process is already present.
+* **INSTALL OPENENTUNE** — reserved placeholder; shown as coming soon until
+  installation is implemented later.
+* **EXIT TO STOCK UI** — restores native touch and closes the overlay.
+
+### Build and package
+
+```bash
+source scripts/env.sh
+scripts/gen-screen-stub.sh "$OPENENTUNE_LIBSCREEN"   # once
+scripts/build-tools.sh
+DROPBEAR=$OPENENTUNE_BUILD/dropbear/dropbearmulti \
+    AUTHORIZED_KEYS=/path/to/authorized_keys \
+    scripts/package-usb.sh
+```
+
+`scripts/package-usb.sh` creates `$OPENENTUNE_BUILD/usb-stick/` (and
+`openentune-entune-2.0-usb.tar.gz`).  Copy its contents to the root of a
+FAT32 USB drive; the tree contains `HfofshbSnnk.ti`, `USB-README.txt`,
+`entune-menu`, `backup.sh`, `openentuned`, `aa-app`, `cp-app`, `touch_diag`,
+`entune-bootslot`, `ssh/start_ssh.sh`, `ssh/dropbearmulti`, and
+`ssh/authorized_keys` when supplied.  Keep executable bits (`755`) on the
+scripts/binaries where the FAT mount honours them.
+
+### Runtime options
+
+| Option | Effect |
+| :--- | :--- |
+| `--root <dir>` | USB payload root (default: directory containing `entune-menu`, else `/fs/U0`). |
+| `--pno <hex>` | ACUA touch node (default `0x7f05`). |
+| `--zorder <n>` | Screen overlay z-order (default `3000000`). |
+| `--restore` | Restore missing native touch entries from `/tmp/entune_menu_touch.bak` and exit. |
+| `-h`, `--help` | Usage text. |
+
+### Safety and recovery
+
+* The menu registers **touch only** on pno `0x7f05`; it never registers a
+  key listener (group `0x80000041` cannot be unregistered and an abandoned
+  queue can hard-reset the unit).  OpenEntune's own key/touch nodes remain
+  `0x7f02`/`0x7f03`.
+* Native touch entries are snapshotted to `/tmp/entune_menu_touch.bak` before
+  takeover.  A subsequent menu startup restores missing entries from that
+  snapshot before taking over again, and clean exit restores them in place.
+  If the menu was killed hard, rerun it or run `entune-menu --restore`.
+* Logs: `/tmp/entune-menu.log`, `/tmp/entune-backup.log`,
+  `/tmp/entune-backup.status`, `/tmp/openentuned.log`, `/tmp/start_ssh.log`.
+* Leave the USB drive connected during backup; `sd0.dump` is about 3.9 GB and
+  the full dump takes roughly 15 minutes on this unit.  A failed dump leaves
+  no `done` marker.
+* The menu does not install or write anything on internal storage; the
+  early `HfofshbSnnk.ti` path is completely independent of the `/prog1` hook.

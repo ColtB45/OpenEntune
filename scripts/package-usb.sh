@@ -1,0 +1,106 @@
+#!/bin/sh
+# Assemble a ready-to-copy USB flash-drive tree for the stock-unit menu.
+#
+# The tree is laid out at the root of a FAT32 USB drive (mounted at /fs/U0):
+#
+#   HfofshbSnnk.ti        encoded launcher decoded by stock start.sh
+#   USB-README.txt        short usage notes
+#   entune-menu           fullscreen stock-unit menu
+#   backup.sh             backup implementation adapted from tools/start.sh
+#   openentuned           OpenEntune platform daemon
+#   aa-app                Android Auto client
+#   cp-app                CarPlay client
+#   touch_diag            touch diagnostic
+#   entune-bootslot       boot-slot selector (future install/utility)
+#   ssh/start_ssh.sh      SSH bring-up script
+#   ssh/dropbearmulti     Dropbear multi-call binary
+#   ssh/authorized_keys   (if AUTHORIZED_KEYS is supplied)
+#
+# Inputs:
+#   $OPENENTUNE_BUILD/platform/openentuned.stripped
+#   $OPENENTUNE_BUILD/aa-app/aa-app.stripped
+#   $OPENENTUNE_BUILD/cp-app/cp-app.stripped
+#   $OPENENTUNE_BUILD/tools/touch_diag
+#   $OPENENTUNE_BUILD/tools/entune-menu.stripped
+#   $OPENENTUNE_BUILD/tools/entune-bootslot.stripped
+#   $OPENENTUNE_BUILD/dropbear/dropbearmulti
+#   AUTHORIZED_KEYS=/path/to/authorized_keys (optional)
+#
+# Output:
+#   $OPENENTUNE_BUILD/usb-stick/
+#   $OPENENTUNE_BUILD/openentune-entune-2.0-usb.tar.gz
+set -eu
+
+ROOT=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
+if [ -z "${OPENENTUNE_ROOT:-}" ]; then
+    . "$ROOT/scripts/env.sh"
+fi
+
+: "${OPENENTUNE_BUILD:?source scripts/env.sh first}"
+
+AA_APP=${AA_APP:-$OPENENTUNE_BUILD/aa-app/aa-app.stripped}
+CP_APP=${CP_APP:-$OPENENTUNE_BUILD/cp-app/cp-app.stripped}
+PLATFORM_BIN=${PLATFORM_BIN:-$OPENENTUNE_BUILD/platform/openentuned.stripped}
+TOUCH_DIAG=${TOUCH_DIAG:-$OPENENTUNE_BUILD/tools/touch_diag}
+MENU_BIN=${MENU_BIN:-$OPENENTUNE_BUILD/tools/entune-menu.stripped}
+BOOTSLOT=${BOOTSLOT:-$OPENENTUNE_BUILD/tools/entune-bootslot.stripped}
+DROPBEAR=${DROPBEAR:-$OPENENTUNE_BUILD/dropbear/dropbearmulti}
+OUT=${USB_OUT:-$OPENENTUNE_BUILD/usb-stick}
+TARBALL=${USB_TARBALL:-$OPENENTUNE_BUILD/openentune-entune-2.0-usb.tar.gz}
+
+for f in "$AA_APP" "$CP_APP" "$PLATFORM_BIN" "$TOUCH_DIAG" \
+         "$MENU_BIN" "$BOOTSLOT" "$DROPBEAR"; do
+    if [ ! -f "$f" ]; then
+        echo "ERROR: missing input $f (build components first)" >&2
+        exit 1
+    fi
+done
+if [ ! -f "$ROOT/targets/entune-2.0/payload/backup.sh" ]; then
+    echo "ERROR: backup.sh missing from payload sources" >&2
+    exit 1
+fi
+if [ ! -f "$ROOT/targets/entune-2.0/payload/HfofshbSnnk.ti.sh" ]; then
+    echo "ERROR: HfofshbSnnk launcher script missing" >&2
+    exit 1
+fi
+
+rm -rf "$OUT"
+mkdir -p "$OUT/ssh"
+
+cp "$ROOT/targets/entune-2.0/payload/USB-README.txt" "$OUT/USB-README.txt"
+cp "$ROOT/targets/entune-2.0/payload/backup.sh" "$OUT/backup.sh"
+python3 "$ROOT/tools/entune_encode.py" \
+    "$ROOT/targets/entune-2.0/payload/HfofshbSnnk.ti.sh" \
+    "$OUT/HfofshbSnnk.ti"
+cp "$MENU_BIN" "$OUT/entune-menu"
+cp "$PLATFORM_BIN" "$OUT/openentuned"
+cp "$AA_APP" "$OUT/aa-app"
+cp "$CP_APP" "$OUT/cp-app"
+cp "$TOUCH_DIAG" "$OUT/touch_diag"
+cp "$BOOTSLOT" "$OUT/entune-bootslot"
+cp "$ROOT/targets/entune-2.0/payload/start_ssh.sh" "$OUT/ssh/start_ssh.sh"
+cp "$DROPBEAR" "$OUT/ssh/dropbearmulti"
+
+chmod 755 "$OUT/backup.sh" "$OUT/entune-menu" "$OUT/openentuned" \
+    "$OUT/aa-app" "$OUT/cp-app" "$OUT/touch_diag" \
+    "$OUT/entune-bootslot" "$OUT/ssh/start_ssh.sh" \
+    "$OUT/ssh/dropbearmulti"
+
+if [ -n "${AUTHORIZED_KEYS:-}" ]; then
+    if [ ! -f "$AUTHORIZED_KEYS" ]; then
+        echo "ERROR: AUTHORIZED_KEYS not found: $AUTHORIZED_KEYS" >&2
+        exit 1
+    fi
+    cp "$AUTHORIZED_KEYS" "$OUT/ssh/authorized_keys"
+    chmod 600 "$OUT/ssh/authorized_keys"
+else
+    echo "NOTE: AUTHORIZED_KEYS not set; copy your public key to"
+    echo "      /fs/U0/ssh/authorized_keys on the USB drive for SSH access."
+fi
+
+(cd "$OUT" && tar -czf "$TARBALL" .)
+
+echo "==> USB stick tree: $OUT"
+find "$OUT" -type f -printf '%m %p\n' | sort
+echo "==> archive: $TARBALL"
+ls -l "$TARBALL"

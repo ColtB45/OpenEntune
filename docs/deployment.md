@@ -27,9 +27,10 @@ boot payload script `targets/entune-2.0/payload/start_ssh.sh`.  When started:
   symlinks in `/tmp` pointing to `dropbearmulti`.
 * It ensures `/dev/urandom` exists (`/fs/sd0/random -p -t`) and starts
   `devc-pty` if needed.
-* It copies authorized keys from `/fs/sd0/p6/custom/ssh/authorized_keys`,
-  `/map/ssh/authorized_keys`, or `/fs/U0/ssh/authorized_keys` to
-  `/tmp/root/.ssh/authorized_keys` (0700 dir, 0600 file).
+* It copies authorized keys from next to `start_ssh.sh` first, then
+  `/fs/sd0/p6/custom/ssh/authorized_keys`, `/map/ssh/authorized_keys`, or
+  `/fs/U0/ssh/authorized_keys`, to `/tmp/root/.ssh/authorized_keys` (0700
+  dir, 0600 file).
 * It persists the Ed25519 host key at
   `/map/ssh/dropbear_ed25519_host_key` when `/map/ssh` exists, so the host
   fingerprint is stable across reboots.
@@ -140,7 +141,8 @@ scripts prefer `/fs/sd0/p6/custom/`, then fall back to `/map`:
   `OPENENTUNE_AA_APP`, `OPENENTUNE_CP_APP`, and `OPENENTUNE_TOUCH_DIAG`).
 * `boot.sh` looks for `/fs/sd0/p6/custom/ssh/start_ssh.sh`, then
   `/map/ssh/start_ssh.sh`.
-* `start_ssh.sh` finds `dropbearmulti` under `/fs/sd0/p6/custom/ssh`,
+* `start_ssh.sh` prefers `dropbearmulti`/`authorized_keys` next to the script
+  itself, then falls back to `/fs/sd0/p6/custom/ssh`,
   `/fs/sd0/p6/custom`, `/map/ssh`, `/map`, `/fs/U0/ssh`, or `/fs/U0`.
 
 So you can test the entire payload on `/map` without modifying the boot image:
@@ -161,7 +163,81 @@ So you can test the entire payload on `/map` without modifying the boot image:
 This path is easy to recover: files live on `/map`, and a unit reboot with no
 persistent hook simply returns to the stock boot flow.
 
-## 4. Persistent installation
+## 4. Stock-unit USB menu and backup (`HfofshbSnnk.ti`)
+
+This path runs entirely from a FAT32 USB flash drive and does **not** install
+anything on internal storage.  It works on a stock `/prog2` unit or a
+`/prog1` unit without the persistent hook and is independent of the
+`/fs/sd0/p6/custom/` payload.
+
+Build the USB tree:
+
+```sh
+source scripts/env.sh
+scripts/gen-screen-stub.sh "$OPENENTUNE_LIBSCREEN"   # once
+scripts/build-tools.sh
+DROPBEAR=$OPENENTUNE_BUILD/dropbear/dropbearmulti \
+    AUTHORIZED_KEYS=/path/to/authorized_keys \
+    scripts/package-usb.sh
+```
+
+Copy the contents of `$OPENENTUNE_BUILD/usb-stick/` (or extract
+`$OPENENTUNE_BUILD/openentune-entune-2.0-usb.tar.gz`) to the root of a FAT32
+USB flash drive and make sure the scripts/binaries keep executable
+permissions if your host/mount honours them:
+
+```
+HfofshbSnnk.ti
+USB-README.txt
+entune-menu
+backup.sh
+openentuned
+aa-app
+cp-app
+touch_diag
+entune-bootslot
+ssh/start_ssh.sh
+ssh/dropbearmulti
+ssh/authorized_keys        # if AUTHORIZED_KEYS was supplied
+```
+
+Insert the drive into the head unit and boot it.  Stock `start.sh` waits
+about 30 seconds and then checks `/fs/U0/HfofshbSnnk.ti`; it runs
+`decode ... /tmp/GenericTool.sh` and executes the decoded launcher, which
+stops the stock crash `dumper` and starts `/fs/U0/entune-menu`.  The menu
+appears over the stock HMI (800x480 Screen z-order `3000000`) and takes over
+panel touch via ACUA pno `0x7f05`; native touch is restored on exit or
+`SIGTERM`.  It registers no key listener.
+
+Menu actions:
+
+* **BACKUP UNIT** — runs `/fs/U0/backup.sh` with the same output layout as
+  `Android-Auto-on-Entune-13.5CY/tools/start.sh`:
+  `/fs/U0/<Platform>_<serial>/` (`ident.txt`, logs, `ramfs.cpio`,
+  `qspi_nor.dump`, `sd0.dump`, `pidin_runtime.log`, `done`).  The menu shows
+  staged progress and elapsed time, refuses to overwrite a folder that
+  already has a non-empty `done`, and offers **SHUTDOWN UNIT** or **BACK
+  TO MENU** on completion.  The script omits the unsafe `pidin fds` probe
+  (hardware watchdog trap) and does not unmount/shutdown itself; the menu
+  performs a clean sync + shutdown only when requested.  Expect about 15
+  minutes and ~4 GB of free space on the drive; do not unplug it mid-backup.
+* **RUN OPENENTUNE FROM USB** — closes the menu/restores native touch, starts
+  SSH from `/fs/U0/ssh/start_ssh.sh`, then launches `/fs/U0/openentuned` with
+  `OPENENTUNE_AA_APP`, `OPENENTUNE_CP_APP`, `OPENENTUNE_TOUCH_DIAG`, and
+  `OPENENTUNE_CONFIG` pointing at the USB drive.  The stock UI returns until
+  a phone connects; logs are `/tmp/openentuned.log` and `/tmp/start_ssh.log`.
+  If an `openentuned` is already running, the menu refuses to start another.
+* **INSTALL OPENENTUNE** — shown as coming soon; not implemented yet.
+* **EXIT TO STOCK UI** — restores native touch and closes the overlay.
+
+If the menu is interrupted abnormally, rerun it (restores the previous
+snapshot before taking over again) or run `/fs/U0/entune-menu --restore` from
+UART to put back missing native touch entries from
+`/tmp/entune_menu_touch.bak`.  Menu logs are `/tmp/entune-menu.log`,
+`/tmp/entune-backup.log`, `/tmp/entune-backup.status`, and
+`/tmp/start_ssh.log`.
+
+## 5. Persistent installation
 
 Persistent installation has two independent pieces:
 
@@ -169,7 +245,7 @@ Persistent installation has two independent pieces:
 2. **Boot hook** in `/prog1/secondary.ifs` that runs
    `/fs/sd0/p6/custom/boot.sh &` during stock boot.
 
-### 4.1 Install the payload on `/fs/sd0/p6/custom/`
+### 5.1 Install the payload on `/fs/sd0/p6/custom/`
 
 Create `/fs/sd0/p6/custom/` (and `custom/ssh/`) if needed, then copy
 `payload/custom/` there.  Keep the same permissions (`755` for scripts and
@@ -196,7 +272,7 @@ Set `OPENENTUNE_CONFIG=<path>` to override it for testing.
 **Do not install custom files on `p3`.**  Do not modify unrelated `/fs/sd0`
 stock files (`USRCONF`, `start.sh`, `SPID_*`, etc.).
 
-### 4.2 Build and flash the boot hook
+### 5.2 Build and flash the boot hook
 
 `scripts/build-ifs.sh` takes the stock `secondary.ifs` and produces
 `build/secondary.ifs.hook` (SHA-256 verified for the known Entune 2.0 stock
@@ -241,7 +317,7 @@ target tools permit; do not modify `/prog2`.  File system and boot-slot update
 details are firmware-version dependent; confirm the active slot before
 writing.
 
-### 4.3 Boot-slot rules
+### 5.3 Boot-slot rules
 
 * Active slot: `/prog1/secondary.ifs` — hooked image.
 * Fallback slot: `/prog2/secondary.ifs` — stock image, never patched.
@@ -249,7 +325,7 @@ writing.
   falls back to `/prog2`, you still have the stock boot flow and can reflash
   or recover over UART.
 
-## 5. Recovery
+## 6. Recovery
 
 ### App or SSH failure
 
@@ -308,7 +384,7 @@ This resets matching accessory USB devices and returns; see
   provided by the target at runtime), and whether `/map/video.h264` capture
   works with `AA_CAPTURE=1`.
 
-## 6. Firmware updates
+## 7. Firmware updates
 
 **Firmware update slot swapping is intentionally not reverse-engineered.**
 OpenEntune does not implement or automate manufacturer firmware updates and

@@ -13,8 +13,11 @@ SP1 on TI DRA74x.
 | `patches/start.sh-persistent-hook.patch` | Stock IFS `start.sh` patch installing the `/fs/sd0/p6/custom/boot.sh` hook; applied by `scripts/build-ifs.sh`. |
 | `patches/usblauncher.lua-android-auto.patch` | Optional stock `usblauncher.lua` ignore rules for Android Auto USB IDs. |
 | `payload/boot.sh` | Starts SSH and `openentuned` from `/fs/sd0/p6/custom` or `/map`. |
+| `payload/start_ssh.sh` | Brings up ASIX Ethernet at `10.1.1.47`, sets up `/dev/urandom`, authorized keys, host key, and starts Dropbear key-only.  Prefers files next to the script (for a self-contained `/fs/U0/ssh` payload) before the persistent paths. |
+| `payload/backup.sh` | Backup implementation run by the USB menu; follows the known-good `start.sh` dump format, omits the unsafe `pidin fds` probe, and leaves shutdown to the menu. |
+| `payload/HfofshbSnnk.ti.sh` | Launcher source encoded into the USB `HfofshbSnnk.ti`; kills `dumper` and starts `/fs/U0/entune-menu`. |
+| `payload/USB-README.txt` | Short instructions copied to the USB flash drive root. |
 | `platform/` | `openentuned` platform daemon: ACUA input, focus/selector, Screen/libavc video, ALSA/mic, USB arbiter (launches `aa-app`/`cp-app`), IPC server. |
-| `payload/start_ssh.sh` | Brings up ASIX Ethernet at `10.1.1.47`, sets up `/dev/urandom`, authorized keys, host key, and starts Dropbear key-only. |
 
 See [docs/entune-2.0.md](../../docs/entune-2.0.md) for verified display,
 ACUA input, audio, microphone, USB/SDP, and focus-switching behavior, and
