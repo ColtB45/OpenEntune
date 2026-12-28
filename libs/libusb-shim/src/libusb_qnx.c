@@ -314,13 +314,6 @@ static void shim_removal(struct usbd_connection *c,
 
 	note_event_thread();
 
-	if (getenv("SHIM_DEBUG") != NULL)
-		fprintf(stderr, "  [shim] removal path=%d devno=%d gen=%d "
-		        "vid=%04x pid=%04x dclass=%02x\n", inst->path,
-		        inst->devno, inst->generation,
-		        inst->ident.vendor, inst->ident.device,
-		        inst->ident.dclass);
-
 	pthread_mutex_lock(&g_lock);
 	dev = device_find(ctx, inst);
 	if (dev == NULL) {
@@ -333,14 +326,8 @@ static void shim_removal(struct usbd_connection *c,
 		 * active and cause a retry against an absent phone.
 		 */
 		dev = device_find_devno(ctx, inst->devno);
-		if (dev != NULL && getenv("SHIM_DEBUG") != NULL)
-			fprintf(stderr, "  [shim] removal fallback by_devno=%p\n",
-			        (void *)dev);
 	}
 	if (dev != NULL) {
-		if (getenv("SHIM_DEBUG") != NULL)
-			fprintf(stderr, "  [shim] removal matched inst=%p\n",
-			        (void *)dev);
 		/*
 		 * Retire the entry so a later insertion at the same
 		 * address (an AOAP phone re-enumerating) gets a fresh
@@ -371,12 +358,6 @@ static void shim_removal(struct usbd_connection *c,
 				continue;
 			cbs[ncbs++] = *h;
 		}
-	} else if (getenv("SHIM_DEBUG") != NULL) {
-		struct libusb_device *by_devno =
-			device_find_devno(ctx, inst->devno);
-		fprintf(stderr, "  [shim] removal NO MATCH by_devno=%p%s\n",
-		        (void *)by_devno,
-		        by_devno ? " (stale entry left active)" : "");
 	}
 	pthread_mutex_unlock(&g_lock);
 

@@ -330,10 +330,9 @@ static int end_ipod_handlers(unsigned bus, unsigned devno)
         kill((pid_t)pid, SIGTERM);
     }
     pclose(f);
-    /* Give io-audio time to stop its card, detach USB and exit cleanly.
-     * Killing it during teardown can leave Entune's peripheral manager
-     * wedged for later iPhone insertions. */
-    for (t = 0; t < 40 && n; ++t) {
+    /* Give io-audio up to 1 s to stop its card, detach USB and exit cleanly
+     * (nbt-aacp uses the same bound before SIGKILL). */
+    for (t = 0; t < 10 && n; ++t) {
         int alive = 0;
         for (i = 0; i < n; ++i)
             alive |= kill(pids[i], 0) == 0;
@@ -343,7 +342,7 @@ static int end_ipod_handlers(unsigned bus, unsigned devno)
     }
     for (i = 0; i < n; ++i)
         if (kill(pids[i], 0) == 0) {
-            say("usb: handler %d still present after 4 s: SIGKILL", (int)pids[i]);
+            say("usb: handler %d still present after 1 s: SIGKILL", (int)pids[i]);
             kill(pids[i], SIGKILL);
         } else {
             say("usb: handler %d exited cleanly", (int)pids[i]);
