@@ -57,44 +57,20 @@ namespace {
 std::atomic<bool> g_running(true);
 void onSignal(int) { g_running.store(false); }
 
-/* Stop Entune's stock iPod manager and any per-device USB audio handler it
- * spawned.  peripheral.exe selects/configures the iPhone's iPod mode and
- * races the CarPlay 0x52 switch; with it stopped, the plain nbt-aacp USB flow
- * works from a fresh configuration-1 iPhone. */
-int stopEntuneIpodStack() {
+/* Release a stock peripheral.exe that a previous cp-app paused for the
+ * 0x52 switch but did not resume (for example after an abnormal exit).
+ * SIGCONT to a running process is harmless. */
+void resumeEntunePeripheral() {
   FILE *f = popen("pidin arg", "r");
+  if (f == nullptr) return;
   char line[1024];
-  pid_t pids[16];
-  int n = 0, i, t;
-  if (f == nullptr) return 0;
-  while (fgets(line, sizeof(line), f) != nullptr && n < 16) {
+  while (fgets(line, sizeof(line), f) != nullptr) {
     unsigned pid = 0;
-    if (strstr(line, "peripheral.exe") == nullptr &&
-        !(strstr(line, "io-audio") != nullptr &&
-          strstr(line, "-d usb") != nullptr &&
-          strstr(line, "ipod") != nullptr)) {
-      continue;
-    }
+    if (strstr(line, "peripheral.exe") == nullptr) continue;
     if (sscanf(line, "%u", &pid) != 1 || (pid_t)pid == getpid()) continue;
-    line[strcspn(line, "\n")] = 0;
-    logf("usb: stopping stock Entune iPod process: %.160s", line);
-    pids[n++] = (pid_t)pid;
-    kill((pid_t)pid, SIGTERM);
+    kill((pid_t)pid, SIGCONT);
   }
   pclose(f);
-  for (t = 0; t < 10 && n > 0; ++t) {
-    int alive = 0;
-    for (i = 0; i < n; ++i) alive |= kill(pids[i], 0) == 0;
-    if (!alive) break;
-    usleep(100000);
-  }
-  for (i = 0; i < n; ++i) {
-    if (kill(pids[i], 0) == 0) {
-      logf("usb: process %d still present after 1 s: SIGKILL", (int)pids[i]);
-      kill(pids[i], SIGKILL);
-    }
-  }
-  return n;
 }
 
 template <typename T>
@@ -730,6 +706,7 @@ class AppHost {
              kind == ChildCP ? "cp-app" : "aa-app", status);
         child_ = -1;
         childKind_ = ChildNone;
+        if (kind == ChildCP) resumeEntunePeripheral();
         const bool lockedWait =
             kind == ChildCP && WIFEXITED(status) && WEXITSTATUS(status) == 2;
         const bool cleanExit = WIFEXITED(status) && WEXITSTATUS(status) == 0;
@@ -865,6 +842,7 @@ class AppHost {
         childKind_ = ChildNone;
         needRestart_ = false;
         if (wasCp) {
+          resumeEntunePeripheral();
           cpFailures_ = 0;
           cpBlocked_ = false;
         }
@@ -878,6 +856,7 @@ class AppHost {
     childKind_ = ChildNone;
     needRestart_ = false;
     if (wasCp) {
+      resumeEntunePeripheral();
       cpFailures_ = 0;
       cpBlocked_ = false;
     }
@@ -919,7 +898,7 @@ class AppHost {
 
   void launchCp() {
     if (child_ > 0) return;
-    stopEntuneIpodStack();
+    resumeEntunePeripheral();
     launchApp(cpPath_, "cp-app", ChildCP, false);
   }
 

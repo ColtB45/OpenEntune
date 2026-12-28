@@ -211,13 +211,18 @@ real microphone/DCM hardware; see the limitations below.
   nbt-aacp flow: attach an available Apple interface, send the Apple `0x52`
   request from the current configuration (fresh config-1 PTP or config-2
   iPod), wait for re-enumeration, then select the mux+NCM configuration.
-  Before USB setup, `openentuned` and `cp-app` stop Entune's stock iPod manager
-  (`peripheral.exe`) and any per-device `io-audio -d usb ... cap_name=ipod-...`
-  handler; while `peripheral.exe` remained alive, `0x52` from a fresh config-1
-  iPhone made the phone disappear instead of re-enumerating.  The stock
-  manager is not respawned after termination because stock init-reset paths
-  fire on restart; it comes back on the next boot with the iPhone disconnected,
-  so do boot-slot updates before a CarPlay session or after such a reboot.
+  `cp-app` pauses Entune's stock iPod manager (`peripheral.exe`) with
+  `SIGSTOP` only around the `0x52` request and sends `SIGCONT` immediately
+  after the request, before selecting the mux+NCM configuration; any
+  per-device `io-audio -d usb ... cap_name=ipod-...` handler holding an
+  interface is released.  This stops the stock config/vendor activity racing
+  the switch without killing `peripheral.exe`: its BackupMng threads must stay
+  available, because stock callers that block in `Backup_DataWt` can stop
+  `kingdom.exe` draining its ACUA queue until the shared message slots fill
+  and TimerEntryDrv forces a hard reset.  `openentuned` no longer kills the
+  stock manager and defensively resumes it if `cp-app` exits abnormally;
+  respawning a killed instance is also avoided because its init path can
+  trigger a stock system reset on stale IPC resources.
 * Note: `start_ssh.sh` searches `/fs/sd0/p6/custom/ssh`, `/map`, and
   `/fs/U0` for its binaries and keys, so the persistent payload works without
   relying on `/map`.

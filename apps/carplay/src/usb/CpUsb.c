@@ -257,33 +257,56 @@ static int number_after_auto(const char* s, const char* key, unsigned* v)
     return 1;
 }
 
-/* Stop Entune's stock iPod manager and any per-device USB audio handler it
- * started.  peripheral.exe sends Apple vendor requests, selects the iPod
- * configuration and spawns io-audio; with it connected, sending 0x52 from a
- * fresh configuration-1 iPhone made the phone disappear instead of
- * re-enumerating.  With it stopped, the plain nbt-aacp flow (attach, 0x52,
- * re-enumerate, select config 6) succeeds. */
-static int stop_stock_ipod_stack(void)
+/* Pause Entune's stock iPod manager (peripheral.exe) and release any
+ * per-device USB audio handler it spawned.  peripheral.exe also hosts the
+ * stock backup/flash-manager threads, so it must not be killed: leaving it
+ * dead blocks stock Backup_DataWt callers (storage/kingdom) and eventually
+ * fills the ACUA message pool until TimerEntryDrv forces a hard reset.
+ * SIGSTOP/SIGCONT stops only its USB activity around the 0x52 switch. */
+static pid_t g_paused_peripheral[4];
+static int g_npaused_peripheral;
+
+static void resume_stock_ipod_stack(void)
+{
+    int i;
+    for (i = 0; i < g_npaused_peripheral; ++i) {
+        if (kill(g_paused_peripheral[i], 0) == 0) {
+            say("usb: resuming stock Entune iPod manager pid %d", (int)g_paused_peripheral[i]);
+            kill(g_paused_peripheral[i], SIGCONT);
+        }
+    }
+    g_npaused_peripheral = 0;
+}
+
+static void freeze_stock_ipod_stack(void)
 {
     FILE* f = popen("pidin arg", "r");
     char line[1024];
-    pid_t pids[16];
+    pid_t pids[8];
     int n = 0, i, t;
     if (!f) {
         say("usb: pidin did not run");
-        return 0;
+        return;
     }
-    while (fgets(line, sizeof(line), f) && n < 16) {
+    while (fgets(line, sizeof(line), f)) {
         unsigned pid;
-        if (!strstr(line, "peripheral.exe") &&
-            !(strstr(line, "io-audio") && strstr(line, "-d usb") && strstr(line, "ipod")))
-            continue;
         if (sscanf(line, "%u", &pid) != 1 || (pid_t)pid == getpid())
             continue;
-        line[strcspn(line, "\n")] = 0;
-        say("usb: stopping stock Entune iPod process: %.160s", line);
-        pids[n++] = (pid_t)pid;
-        kill((pid_t)pid, SIGTERM);
+        if (strstr(line, "peripheral.exe")) {
+            int known = 0;
+            for (i = 0; i < g_npaused_peripheral; ++i)
+                if (g_paused_peripheral[i] == (pid_t)pid)
+                    known = 1;
+            if (!known && g_npaused_peripheral < 4 && kill((pid_t)pid, SIGSTOP) == 0) {
+                g_paused_peripheral[g_npaused_peripheral++] = (pid_t)pid;
+                say("usb: pausing stock Entune iPod manager pid %d", (int)pid);
+            }
+        } else if (strstr(line, "io-audio") && strstr(line, "-d usb") && strstr(line, "ipod") && n < 8) {
+            line[strcspn(line, "\n")] = 0;
+            say("usb: releasing Entune per-device handler: %.160s", line);
+            pids[n++] = (pid_t)pid;
+            kill((pid_t)pid, SIGTERM);
+        }
     }
     pclose(f);
     for (t = 0; t < 10 && n; ++t) {
@@ -299,7 +322,6 @@ static int stop_stock_ipod_stack(void)
             say("usb: process %d still present after 1 s: SIGKILL", (int)pids[i]);
             kill(pids[i], SIGKILL);
         }
-    return n;
 }
 
 /* End Entune's per-device USB audio handler for this bus / device (the
@@ -611,9 +633,6 @@ int usb_open(struct usb* u, unsigned wait_s)
     memset(u, 0, sizeof(*u));
     if (connect_stack(u))
         return -1;
-    /* Stop Entune's stock iPod stack before it can react to the phone or
-     * race the CarPlay request. */
-    stop_stock_ipod_stack();
     say("usb: waiting up to %u s for an iPhone", wait_s);
     if (wait_for(0, wait_s)) {
         say("usb: no iPhone");
@@ -659,13 +678,17 @@ int usb_open(struct usb* u, unsigned wait_s)
         }
         /* Send the Apple vendor request from whatever configuration the
          * iPhone has (config 1 PTP or config 2 iPod).  Upstream projects use
-         * this as the normal path; Entune's stock config-2 setup is not
-         * required and racing it only makes replug behavior unpredictable. */
-        /* Make sure nothing restarted Entune's iPod stack while we waited. */
-        stop_stock_ipod_stack();
+         * this as the normal path; pause peripheral.exe only for the switch.
+         * Resume it right after the request so it processes the phone's
+         * re-enumeration before we select configuration 6; leaving it paused
+         * until after config 6 makes its queued USB events switch the phone
+         * back and abort our pipes.  Keeping it running afterwards also keeps
+         * the stock backup manager alive. */
+        freeze_stock_ipod_stack();
         before = count();
         carplay_request(dev);
         usbd_detach(dev);
+        resume_stock_ipod_stack();
         /* came more than once within that second: still re-connecting, so as before the first attach. In the logs of
          * JayJay3071/nbt-android-auto #82 (a bench, 2026.11.28 and .12.04.13) and #21 (cars, 2026.11.26) all 26
          * requests after which the iPhone came 2 or 3 times failed here, "No such device" even on the newest; the 23
@@ -764,7 +787,9 @@ int usb_open(struct usb* u, unsigned wait_s)
     }
     ncm_parameters(u, u->mux_dev);
     ncm_notifications(u);
-    return ncm_open(u);
+    rc = ncm_open(u);
+    resume_stock_ipod_stack();
+    return rc;
 }
 
 static void done(struct usbd_urb* urb, struct usbd_pipe* pipe, void* arg)
@@ -857,6 +882,7 @@ void usb_close(struct usb* u)
 {
     struct usb_pipe* all[5];
     unsigned i, round, left = 0;
+    resume_stock_ipod_stack();
     all[0] = &u->mux_in;
     all[1] = &u->mux_out;
     all[2] = &u->ncm_in;
