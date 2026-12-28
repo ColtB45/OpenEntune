@@ -381,10 +381,13 @@ static int shim_connect(struct libusb_context *ctx)
 	funcs.event = shim_event;
 
 	parm.path = "/dev/io-usb/io-usb";
+	parm.vusb = USB_VERSION;
+	parm.vusbd = USBD_VERSION;
 	parm.ident = &wild;
 	parm.funcs = &funcs;
 	parm.evtbufsz = 4096;
 	parm.evtprio = 21;
+	parm.connect_wait = 1;
 
 	r = usbd_connect(&parm, &ctx->conn);
 	if (r != 0) {

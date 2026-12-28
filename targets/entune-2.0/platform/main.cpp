@@ -370,6 +370,12 @@ class AppHost {
   bool selectCarPlay() {
     if (childIsCp()) return true;
     if (child_ > 0) stopChild();
+    cpFailures_ = 0;
+    cpBlocked_ = false;
+    if (needRestart_ && restartKind_ == ChildCP) {
+      needRestart_ = false;
+      restartKind_ = ChildNone;
+    }
     launchCp();
     return child_ > 0;
   }
@@ -449,6 +455,26 @@ class AppHost {
       changed = true;
       seen_.insert(d.key);
       if (d.vid == 0x05ac) {
+        /* A failed cp-app resets the iPhone over USB; the resulting
+         * re-enumeration is not a fresh plug and must keep the retry delay.
+         * After six early failures leave the phone alone until it is
+         * genuinely unplugged (see appleAbsent handling below). */
+        if (cpBlocked_) {
+          activeKey_ = d.key;
+          logf("usb: iPhone %04x:%04x ignored until unplug (CarPlay retries exhausted)",
+               d.vid, d.pid);
+          continue;
+        }
+        if (needRestart_ && restartKind_ == ChildCP) {
+          activeKey_ = d.key;
+          auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                        restartAt_ - now)
+                        .count();
+          if (ms < 0) ms = 0;
+          logf("usb: Apple device %04x:%04x re-enumerated during CarPlay retry; %lld ms left",
+               d.vid, d.pid, (long long)ms);
+          continue;
+        }
         /* After 0x52 the iPhone re-enumerates with extra configurations.
          * Keep the running cp-app alive and let it own the USB session;
          * only a genuinely new Apple device (different bus, or no cp-app)
@@ -470,6 +496,8 @@ class AppHost {
         logf("usb: new Apple phone %04x:%04x at %u:%u -> preempting active session",
              d.vid, d.pid, d.bus, d.addr);
         stopChild();
+        cpFailures_ = 0;
+        cpBlocked_ = false;
         usleep(150000);
         resetOtherAccessories(d.key, d.key);
         ignoreNormalUntil_ = now + std::chrono::seconds(3);
@@ -537,6 +565,25 @@ class AppHost {
       }
     }
 
+    bool anyApple = false;
+    for (const auto &d : current) {
+      if (d.vid == 0x05ac) {
+        anyApple = true;
+        break;
+      }
+    }
+    if (anyApple) {
+      appleAbsent_ = false;
+    } else {
+      if (!appleAbsent_) {
+        appleAbsent_ = true;
+        appleAbsentSince_ = now;
+      } else if (now >= cpIgnoreRemovalUntil_ &&
+                 now - appleAbsentSince_ >= std::chrono::seconds(1)) {
+        clearCpRetry("iPhone unplugged");
+      }
+    }
+
     /* If the active phone dropped back to normal mode (or was left there
      * after an unclean app session), recover it once the preemption settle
      * window has passed.  This also retries a phone whose first accessory
@@ -573,10 +620,12 @@ class AppHost {
     (void)changed;
 
     if (needRestart_ && !expectAccessory_ && !activeKey_.empty() &&
-        now >= restartAt_) {
+        !cpBlocked_ && now >= restartAt_) {
+      const ChildKind kind = restartKind_;
       needRestart_ = false;
+      restartKind_ = ChildNone;
       if (child_ <= 0) {
-        if (restartKind_ == ChildCP) {
+        if (kind == ChildCP) {
           launchCp();
         } else {
           launchAa();
@@ -592,6 +641,24 @@ class AppHost {
       if (r.dev.key == key) return r.raw;
     }
     return nullptr;
+  }
+
+  static int cpRetrySeconds(int failures) {
+    const int s = 2 << (failures > 1 ? failures - 1 : 0);
+    return s > 30 ? 30 : s;
+  }
+
+  void clearCpRetry(const char* why) {
+    if (cpFailures_ != 0 || cpBlocked_ ||
+        (needRestart_ && restartKind_ == ChildCP)) {
+      logf("usb: %s: clearing CarPlay retry state", why);
+    }
+    cpFailures_ = 0;
+    cpBlocked_ = false;
+    if (needRestart_ && restartKind_ == ChildCP) {
+      needRestart_ = false;
+      restartKind_ = ChildNone;
+    }
   }
 
   void reapChildren() {
@@ -611,15 +678,57 @@ class AppHost {
       pid_t r = waitpid(child_, &status, WNOHANG);
       if (r == child_) {
         const ChildKind kind = childKind_;
+        const auto now = std::chrono::steady_clock::now();
+        const auto runtime = now - childStartedAt_;
         logf("app: %s exited (status 0x%x)",
              kind == ChildCP ? "cp-app" : "aa-app", status);
         child_ = -1;
         childKind_ = ChildNone;
-        if (!activeKey_.empty() && !expectAccessory_) {
+        const bool lockedWait =
+            kind == ChildCP && WIFEXITED(status) && WEXITSTATUS(status) == 2;
+        const bool cleanExit = WIFEXITED(status) && WEXITSTATUS(status) == 0;
+        if (lockedWait) {
+          logf("app: cp-app reports locked iPhone; waiting for unlock/reconnect");
+        } else if (kind == ChildCP) {
+          if (cleanExit) {
+            /* Unplug ends the session cleanly; if the phone is still here,
+             * try again shortly without counting a failure or resetting it. */
+            if (!activeKey_.empty() && !expectAccessory_) {
+              needRestart_ = true;
+              restartKind_ = ChildCP;
+              restartAt_ = now + std::chrono::milliseconds(1200);
+            }
+          } else {
+            const bool stable = runtime >= std::chrono::seconds(60);
+            if (stable)
+              cpFailures_ = 0;
+            else
+              ++cpFailures_;
+            /* Don't mistake a brief USB re-enumeration after a failed
+             * cp-app run for a real unplug. */
+            cpIgnoreRemovalUntil_ = now + std::chrono::seconds(5);
+            if (cpFailures_ >= 6) {
+              cpBlocked_ = true;
+              needRestart_ = false;
+              logf("app: cp-app failed early %d times: leaving iPhone alone until unplug",
+                   cpFailures_);
+            } else if (!stable) {
+              const int waitS = cpRetrySeconds(cpFailures_);
+              needRestart_ = true;
+              restartKind_ = ChildCP;
+              restartAt_ = now + std::chrono::seconds(waitS);
+              logf("app: cp-app failed early (%d of 6): retry in %d s",
+                   cpFailures_, waitS);
+            } else if (!activeKey_.empty() && !expectAccessory_) {
+              needRestart_ = true;
+              restartKind_ = ChildCP;
+              restartAt_ = now + std::chrono::milliseconds(1200);
+            }
+          }
+        } else if (!activeKey_.empty() && !expectAccessory_) {
           needRestart_ = true;
           restartKind_ = kind;
-          restartAt_ = std::chrono::steady_clock::now() +
-                       std::chrono::milliseconds(1200);
+          restartAt_ = now + std::chrono::milliseconds(1200);
         }
       }
     }
@@ -699,6 +808,7 @@ class AppHost {
 
   bool stopChild() {
     if (child_ <= 0) return false;
+    const bool wasCp = childKind_ == ChildCP;
     pid_t pid = child_;
     kill(pid, SIGTERM);
     for (int i = 0; i < 40; ++i) {
@@ -708,6 +818,10 @@ class AppHost {
         child_ = -1;
         childKind_ = ChildNone;
         needRestart_ = false;
+        if (wasCp) {
+          cpFailures_ = 0;
+          cpBlocked_ = false;
+        }
         return true;
       }
       usleep(25000);
@@ -717,6 +831,10 @@ class AppHost {
     child_ = -1;
     childKind_ = ChildNone;
     needRestart_ = false;
+    if (wasCp) {
+      cpFailures_ = 0;
+      cpBlocked_ = false;
+    }
     return true;
   }
 
@@ -743,7 +861,9 @@ class AppHost {
     }
     child_ = pid;
     childKind_ = kind;
+    childStartedAt_ = std::chrono::steady_clock::now();
     needRestart_ = false;
+    restartKind_ = ChildNone;
     logf("app: launched %s pid %d", appId, (int)pid);
   }
 
@@ -771,8 +891,14 @@ class AppHost {
   std::chrono::steady_clock::time_point lastFailedAt_;
   std::string lastFailedKey_;
   std::chrono::steady_clock::time_point restartAt_;
+  std::chrono::steady_clock::time_point childStartedAt_;
+  std::chrono::steady_clock::time_point cpIgnoreRemovalUntil_;
+  std::chrono::steady_clock::time_point appleAbsentSince_;
   bool needRestart_ = false;
   ChildKind restartKind_ = ChildNone;
+  int cpFailures_ = 0;
+  bool cpBlocked_ = false;
+  bool appleAbsent_ = false;
   bool expectAccessory_ = false;
   std::string activeKey_;
   std::set<std::string> seen_;

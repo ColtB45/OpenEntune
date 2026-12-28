@@ -196,8 +196,13 @@ int Session::run(std::atomic<bool> &stop) {
 
     cp_step(STEP_USB, "CarPlay: waiting for the iPhone on USB");
     if (!link.open(60)) {
-      cpLog("wired USB startup failed");
-      rc = 1;
+      if (link.openResult() == -2) {
+        cpLog("iPhone is locked; unlock it and reconnect USB");
+        rc = 2;
+      } else {
+        cpLog("wired USB startup failed");
+        rc = 1;
+      }
       break;
     }
     if (!link.startNcm()) {

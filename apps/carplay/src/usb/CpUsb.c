@@ -288,7 +288,7 @@ static int end_ipod_handlers(unsigned bus, unsigned devno)
     /* Give io-audio time to stop its card, detach USB and exit cleanly.
      * Killing it during teardown can leave Entune's peripheral manager
      * wedged for later iPhone insertions. */
-    for (t = 0; t < 20 && n; ++t) {
+    for (t = 0; t < 40 && n; ++t) {
         int alive = 0;
         for (i = 0; i < n; ++i)
             alive |= kill(pids[i], 0) == 0;
@@ -298,7 +298,7 @@ static int end_ipod_handlers(unsigned bus, unsigned devno)
     }
     for (i = 0; i < n; ++i)
         if (kill(pids[i], 0) == 0) {
-            say("usb: handler %d still present after 2 s: SIGKILL", (int)pids[i]);
+            say("usb: handler %d still present after 4 s: SIGKILL", (int)pids[i]);
             kill(pids[i], SIGKILL);
         } else {
             say("usb: handler %d exited cleanly", (int)pids[i]);
@@ -595,20 +595,25 @@ int usb_open(struct usb* u, unsigned wait_s)
         return -1;
     }
     if (find_carplay(u, dev)) {   /* not yet: the CarPlay configurations */
-        /* After a previous CarPlay session the iPhone may come back in PTP
-         * configuration 1 when Entune's own iPod handler is not active.
-         * Select the normal iPod configuration 2 before the 0x52 request, as
-         * a fresh boot does, so the request/re-enumeration stays on the
-         * verified path. */
-        if (used.config != 2) {
-            rc = usbd_select_config(dev, 2);
-            say("usb: selecting configuration 2 before CarPlay request: %s",
-                rc == EOK ? "OK" : strerror(rc));
-            if (rc == EOK) {
-                used.config = 2;
-                settle(300, 2);
+        {
+            struct usbd_desc_node* dn = 0;
+            usbd_device_descriptor_t* dd = usbd_device_descriptor(dev, &dn);
+            const unsigned ncfg = dd ? (unsigned)dd->bNumConfigurations : 0;
+            say("usb: iPhone advertises %u configuration(s)", ncfg);
+            if (ncfg <= 1) {
+                /* A locked iPhone exposes only its PTP configuration and
+                 * refuses the CarPlay mode switch; sending 0x52 here can
+                 * wedge the head unit's USB path until reboot.  Leave the
+                 * device alone and let the user unlock it and reconnect. */
+                say("usb: iPhone is locked (PTP-only); unlock it and reconnect");
+                usbd_detach(dev);
+                return -2;
             }
         }
+        /* Send the Apple vendor request from whatever configuration the
+         * iPhone has (config 1 PTP or config 2 iPod).  Upstream projects use
+         * this as the normal path; Entune's stock config-2 setup is not
+         * required and racing it only makes replug behavior unpredictable. */
         before = count();
         carplay_request(dev);
         usbd_detach(dev);
@@ -646,8 +651,17 @@ int usb_open(struct usb* u, unsigned wait_s)
                 }
             }
         }
-        if (rc || !dev || find_carplay(u, dev)) {
+        if (rc) {
             say("usb: no CarPlay configuration (multiplexor + NCM) after the request");
+            return -1;
+        }
+        if (!dev) {
+            say("usb: no CarPlay configuration (multiplexor + NCM) after the request");
+            return -1;
+        }
+        if (find_carplay(u, dev)) {
+            say("usb: no CarPlay configuration (multiplexor + NCM) after the request");
+            usbd_detach(dev);
             return -1;
         }
     }
@@ -657,6 +671,10 @@ int usb_open(struct usb* u, unsigned wait_s)
     if (used.config != u->cfg) {
         rc = usbd_select_config(dev, (unsigned char)u->cfg);   /* dev stays attached, as in the probe */
         say("usb: select configuration %u: %s", u->cfg, rc == EOK ? "OK" : strerror(rc));
+        if (rc != EOK) {
+            usbd_detach(dev);
+            return -1;
+        }
         /* io-usb reports the new configuration's interfaces only to a new connection (car logs to 2026-12-14: none
          * came to this one in 3 s, 22 of 22 sessions), so a new one at once; again while it does not have them, the
          * 4th about 3 s after the select, when the old single new connection always had them */

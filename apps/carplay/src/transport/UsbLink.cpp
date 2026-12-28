@@ -19,8 +19,10 @@ bool UsbLink::open(unsigned waitSeconds) {
   close();
   closing_.store(false);
   std::memset(&usb_, 0, sizeof(usb_));
-  if (usb_open(&usb_, waitSeconds) != 0) {
-    cpLog("usb: could not start wired CarPlay transport");
+  lastOpenResult_ = usb_open(&usb_, waitSeconds);
+  if (lastOpenResult_ != 0) {
+    cpLog("usb: could not start wired CarPlay transport (result %d)",
+          lastOpenResult_);
     return false;
   }
   opened_.store(true);

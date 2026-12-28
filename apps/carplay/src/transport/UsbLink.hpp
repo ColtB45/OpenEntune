@@ -28,6 +28,7 @@ class UsbLink {
   UsbLink &operator=(const UsbLink &) = delete;
 
   bool open(unsigned waitSeconds);
+  int openResult() const { return lastOpenResult_; }
   bool startNcm();
   void close();
 
@@ -52,6 +53,7 @@ class UsbLink {
   std::atomic<bool> opened_{false};
   std::thread ncmRx_;
   std::vector<unsigned char> rxBuf_;
+  int lastOpenResult_ = 0;
 };
 
 }  // namespace carplay
