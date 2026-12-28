@@ -540,7 +540,6 @@ static int open_hid_pipes(struct usbd_device* dev, unsigned cfg, unsigned ifc,
  * control/interrupt pipes.  Reproduce that on a phone that came up in PTP
  * configuration 1 so it reaches the same state as a stock-configured phone. */
 static int prepare_ipod_config(struct usb* u, struct usbd_device** devp,
-                               struct usbd_device** auxp,
                                usbd_device_instance_t* usedp,
                                struct usbd_pipe** ctrl_out,
                                struct usbd_pipe** intr_out)
@@ -624,34 +623,6 @@ static int prepare_ipod_config(struct usb* u, struct usbd_device** devp,
     g_path = hid.path;
     g_devno = hid.devno;
     open_hid_pipes(dev, hid_cfg, hid_ifc, ctrl_out, intr_out);
-    /* Keep a second handle on configuration 2 interface 0 as well, matching
-     * the stock success state (stock HID handle + cp-app interface-0 handle)
-     * and using it for the 0x52 request. */
-    {
-        usbd_device_instance_t carry = hid;
-        struct usbd_device* aux = 0;
-        int t2, released2 = 0;
-        carry.iface = 0;
-        carry.alternate = 0;
-        for (t2 = 0; t2 < 20 && !aux && !g_stop; ++t2) {
-            rc = usbd_attach(u->conn, &carry, 0, &aux);
-            if (rc == EOK && aux)
-                break;
-            aux = 0;
-            if (rc == EBUSY && !released2) {
-                released2 = 1;
-                g_quiet = 1;
-                end_ipod_handlers(carry.path, carry.devno);
-                g_quiet = 0;
-            }
-            usleep(100000);
-        }
-        if (aux)
-            say("usb: extra configuration 2 interface 0 handle open");
-        else
-            say("usb: extra interface 0 handle unavailable: %s", strerror(rc));
-        *auxp = aux;
-    }
     usleep(100000);
     *devp = dev;
     return 0;
@@ -887,7 +858,6 @@ int usb_open(struct usb* u, unsigned wait_s)
     unsigned before, tries;
     int rc;
     struct usbd_pipe *hid_ctrl_pipe = 0, *hid_int_pipe = 0;
-    struct usbd_device* hid_aux = 0;
     memset(u, 0, sizeof(*u));
     if (connect_stack(u))
         return -1;
@@ -942,18 +912,22 @@ int usb_open(struct usb* u, unsigned wait_s)
             return -2;
         }
         if (used.config != 2) {
-            if (prepare_ipod_config(u, &dev, &hid_aux, &used,
+            if (prepare_ipod_config(u, &dev, &used,
                                     &hid_ctrl_pipe, &hid_int_pipe) != 0) {
                 if (dev)
                     usbd_detach(dev);
-                if (hid_aux)
-                    usbd_detach(hid_aux);
                 resume_stock_ipod_stack();
                 return -1;
             }
         }
         before = count();
-        carplay_request(hid_aux ? hid_aux : dev);
+        carplay_request(dev);
+        /* Resume stock before the re-enumeration so it processes removal of
+         * the old device.  openentuned disables stock's insertion callback
+         * for the session, so stock does not allocate a second iPod slot/HID
+         * handle for the new config-1 event; cp-app attaches to it and
+         * selects config 6 itself.  If a stock per-device handler is present
+         * anyway (standalone fallback), it is released below. */
         resume_stock_ipod_stack();
         /* Keep our attachments open until the iPhone has re-enumerated and
          * reported its new instances, or until the timeout.  io-usb then
@@ -962,14 +936,15 @@ int usb_open(struct usb* u, unsigned wait_s)
          * io-usb frees a removed device's pipes during the reset, so the old
          * pipe pointers are no longer valid. */
         rc = wait_for(before, 15);
-        if (!rc && count() > before + 1)
+        if (rc) {
+            say("usb: no CarPlay configuration (multiplexor + NCM) after the request");
+            resume_stock_ipod_stack();
+            return -1;
+        }
+        if (count() > before + 1)
             settle(2000, 10);
         hid_ctrl_pipe = 0;
         hid_int_pipe = 0;
-        if (hid_aux) {
-            usbd_detach(hid_aux);
-            hid_aux = 0;
-        }
         if (dev) {
             usbd_detach(dev);
             dev = 0;
@@ -1021,6 +996,7 @@ int usb_open(struct usb* u, unsigned wait_s)
         say("usb: select configuration %u: %s", u->cfg, rc == EOK ? "OK" : strerror(rc));
         if (rc != EOK) {
             usbd_detach(dev);
+            resume_stock_ipod_stack();
             return -1;
         }
         /* io-usb reports the new configuration's interfaces only to a new connection (car logs to 2026-12-14: none
@@ -1030,15 +1006,20 @@ int usb_open(struct usb* u, unsigned wait_s)
         for (tries = 0; tries < 4; ++tries) {
             say("usb: connecting to the USB stack again for configuration %u", u->cfg);
             usbd_disconnect(u->conn);
-            if (connect_stack(u))
+            if (connect_stack(u)) {
+                resume_stock_ipod_stack();
                 return -1;
+            }
             if (reported(u, 1000))
                 break;
-            if (g_stop)
+            if (g_stop) {
+                resume_stock_ipod_stack();
                 return -1;
+            }
         }
         if (tries == 4) {
             say("usb: configuration %u's interfaces were not reported", u->cfg);
+            resume_stock_ipod_stack();
             return -1;
         }
     }
@@ -1051,14 +1032,18 @@ int usb_open(struct usb* u, unsigned wait_s)
         usleep(200000);
     if (!u->mux_dev) {
         say("usb: the multiplexor interface %u is not there", u->mux_ifc);
+        resume_stock_ipod_stack();
         return -1;
     }
-    if (open_bulk(u->mux_dev, u->cfg, u->mux_ifc, 0, &u->mux_in, &u->mux_out, 16384))
+    if (open_bulk(u->mux_dev, u->cfg, u->mux_ifc, 0, &u->mux_in, &u->mux_out, 16384)) {
+        resume_stock_ipod_stack();
         return -1;
+    }
     for (tries = 0; tries < 30 && !u->ncm_dev && !(u->ncm_dev = attach(u, 0, u->cfg, u->ncm_data, 0)); ++tries)
         usleep(200000);
     if (!u->ncm_dev) {
         say("usb: the NCM data interface %u is not there (held by another driver?)", u->ncm_data);
+        resume_stock_ipod_stack();
         return -1;
     }
     ncm_parameters(u, u->mux_dev);

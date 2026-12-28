@@ -58,6 +58,101 @@ std::atomic<bool> g_running(true);
 std::atomic<bool> g_rebootRequested(false);
 void onSignal(int) { g_running.store(false); }
 
+/* Stock peripheral.exe keeps only two iPod slots.  Its USB monitor inserts a
+ * slot when a phone enumerates in configuration 1 and selects configuration 2
+ * (the native setup cp-app relies on before its 0x52 switch).  After cp-app
+ * resumes stock and the iPhone re-enumerates in configuration 1, stock would
+ * normally insert a second slot and then ignore the config-6 unplug, leaking
+ * that slot and its HID handle (and holding io-usb endpoints).  Disable only
+ * stock's insertion callback during the cp-app handoff/session and restore it
+ * when cp-app ends, so stock still owns the initial config-2 setup but never
+ * allocates a slot for the post-0x52 config-1 re-enumeration.  Both fields are
+ * writable runtime data in the live stock process; no stock files are
+ * modified. */
+constexpr unsigned kIpodStockConnPtrAddr = 0x117ca0u;
+constexpr unsigned kIpodStockFuncsOffset = 0x58u;
+constexpr uint32_t kIpodStockInsertCb = 0x0010d700u;
+constexpr uint32_t kIpodStockRemoveCb = 0x0010d678u;
+
+pid_t findEntunePeripheralPid() {
+  FILE *f = popen("pidin arg", "r");
+  if (f == nullptr) return -1;
+  char line[1024];
+  pid_t found = -1;
+  while (fgets(line, sizeof(line), f) != nullptr) {
+    unsigned pid = 0;
+    if (strstr(line, "peripheral.exe") == nullptr) continue;
+    if (sscanf(line, "%u", &pid) != 1 || (pid_t)pid == getpid()) continue;
+    found = (pid_t)pid;
+    break;
+  }
+  pclose(f);
+  return found;
+}
+
+void setEntuneIpodInsertEnabled(bool enabled) {
+  pid_t pid = findEntunePeripheralPid();
+  if (pid <= 0) {
+    logf("usb: stock peripheral.exe not found; cannot %s iPod insert callback",
+         enabled ? "enable" : "disable");
+    return;
+  }
+  char path[64];
+  snprintf(path, sizeof(path), "/proc/%d/as", (int)pid);
+  int fd = open(path, O_RDWR);
+  if (fd < 0) {
+    logf("usb: cannot open %s to %s stock iPod insert callback: %s", path,
+         enabled ? "enable" : "disable", strerror(errno));
+    return;
+  }
+  uint32_t conn = 0;
+  if (lseek(fd, (off_t)kIpodStockConnPtrAddr, SEEK_SET) == (off_t)-1 ||
+      read(fd, &conn, sizeof(conn)) != (ssize_t)sizeof(conn) || conn == 0) {
+    logf("usb: cannot read stock USB connection pointer: %s", strerror(errno));
+    close(fd);
+    return;
+  }
+  const off_t funcs_addr = (off_t)conn + (off_t)kIpodStockFuncsOffset;
+  uint32_t funcs[4] = {0};
+  if (lseek(fd, funcs_addr, SEEK_SET) == (off_t)-1 ||
+      read(fd, funcs, sizeof(funcs)) != (ssize_t)sizeof(funcs)) {
+    logf("usb: cannot read stock USB callback table: %s", strerror(errno));
+    close(fd);
+    return;
+  }
+  if (funcs[0] != 3 || funcs[2] != kIpodStockRemoveCb || funcs[3] != 0 ||
+      (funcs[1] != kIpodStockInsertCb && funcs[1] != 0)) {
+    logf("usb: stock USB callback table mismatch (%08x %08x %08x %08x); not changing",
+         funcs[0], funcs[1], funcs[2], funcs[3]);
+    close(fd);
+    return;
+  }
+  uint32_t desired = enabled ? kIpodStockInsertCb : 0;
+  if (funcs[1] == desired) {
+    close(fd);
+    return;
+  }
+  const off_t insert_addr = funcs_addr + 4;
+  bool ok = false;
+  if (lseek(fd, insert_addr, SEEK_SET) != (off_t)-1 &&
+      write(fd, &desired, sizeof(desired)) == (ssize_t)sizeof(desired)) {
+    uint32_t verify = 0;
+    if (lseek(fd, insert_addr, SEEK_SET) != (off_t)-1 &&
+        read(fd, &verify, sizeof(verify)) == (ssize_t)sizeof(verify) &&
+        verify == desired) {
+      ok = true;
+    }
+  }
+  close(fd);
+  if (ok) {
+    logf("usb: %s stock iPod insert callback (peripheral pid %d)",
+         enabled ? "enabled" : "disabled", (int)pid);
+  } else {
+    logf("usb: failed to %s stock iPod insert callback (peripheral pid %d): %s",
+         enabled ? "enable" : "disable", (int)pid, strerror(errno));
+  }
+}
+
 /* Release a stock peripheral.exe that a previous cp-app paused for the
  * 0x52 switch but did not resume (for example after an abnormal exit).
  * SIGCONT to a running process is harmless. */
@@ -74,10 +169,10 @@ void resumeEntunePeripheral() {
   pclose(f);
 }
 
-/* Freeze the stock iPod manager as soon as a new Apple device appears so it
- * cannot race cp-app's config-2/0x52 switch.  cp-app keeps the freeze through
- * the request and resumes it immediately after; every cp-app exit/stop path
- * in the daemon resumes it defensively. */
+/* Freeze the stock iPod manager for cp-app's 0x52/config-6 handoff.  It is
+ * allowed to finish its own config-2/io-audio setup first; cp-app keeps the
+ * freeze through the request and config-6 selection, and every cp-app
+ * exit/stop path in the daemon resumes it defensively. */
 void freezeEntunePeripheral() {
   FILE *f = popen("pidin arg", "r");
   if (f == nullptr) return;
@@ -87,10 +182,20 @@ void freezeEntunePeripheral() {
     if (strstr(line, "peripheral.exe") == nullptr) continue;
     if (sscanf(line, "%u", &pid) != 1 || (pid_t)pid == getpid()) continue;
     if (kill((pid_t)pid, SIGSTOP) == 0)
-      logf("usb: pre-freezing stock peripheral.exe pid %u for CarPlay switch",
+      logf("usb: freezing stock peripheral.exe pid %u for CarPlay handoff",
            pid);
   }
   pclose(f);
+}
+
+/* Stock peripheral.exe completes its iPod config-2 setup by spawning a
+ * per-device io-audio handler, which creates /dev/snd/ipod-BB-DD. */
+bool stockIpodSetupReady(unsigned bus, unsigned addr) {
+  char path[64];
+  struct stat st;
+  snprintf(path, sizeof(path), "/dev/snd/ipod-%02x-%02x", bus & 0xffu,
+           addr & 0xffu);
+  return stat(path, &st) == 0;
 }
 
 template <typename T>
@@ -489,7 +594,9 @@ class AppHost {
     }
 
     std::set<std::string> currentKeys;
-    for (const auto &d : current) currentKeys.insert(d.key);
+    for (const auto &d : current) {
+      currentKeys.insert(d.key);
+    }
 
     bool changed = false;
     for (const auto &d : current) {
@@ -538,7 +645,6 @@ class AppHost {
         logf("usb: new Apple phone %04x:%04x at %u:%u -> preempting active session",
              d.vid, d.pid, d.bus, d.addr);
         stopChild();
-        freezeEntunePeripheral();
         cpFailures_ = 0;
         cpBlocked_ = false;
         usleep(150000);
@@ -546,7 +652,18 @@ class AppHost {
         ignoreNormalUntil_ = now + std::chrono::seconds(3);
         activeKey_ = d.key;
         expectAccessory_ = false;
-        launchCp(true);
+        /* Let stock peripheral.exe finish its native config-2 setup (and
+         * spawn its io-audio handler) before freezing it and starting
+         * cp-app's direct 0x52/config-6 handoff. */
+        stockWaitActive_ = true;
+        stockWaitKey_ = d.key;
+        stockWaitBus_ = d.bus;
+        stockWaitAddr_ = d.addr;
+        stockWaitReadyAt_ = {};
+        stockWaitDeadline_ =
+            std::chrono::steady_clock::now() + std::chrono::seconds(3);
+        logf("usb: waiting for stock Entune iPod setup on %u:%u",
+             d.bus, d.addr);
         continue;
       }
       if (expectAccessory_ && isAccessoryAndroid(d.vid, d.pid)) {
@@ -598,6 +715,10 @@ class AppHost {
 
     for (auto it = seen_.begin(); it != seen_.end();) {
       if (currentKeys.count(*it) == 0) {
+        if (stockWaitActive_ && *it == stockWaitKey_) {
+          logf("usb: phone removed while waiting for stock Entune iPod setup");
+          stockWaitActive_ = false;
+        }
         if (*it == activeKey_) {
           logf("usb: active phone removed");
           activeKey_.clear();
@@ -605,6 +726,38 @@ class AppHost {
         it = seen_.erase(it);
       } else {
         ++it;
+      }
+    }
+
+    if (stockWaitActive_) {
+      const auto stockNow = std::chrono::steady_clock::now();
+      if (!currentKeys.count(stockWaitKey_)) {
+        stockWaitActive_ = false;
+        stockWaitReadyAt_ = {};
+      } else if (stockIpodSetupReady(stockWaitBus_, stockWaitAddr_)) {
+        char path[64];
+        snprintf(path, sizeof(path), "/dev/snd/ipod-%02x-%02x",
+                 stockWaitBus_ & 0xffu, stockWaitAddr_ & 0xffu);
+        if (stockWaitReadyAt_.time_since_epoch().count() == 0) {
+          stockWaitReadyAt_ = stockNow;
+          logf("usb: stock Entune iPod setup ready (%s); letting handler finish",
+               path);
+        }
+        if (stockNow - stockWaitReadyAt_ >= std::chrono::milliseconds(400)) {
+          stockWaitActive_ = false;
+          stockWaitReadyAt_ = {};
+          logf("usb: freezing for CarPlay handoff after stock iPod setup");
+          freezeEntunePeripheral();
+          launchCp(true);
+        }
+      } else if (stockNow >= stockWaitDeadline_) {
+        stockWaitActive_ = false;
+        stockWaitReadyAt_ = {};
+        logf("usb: stock Entune iPod setup timed out; launching cp-app fallback");
+        freezeEntunePeripheral();
+        launchCp(true);
+      } else {
+        stockWaitReadyAt_ = {};
       }
     }
 
@@ -727,7 +880,10 @@ class AppHost {
              kind == ChildCP ? "cp-app" : "aa-app", status);
         child_ = -1;
         childKind_ = ChildNone;
-        if (kind == ChildCP) resumeEntunePeripheral();
+        if (kind == ChildCP) {
+          setEntuneIpodInsertEnabled(true);
+          resumeEntunePeripheral();
+        }
         const bool lockedWait =
             kind == ChildCP && WIFEXITED(status) && WEXITSTATUS(status) == 2;
         const bool cleanExit = WIFEXITED(status) && WEXITSTATUS(status) == 0;
@@ -863,6 +1019,7 @@ class AppHost {
         childKind_ = ChildNone;
         needRestart_ = false;
         if (wasCp) {
+          setEntuneIpodInsertEnabled(true);
           resumeEntunePeripheral();
           cpFailures_ = 0;
           cpBlocked_ = false;
@@ -877,6 +1034,7 @@ class AppHost {
     childKind_ = ChildNone;
     needRestart_ = false;
     if (wasCp) {
+      setEntuneIpodInsertEnabled(true);
       resumeEntunePeripheral();
       cpFailures_ = 0;
       cpBlocked_ = false;
@@ -920,8 +1078,12 @@ class AppHost {
   void launchCp(bool preFrozen = false) {
     if (child_ > 0) return;
     if (!preFrozen) resumeEntunePeripheral();
+    setEntuneIpodInsertEnabled(false);
     launchApp(cpPath_, "cp-app", ChildCP, false);
-    if (child_ <= 0) resumeEntunePeripheral();
+    if (child_ <= 0) {
+      setEntuneIpodInsertEnabled(true);
+      resumeEntunePeripheral();
+    }
   }
 
  public:
@@ -943,6 +1105,12 @@ class AppHost {
   std::chrono::steady_clock::time_point childStartedAt_;
   std::chrono::steady_clock::time_point cpIgnoreRemovalUntil_;
   std::chrono::steady_clock::time_point appleAbsentSince_;
+  std::chrono::steady_clock::time_point stockWaitDeadline_;
+  std::chrono::steady_clock::time_point stockWaitReadyAt_;
+  std::string stockWaitKey_;
+  unsigned stockWaitBus_ = 0;
+  unsigned stockWaitAddr_ = 0;
+  bool stockWaitActive_ = false;
   bool needRestart_ = false;
   ChildKind restartKind_ = ChildNone;
   int cpFailures_ = 0;

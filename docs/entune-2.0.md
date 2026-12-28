@@ -225,15 +225,28 @@ real microphone/DCM hardware; see the limitations below.
   `io-audio -d usb ... cap_name=ipod-...` handler that holds an interface on
   `EBUSY`, and finally selects the mux+NCM CarPlay configuration.  If stock
   Entune already selected configuration 2, `cp-app` sends `0x52` directly.
-  `openentuned` freezes `peripheral.exe` with `SIGSTOP` when a new Apple
-  device appears and `cp-app` resumes it with `SIGCONT` immediately after
-  the request; freezing instead of killing keeps its BackupMng threads
-  available, because stock callers that block in `Backup_DataWt` can stop
-  `kingdom.exe` draining its ACUA queue until the shared message slots fill
-  and TimerEntryDrv forces a hard reset.  `openentuned` also defensively
-  resumes `peripheral.exe` if `cp-app` exits abnormally; respawning a killed
-  instance is avoided because its init path can trigger a stock system reset
-  on stale IPC resources.
+  For a new Apple phone, `openentuned` lets stock `peripheral.exe` finish its
+  native config-2/io-audio setup (`/dev/snd/ipod-BB-DD`), waits 400 ms, then
+  freezes `peripheral.exe` with `SIGSTOP` and disables stock's USB insertion
+  callback for the cp-app session.  The toggle is a writable runtime field in
+  the live stock/libacua `usbd_connection` callback table (located via
+  `peripheral.exe`'s fixed connection pointer and written through
+  `/proc/<pid>/as`); stock files and text mappings are untouched.  `cp-app`
+  resumes `peripheral.exe` with `SIGCONT` immediately after `0x52`, so stock
+  processes removal of the old device and frees its original slot/HID handle,
+  but ignores the post-`0x52` configuration-1 re-enumeration.  `cp-app` then
+  attaches to that config-1 device and selects configuration 6 itself.
+  Without this toggle stock inserts a second iPod slot, ignores the eventual
+  config-6 unplug because its removal callback only accepts config 1/HID
+  events, and leaks the slot, HID handle, and `io-usb` endpoints after two
+  cycles.  `openentuned` restores stock's insertion callback when `cp-app`
+  exits, stops, or fails to launch.  Freezing instead of killing keeps stock
+  BackupMng threads available, because stock callers that block in
+  `Backup_DataWt` can stop `kingdom.exe` draining its ACUA queue until the
+  shared message slots fill and TimerEntryDrv forces a hard reset.
+  `openentuned` also defensively resumes `peripheral.exe` if `cp-app` exits
+  abnormally; respawning a killed instance is avoided because its init path
+  can trigger a stock system reset on stale IPC resources.
 * Note: `start_ssh.sh` searches `/fs/sd0/p6/openentune/ssh`, `/map`, and
   `/fs/U0` for its binaries and keys, so the persistent payload works without
   relying on `/map`.
