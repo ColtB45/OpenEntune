@@ -540,6 +540,7 @@ static int open_hid_pipes(struct usbd_device* dev, unsigned cfg, unsigned ifc,
  * control/interrupt pipes.  Reproduce that on a phone that came up in PTP
  * configuration 1 so it reaches the same state as a stock-configured phone. */
 static int prepare_ipod_config(struct usb* u, struct usbd_device** devp,
+                               struct usbd_device** auxp,
                                usbd_device_instance_t* usedp,
                                struct usbd_pipe** ctrl_out,
                                struct usbd_pipe** intr_out)
@@ -623,6 +624,34 @@ static int prepare_ipod_config(struct usb* u, struct usbd_device** devp,
     g_path = hid.path;
     g_devno = hid.devno;
     open_hid_pipes(dev, hid_cfg, hid_ifc, ctrl_out, intr_out);
+    /* Keep a second handle on configuration 2 interface 0 as well, matching
+     * the stock success state (stock HID handle + cp-app interface-0 handle)
+     * and using it for the 0x52 request. */
+    {
+        usbd_device_instance_t carry = hid;
+        struct usbd_device* aux = 0;
+        int t2, released2 = 0;
+        carry.iface = 0;
+        carry.alternate = 0;
+        for (t2 = 0; t2 < 20 && !aux && !g_stop; ++t2) {
+            rc = usbd_attach(u->conn, &carry, 0, &aux);
+            if (rc == EOK && aux)
+                break;
+            aux = 0;
+            if (rc == EBUSY && !released2) {
+                released2 = 1;
+                g_quiet = 1;
+                end_ipod_handlers(carry.path, carry.devno);
+                g_quiet = 0;
+            }
+            usleep(100000);
+        }
+        if (aux)
+            say("usb: extra configuration 2 interface 0 handle open");
+        else
+            say("usb: extra interface 0 handle unavailable: %s", strerror(rc));
+        *auxp = aux;
+    }
     usleep(100000);
     *devp = dev;
     return 0;
@@ -858,6 +887,7 @@ int usb_open(struct usb* u, unsigned wait_s)
     unsigned before, tries;
     int rc;
     struct usbd_pipe *hid_ctrl_pipe = 0, *hid_int_pipe = 0;
+    struct usbd_device* hid_aux = 0;
     memset(u, 0, sizeof(*u));
     if (connect_stack(u))
         return -1;
@@ -912,30 +942,33 @@ int usb_open(struct usb* u, unsigned wait_s)
             return -2;
         }
         if (used.config != 2) {
-            if (prepare_ipod_config(u, &dev, &used, &hid_ctrl_pipe, &hid_int_pipe) != 0) {
+            if (prepare_ipod_config(u, &dev, &hid_aux, &used,
+                                    &hid_ctrl_pipe, &hid_int_pipe) != 0) {
                 if (dev)
                     usbd_detach(dev);
+                if (hid_aux)
+                    usbd_detach(hid_aux);
                 resume_stock_ipod_stack();
                 return -1;
             }
         }
         before = count();
-        carplay_request(dev);
+        carplay_request(hid_aux ? hid_aux : dev);
         resume_stock_ipod_stack();
-        /* Keep our attachment (and the HID pipes) open until the iPhone has
-         * re-enumerated and reported its new instances, or until the timeout.
-         * io-usb then defers old-device cleanup until the new device is fully
-         * enumerated, as in the known-good stock path. */
+        /* Keep our attachments open until the iPhone has re-enumerated and
+         * reported its new instances, or until the timeout.  io-usb then
+         * defers old-device cleanup until the new device is fully enumerated,
+         * as in the known-good stock path.  Do not close the HID pipes here:
+         * io-usb frees a removed device's pipes during the reset, so the old
+         * pipe pointers are no longer valid. */
         rc = wait_for(before, 15);
         if (!rc && count() > before + 1)
             settle(2000, 10);
-        if (hid_ctrl_pipe) {
-            usbd_close_pipe(hid_ctrl_pipe);
-            hid_ctrl_pipe = 0;
-        }
-        if (hid_int_pipe) {
-            usbd_close_pipe(hid_int_pipe);
-            hid_int_pipe = 0;
+        hid_ctrl_pipe = 0;
+        hid_int_pipe = 0;
+        if (hid_aux) {
+            usbd_detach(hid_aux);
+            hid_aux = 0;
         }
         if (dev) {
             usbd_detach(dev);
