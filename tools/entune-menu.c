@@ -47,6 +47,7 @@
 
 #include "acua_gotfix.h"
 #include "system_info.h"
+#include "openentune/Logging.h"
 
 #define OFF_GETPNO      0x6a584u
 #define CMD_TOUCH       0x80000040u
@@ -1837,6 +1838,7 @@ static void usage(const char *prog)
 
 int main(int argc, char **argv)
 {
+    openentune_log_init(1);
     int i, rc, zorder = DEFAULT_ZORDER;
     int restore_only = 0;
     int dirty = 1;

@@ -51,9 +51,25 @@ for app in dropbear dbclient dropbearkey scp ssh; do
     ln -sf "$BIN_SRC" "/tmp/$app"
 done
 
-# 4. Ensure /dev/urandom and PTY driver are running
-/fs/sd0/random -p -t
-sleep 5
+# 4. Ensure /dev/urandom is seeded and PTY driver is running
+if [ ! -e /dev/urandom ] && [ -x /fs/sd0/random ]; then
+    i=0
+    /fs/sd0/random -p -t
+    while [ ! -e /dev/urandom ] && [ "$i" -lt 50 ]; do
+        sleep 0.1
+        i=$((i + 1))
+    done
+fi
+if [ -e /dev/urandom ]; then
+    i=0
+    while [ "$i" -lt 50 ]; do
+        if dd if=/dev/urandom of=/dev/null bs=1 count=1 2>/dev/null; then
+            break
+        fi
+        sleep 0.1
+        i=$((i + 1))
+    done
+fi
 pidin a | grep '[d]evc-pty' >/dev/null || /proc/boot/devc-pty &
 
 # 5. Install authorized_keys into 0700 /tmp/root/.ssh for strict Dropbear checks

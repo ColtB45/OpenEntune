@@ -42,7 +42,7 @@ bool MicSender::start(const net_addr &to, const unsigned char key[32],
     return false;
   }
   running_ = true;
-  cpLog("mic: sending %d Hz %d ch, payload type %d, %u frames/packet%s",
+  cpLogv("mic: sending %d Hz %d ch, payload type %d, %u frames/packet%s",
         rate_, channels_, payloadType_, perPacket_,
         resample_ ? ", resampled from 16 kHz" : "");
   return true;

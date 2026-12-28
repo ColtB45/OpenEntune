@@ -318,7 +318,7 @@ static void carplay_start(struct link *l) {
     unsigned char b[512];
     const int n = build_carplay_start(l->cp, b, sizeof(b));
     if (n < 0) return;
-    say("%s: CarPlayStartSession [%s]:%u, %s", l->name,
+    sayv("%s: CarPlayStartSession [%s]:%u, %s", l->name,
         l->cp->address ? l->cp->address : "?", l->cp->port,
         l->cp->mac ? l->cp->mac : "?");
     csm_send(l, 0x4301, b, (unsigned)n);
@@ -334,13 +334,13 @@ static void on_message(struct link *l, unsigned id, const unsigned char *p,
     const unsigned char *v;
     if (id != 0x5001 && id != 0xae01 && id != 0x5201 && id != 0x5202 &&
         id != 0x5204)
-        say("%s: <- %04x (%u bytes)", l->name, id, n + 6);
+        sayv("%s: <- %04x (%u bytes)", l->name, id, n + 6);
     switch (id) {
     case 0x1d00:
         send_identification(l);
         break;
     case 0x1d02:
-        say("%s: identification accepted", l->name);
+        sayv("%s: identification accepted", l->name);
         l->identified = 1;
         break;
     case 0x1d03: {
@@ -397,7 +397,7 @@ static void on_message(struct link *l, unsigned id, const unsigned char *p,
         l->failed = 1;
         break;
     case 0xaa05:
-        say("%s: authentication succeeded", l->name);
+        sayv("%s: authentication succeeded", l->name);
         l->authenticated = 1;
         g_authenticated = 1;
         if (!l->started) start_control(l);
@@ -407,7 +407,7 @@ static void on_message(struct link *l, unsigned id, const unsigned char *p,
         const unsigned char *a;
         if ((v = iap2_param_find(p, n, 0, &len)) != 0 &&
             (a = iap2_param_find(v, len, 0, &l2)) != 0 && l2)
-            say("%s: CarPlay available over USB: %s", l->name,
+            sayv("%s: CarPlay available over USB: %s", l->name,
                 a[0] ? "yes" : "no");
         carplay_start(l);
         break;
@@ -500,7 +500,7 @@ static void link_in(struct link *l) {
                     l->peer_window = pl[1] ? pl[1] : 1;
                     l->peer_maxlen = get16(pl + 2);
                     l->peer_acks = pl[9];
-                    say("%s: iPhone link %u outstanding, %u bytes", l->name,
+                    sayv("%s: iPhone link %u outstanding, %u bytes", l->name,
                         pl[1], l->peer_maxlen);
                 }
                 l->last_rx = seq;
@@ -511,7 +511,7 @@ static void link_in(struct link *l) {
                 l->acked = l->in[6];
                 if (!l->normal && l->synced) {
                     l->normal = 1;
-                    say("%s: link up", l->name);
+                    sayv("%s: link up", l->name);
                     cp_step(10, "CarPlay: the iPhone is checking the car");
                 }
             }
@@ -559,7 +559,7 @@ int iap2_run(const struct iap2_io *io, const struct iap2_carplay *cp, int mode) 
         const int n = io->read(io->ctx, b, sizeof(b), 300);
         if (n < 0) {
             if (l->authenticated && l->carplay_sent) break;
-            say("%s: the connection ended", l->name);
+            sayv("%s: the connection ended", l->name);
             break;
         }
         if (n > 0) {
@@ -581,7 +581,7 @@ int iap2_run(const struct iap2_io *io, const struct iap2_carplay *cp, int mode) 
     }
     {
         const int ok = l->authenticated && !l->failed;
-        say("%s: link over%s", l->name, ok ? "" : " (failed)");
+        sayv("%s: link over%s", l->name, ok ? "" : " (failed)");
         free(l);
         return ok ? 0 : -1;
     }

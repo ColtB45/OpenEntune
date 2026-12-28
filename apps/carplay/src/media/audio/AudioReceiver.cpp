@@ -115,7 +115,7 @@ bool AudioReceiver::open(int type, const char *audioType,
   if (controlPort) *controlPort = cp;
   streams_[type - 100] = s;
   s->thread = std::thread([this, s]() { run(s); });
-  cpLog("audio %d (%s): LPCM %u Hz %d ch -> %d Hz, ports %u/%u", type,
+  cpLogv("audio %d (%s): LPCM %u Hz %d ch -> %d Hz, ports %u/%u", type,
         at.c_str(), (unsigned)s->inRate, s->channels, s->outRate, dp, cp);
   return true;
 }
@@ -160,7 +160,7 @@ void AudioReceiver::process(Stream *s, const unsigned char *pkt, unsigned n) {
   if (!frames) return;
   ++s->packets;
   if (s->packets == 1)
-    cpLog("audio %d: first packet, %u bytes, %u frames, RTP payload type %u",
+    cpLogv("audio %d: first packet, %u bytes, %u frames, RTP payload type %u",
           s->type, pcmBytes, frames, pkt[1] & 0x7f);
 
   std::vector<int16_t> out;

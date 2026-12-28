@@ -27,6 +27,7 @@
 #include <unistd.h>
 
 #include "acua_gotfix.h"
+#include "openentune/Logging.h"
 
 #define BOOT_DATA_ID 100u
 #define BOOT_DATA_SIZE 0x400u
@@ -491,10 +492,11 @@ static int cmd_toggle(const struct boot_ops *ops)
 
 int main(int argc, char **argv)
 {
+    openentune_log_init(0);
     struct boot_ops ops;
     const char *cmd;
 
-    dbg_enabled = getenv("ENTUNE_BOOTSLOT_DEBUG") != NULL;
+    dbg_enabled = getenv("ENTUNE_BOOTSLOT_DEBUG") != NULL || openentune_verbose();
     if (dbg_enabled) {
         struct sigaction sa;
         memset(&sa, 0, sizeof(sa));

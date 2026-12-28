@@ -17,11 +17,14 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "openentune/Logging.h"
+
 #include <zlib.h>
 
 #define CHUNK 65536
 
 int main(int argc, char **argv) {
+  openentune_log_init(0);
   if (argc < 2) {
     fprintf(stderr, "usage: b64send <path>\n");
     return 2;

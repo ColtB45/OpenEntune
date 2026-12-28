@@ -7,6 +7,8 @@
 #include <cstdio>
 #include <ctime>
 
+#include "openentune/Logging.h"
+
 namespace openentune {
 namespace carplay {
 
@@ -15,20 +17,33 @@ const char *g_tag = "cp";
 }
 
 void logInit(const char *tag) {
+  openentune_log_init(1);
   if (tag != nullptr && *tag != '\0') g_tag = tag;
   std::setvbuf(stdout, nullptr, _IOFBF, 8192);
 }
 
-void cpLog(const char *fmt, ...) {
+static void cpLogWrite(const char *fmt, va_list ap) {
   struct timespec ts;
   clock_gettime(CLOCK_MONOTONIC, &ts);
   std::fprintf(stdout, "%5ld.%03ld [%s] ", (long)(ts.tv_sec % 100000),
                (long)(ts.tv_nsec / 1000000), g_tag);
+  std::vfprintf(stdout, fmt, ap);
+  std::fputc('\n', stdout);
+}
+
+void cpLog(const char *fmt, ...) {
   va_list ap;
   va_start(ap, fmt);
-  std::vfprintf(stdout, fmt, ap);
+  cpLogWrite(fmt, ap);
   va_end(ap);
-  std::fputc('\n', stdout);
+}
+
+void cpLogv(const char *fmt, ...) {
+  if (!openentune_verbose()) return;
+  va_list ap;
+  va_start(ap, fmt);
+  cpLogWrite(fmt, ap);
+  va_end(ap);
 }
 
 }  // namespace carplay

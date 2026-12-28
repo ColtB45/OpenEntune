@@ -346,7 +346,7 @@ static int stream_tls_setup(struct stream* s, mbedtls_x509_crt* cert, mbedtls_pk
             return -1;
         }
     s->tls = 1;
-    say("tls: %s, %s", mbedtls_ssl_get_version(&s->ssl), mbedtls_ssl_get_ciphersuite(&s->ssl));
+    sayv("tls: %s, %s", mbedtls_ssl_get_version(&s->ssl), mbedtls_ssl_get_ciphersuite(&s->ssl));
     return 0;
 }
 
@@ -598,7 +598,7 @@ static int gen_key(mbedtls_pk_context* k, char* pem, unsigned size)
     if (r)
         tls_error("RSA key", r);
     else
-        say("pair: RSA-2048 key made in %lld ms", ms_now() - t0);
+        sayv("pair: RSA-2048 key made in %lld ms", ms_now() - t0);
     return r ? -1 : 0;
 }
 
@@ -616,7 +616,7 @@ static int stored_key(mbedtls_pk_context* k, const char* name, char* pem, unsign
 {
     if (!get_text(name, pem, size)) {
         if (!mbedtls_pk_parse_key(k, (const unsigned char*)pem, strlen(pem) + 1, 0, 0)) {
-            say("pair: %s from the state directory", name);
+            sayv("pair: %s from the state directory", name);
             return 0;
         }
         say("pair: %s in the state directory cannot be read: a new one", name);
@@ -713,7 +713,7 @@ static int pair(void)
     }
     device_pem[n] = 0;
     tcp_close(s.c);
-    say("pair: making the pair record (two RSA-2048 keys, made once and kept)");
+    sayv("pair: making the pair record (two RSA-2048 keys, made once and kept)");
     if (pair_make(device_pem))
         return -1;
     pem_base64(g_pair.device_cert, dev64, sizeof(dev64));
@@ -726,7 +726,7 @@ static int pair(void)
              "<key>Request</key>\n<string>Pair</string>\n<key>ProtocolVersion</key>\n<string>2</string>\n"
              "<key>PairingOptions</key>\n<dict>\n<key>ExtendedPairingErrors</key>\n<true/>\n</dict>\n",
              dev64, host64, g_pair.host_id, root64, g_pair.buid);
-    say("pair: asking the iPhone (answer \"Trust\" on it, with the passcode if it asks)");
+    sayv("pair: asking the iPhone (answer \"Trust\" on it, with the passcode if it asks)");
     cp_step(STEP_TRUST, "Tap Trust on the iPhone");   /* until the link's stage (cp_iap2.c) */
     until = ms_now() + 120000;
     while (ms_now() < until && !g_stop) {
@@ -736,7 +736,7 @@ static int pair(void)
             break;
         tcp_close(s.c);
         if (!plist_value(g_answer, "Error", value, sizeof(value))) {
-            say("pair: paired");
+            sayv("pair: paired");
             put_text("pair-host-id", g_pair.host_id);
             put_text("pair-buid", g_pair.buid);
             put_text("pair-root-key.pem", g_pair.root_key);
@@ -802,7 +802,7 @@ static int start_session(void)
         if (pair_identity(&g_cert, &g_key) || stream_tls(&g_session, &g_cert, &g_key))
             return -1;
     } else
-        say("lockdown: session without TLS");
+        sayv("lockdown: session without TLS");
     return 0;
 }
 
@@ -833,14 +833,14 @@ int carkit_connect(const struct mux_io* io, struct stream** out)
             if (get32(f) == 0 && n == 20)
                 break;
         }
-        say("mux: version %u", get32(f + 8));
+        sayv("mux: version %u", get32(f + 8));
         v[0] = 7;
         if (mux_send(2, v, 1))
             return -1;
     }
     g_mux.next_port = 1 + (unsigned)(time(0) % 1000) * 16;
     if (pair_load() == 0)
-        say("pair: record from the state directory (HostID %s)", g_pair.host_id);
+        sayv("pair: record from the state directory (HostID %s)", g_pair.host_id);
     else if (pair())
         return -1;
     r = start_session();
@@ -857,7 +857,7 @@ int carkit_connect(const struct mux_io* io, struct stream** out)
         return -1;
     port = (unsigned)atoi(value);
     ssl = plist_value(g_answer, "EnableServiceSSL", value, sizeof(value)) && !strcmp(value, "true");
-    say("carkit: port %u%s", port, ssl ? ", TLS" : "");
+    sayv("carkit: port %u%s", port, ssl ? ", TLS" : "");
     if (ssl && !g_cert.raw.p) {   /* a session without TLS: the identity is still needed here */
         mbedtls_x509_crt_init(&g_cert);
         mbedtls_pk_init(&g_key);
@@ -869,7 +869,7 @@ int carkit_connect(const struct mux_io* io, struct stream** out)
     g_carkit.c = tcp_open(1, port);
     if (!g_carkit.c || (ssl && stream_tls(&g_carkit, &g_cert, &g_key)))
         return -1;
-    say("carkit: connected");
+    sayv("carkit: connected");
     *out = &g_carkit;
     return 0;
 }

@@ -120,7 +120,7 @@ void Session::focusLoop() {
       projected = focusProjected_;
     }
     if (!platform_.connected()) break;
-    cpLog("focus: %s", projected ? "projected" : "native");
+    cpLogv("focus: %s", projected ? "projected" : "native");
     if (projected) {
       const uint32_t seq =
           platform_.videoControl(openentune::ipc::VideoCtrlShow);
@@ -144,7 +144,7 @@ int Session::run(std::atomic<bool> &stop) {
     cpLog("could not connect to openentuned");
     return 1;
   }
-  cpLog("connected to openentuned as cp-app");
+  cpLogv("connected to openentuned as cp-app");
   cpCompatInit();
   g_stop = 0;
   if (stop.load()) g_stop = 1;
@@ -227,7 +227,7 @@ int Session::run(std::atomic<bool> &stop) {
     cp.ncm_interface = link.ncmInterface();
     cp.right_hand_drive = g_opt.right_hand_drive;
     cp.touch_screen = 1;
-    cpLog("CarPlay USB session: address=%s mux_packet=%u ncm_if=%u",
+    cpLogv("CarPlay USB session: address=%s mux_packet=%u ncm_if=%u",
           cp.address ? cp.address : "?", link.muxPacketSize(),
           link.ncmInterface());
 
@@ -238,13 +238,13 @@ int Session::run(std::atomic<bool> &stop) {
       rc = 1;
       break;
     }
-    cpLog("carkit connected; starting wired iAP2");
+    cpLogv("carkit connected; starting wired iAP2");
     struct iap2_io iap2io{};
     iap2io.write = &iap2WriteThunk;
     iap2io.read = &iap2ReadThunk;
     iap2io.ctx = carkit;
     const int linkRc = iap2_run(&iap2io, &cp, IAP2_WIRED);
-    cpLog("iAP2 link ended (rc=%d, authenticated=%d, carplay_started=%d)",
+    cpLogv("iAP2 link ended (rc=%d, authenticated=%d, carplay_started=%d)",
           linkRc, iap2_authenticated(), iap2_carplay_started());
     if (linkRc != 0 && !g_stop && platform_.connected()) rc = 1;
   } while (false);

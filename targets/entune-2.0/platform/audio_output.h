@@ -90,7 +90,7 @@ class AudioOutput {
     if (rate == rate_ && channels == channels_) {
       return;
     }
-    logf("%s: format %d Hz/%d ch -> %d Hz/%d ch", tag_, rate_, channels_,
+    vlogf("%s: format %d Hz/%d ch -> %d Hz/%d ch", tag_, rate_, channels_,
          rate, channels);
     rate_ = rate;
     channels_ = channels;
@@ -167,7 +167,7 @@ class AudioOutput {
     if (strcmp(env, "preferred") == 0) {
       /* QNX's pcmPreferredp aliases card 0 dev 1 (RX-only MCASP2).  Its SW
        * MIX accepts writes but never reaches the speaker/reference path. */
-      logf("%s: AA_AUDIO_DEVICE=preferred points to RX-only card 0 dev 1; "
+      vlogf("%s: AA_AUDIO_DEVICE=preferred points to RX-only card 0 dev 1; "
            "using card 1 dev 1", tag_);
       return;
     }
@@ -285,7 +285,7 @@ class AudioOutput {
     openedRate_ = setup.format.rate > 0 ? setup.format.rate : rate;
     openedChannels_ = setup.format.voices > 0 ? setup.format.voices : channels;
     openEpoch_ = epoch;
-    logf("%s: opened card %d dev %d %d Hz %d ch frag %d frags %d",
+    vlogf("%s: opened card %d dev %d %d Hz %d ch frag %d frags %d",
          tag_, card, dev, openedRate_, openedChannels_, fragBytes_,
          setup.buf.block.frags);
     return true;

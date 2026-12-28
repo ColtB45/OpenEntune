@@ -131,6 +131,7 @@
 #include <aap_protobuf/service/sensorsource/message/SensorType.pb.h>
 #include <aap_protobuf/shared/MessageStatus.pb.h>
 
+#include <openentune/Logging.h>
 #include <openentune/PlatformClient.hpp>
 #include <openentune/IpcProtocol.hpp>
 
@@ -170,8 +171,7 @@ void logf(const char *fmt, ...) {
  * line.  Keep lifecycle and error logging always on; verbose telemetry is
  * opt-in with AA_VERBOSE=1. */
 bool verboseLogging() {
-  static const bool enabled = getenv("AA_VERBOSE") != nullptr;
-  return enabled;
+  return getenv("AA_VERBOSE") != nullptr || openentune_verbose();
 }
 
 void vlogf(const char *fmt, ...) {
@@ -2801,6 +2801,7 @@ static std::shared_ptr<Session> currentSessionForPlatform() {
 }
 
 int main(int argc, char **argv) {
+  openentune_log_init(0);
   if (argc > 1 && strcmp(argv[1], "reset") == 0) {
     return resetStaleAccessory();
   }

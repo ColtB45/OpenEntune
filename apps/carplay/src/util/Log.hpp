@@ -8,6 +8,7 @@ namespace carplay {
 
 void logInit(const char *tag);
 void cpLog(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+void cpLogv(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 
 }  // namespace carplay
 }  // namespace openentune

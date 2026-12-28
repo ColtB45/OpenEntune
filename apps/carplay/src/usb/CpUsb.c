@@ -147,16 +147,16 @@ static int connect_stack(struct usb* u)
     return 0;
 }
 
-/* more than `after` instances within `seconds`, then 50 ms for the rest */
+/* more than `after` instances within `seconds`, then 20 ms for the rest */
 static int wait_for(unsigned after, unsigned seconds)
 {
     unsigned t;
-    for (t = 0; t < seconds * 10 && !g_stop; ++t) {
+    for (t = 0; t < seconds * 40 && !g_stop; ++t) {
         if (count() > after) {
-            usleep(50000);
+            usleep(20000);
             return 0;
         }
-        usleep(100000);
+        usleep(25000);
     }
     return -1;
 }
@@ -269,7 +269,7 @@ static void resume_stock_ipod_stack(void)
     int i;
     for (i = 0; i < g_npaused_peripheral; ++i) {
         if (kill(g_paused_peripheral[i], 0) == 0) {
-            say("usb: resuming stock Entune iPod manager pid %d", (int)g_paused_peripheral[i]);
+            sayv("usb: resuming stock Entune iPod manager pid %d", (int)g_paused_peripheral[i]);
             kill(g_paused_peripheral[i], SIGCONT);
         }
     }
@@ -310,27 +310,27 @@ static void freeze_stock_ipod_stack(void)
                     known = 1;
             if (!known && g_npaused_peripheral < 4 && kill((pid_t)pid, SIGSTOP) == 0) {
                 g_paused_peripheral[g_npaused_peripheral++] = (pid_t)pid;
-                say("usb: pausing stock Entune iPod manager pid %d", (int)pid);
+                sayv("usb: pausing stock Entune iPod manager pid %d", (int)pid);
             }
         } else if (strstr(line, "io-audio") && strstr(line, "-d usb") && strstr(line, "ipod") && n < 8) {
             line[strcspn(line, "\n")] = 0;
-            say("usb: releasing Entune per-device handler: %.160s", line);
+            sayv("usb: releasing Entune per-device handler: %.160s", line);
             pids[n++] = (pid_t)pid;
             kill((pid_t)pid, SIGTERM);
         }
     }
     pclose(f);
-    for (t = 0; t < 2 && n; ++t) {
+    for (t = 0; t < 1 && n; ++t) {
         int alive = 0;
         for (i = 0; i < n; ++i)
             alive |= kill(pids[i], 0) == 0;
         if (!alive)
             break;
-        usleep(50000);
+        usleep(20000);
     }
     for (i = 0; i < n; ++i)
         if (kill(pids[i], 0) == 0) {
-            say("usb: process %d still present after 100 ms: SIGKILL", (int)pids[i]);
+            say("usb: process %d still present after 20 ms: SIGKILL", (int)pids[i]);
             kill(pids[i], SIGKILL);
         }
 }
@@ -358,26 +358,26 @@ static int end_ipod_handlers(unsigned bus, unsigned devno)
             b != bus || d != devno || (pid_t)pid == getpid())
             continue;
         line[strcspn(line, "\n")] = 0;
-        say("usb: releasing Entune per-device handler: %.160s", line);
+        sayv("usb: releasing Entune per-device handler: %.160s", line);
         pids[n++] = (pid_t)pid;
         kill((pid_t)pid, SIGTERM);
     }
     pclose(f);
     /* Give io-audio a short chance to exit cleanly, then kill it. */
-    for (t = 0; t < 2 && n; ++t) {
+    for (t = 0; t < 1 && n; ++t) {
         int alive = 0;
         for (i = 0; i < n; ++i)
             alive |= kill(pids[i], 0) == 0;
         if (!alive)
             break;
-        usleep(50000);
+        usleep(20000);
     }
     for (i = 0; i < n; ++i)
         if (kill(pids[i], 0) == 0) {
-            say("usb: handler %d still present after 100 ms: SIGKILL", (int)pids[i]);
+            say("usb: handler %d still present after 20 ms: SIGKILL", (int)pids[i]);
             kill(pids[i], SIGKILL);
         } else {
-            say("usb: handler %d exited cleanly", (int)pids[i]);
+            sayv("usb: handler %d exited cleanly", (int)pids[i]);
         }
     return n;
 }
@@ -400,7 +400,7 @@ static int carplay_request(struct usbd_device* dev)
                       0, 4, buf, 1);
     rc = usbd_io(urb, pipe, 0, 0, 1000);
     usbd_urb_status(urb, &status, &actual);
-    say("usb: CarPlay request (vendor 0x52): result %d, %u byte(s) back (0x%02x)",
+    sayv("usb: CarPlay request (vendor 0x52): result %d, %u byte(s) back (0x%02x)",
         rc, (unsigned)actual, actual ? (unsigned)buf[0] : 0);
 out:
     if (pipe)
@@ -428,7 +428,7 @@ static int apple_power_on_pipe(struct usbd_pipe* pipe)
     usbd_setup_vendor(urb, URB_DIR_OUT, 0x40, 0x40, 500, 500, buf, 0);
     rc = usbd_io(urb, pipe, 0, 0, 3000);
     usbd_urb_status(urb, &status, &actual);
-    say("usb: Apple power request (vendor 0x40): result %d, %u byte(s) back",
+    sayv("usb: Apple power request (vendor 0x40): result %d, %u byte(s) back",
         rc, (unsigned)actual);
 out:
     if (urb)
@@ -454,7 +454,7 @@ static int open_hid_control_pipe(struct usbd_device* dev, unsigned cfg,
                                             &enode)) != 0; ++k) {
         if ((e->endpoint.bmAttributes & 3) == 0) {
             rc = usbd_open_pipe(dev, e, out);
-            say("usb: HID control endpoint 0x%02x pipe: %s",
+            sayv("usb: HID control endpoint 0x%02x pipe: %s",
                 (unsigned)e->endpoint.bEndpointAddress,
                 rc == EOK ? "open" : strerror(rc));
             return rc == EOK ? 0 : -1;
@@ -549,7 +549,7 @@ static int prepare_ipod_config(struct usb* u, struct usbd_device** devp,
     int rc, tries, released = 0;
 
     if (find_hid_interface(dev, &hid_cfg, &hid_ifc) != 0) {
-        say("usb: no HID configuration found; using configuration 2");
+        sayv("usb: no HID configuration found; using configuration 2");
     }
     {
         struct usbd_pipe* pre_ctrl = 0;
@@ -559,7 +559,7 @@ static int prepare_ipod_config(struct usb* u, struct usbd_device** devp,
             usbd_close_pipe(pre_ctrl);
         }
         if (rc != EOK) {
-            say("usb: retrying Apple power request on default control pipe");
+            sayv("usb: retrying Apple power request on default control pipe");
             rc = apple_set_power(dev);
         }
     }
@@ -674,7 +674,7 @@ static int open_bulk(struct usbd_device* dev, unsigned cfg, unsigned ifc, unsign
     if (rc == EOK)
         rc = usbd_open_pipe(dev, bout, &p_out->pipe);
     if (rc != EOK) {
-        say("usb: interface %u pipes %02x in / %02x out: %s", ifc,
+        sayv("usb: interface %u pipes %02x in / %02x out: %s", ifc,
             bin->endpoint.bEndpointAddress, bout->endpoint.bEndpointAddress,
             strerror(rc));
         return -1;
@@ -830,7 +830,7 @@ static int ncm_open(struct usb* u)
     u->ncm_alt = 1;
     rc = usbd_select_interface(u->ncm_dev, (unsigned char)u->ncm_data, (unsigned char)u->ncm_alt);
     if (rc != EOK) {
-        say("usb: NCM data interface %u alternate %u: %s", u->ncm_data, u->ncm_alt,
+        sayv("usb: NCM data interface %u alternate %u: %s", u->ncm_data, u->ncm_alt,
             strerror(rc));
         return -1;
     }
@@ -866,7 +866,7 @@ int usb_open(struct usb* u, unsigned wait_s)
     freeze_stock_ipod_stack();
     cp_step(STEP_USB_MODE, "CarPlay: switching the iPhone to CarPlay mode");
     if (g_stock_prefrozen)
-        settle(200, 5);   /* stock setup already settled the phone */
+        settle(50, 5);   /* stock setup already settled the phone */
     else
         settle(2000, 15); /* see g_removed: not while it still re-connects */
     g_busy = 0;
@@ -883,7 +883,7 @@ int usb_open(struct usb* u, unsigned wait_s)
                 usleep(100000);
         g_quiet = 0;
         if (dev)
-            say("usb: interface %u free now", (unsigned)used.iface);
+            sayv("usb: interface %u free now", (unsigned)used.iface);
     }
     if (!dev) {
         say(g_busy ? "usb: every interface of the iPhone is held" : "usb: the iPhone did not stay connected");
@@ -1149,7 +1149,7 @@ void usb_close(struct usb* u)
             if (!wait_done(p, 2000))
                 ++left;
         }
-        usleep(100000);
+        usleep(20000);
     }
     if (left)   /* without timers in the stack nothing of ours is left behind in it either way */
         say("usb: %u transfer(s) did not end before the disconnect", left);

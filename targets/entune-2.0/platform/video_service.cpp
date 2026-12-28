@@ -152,7 +152,7 @@ void VideoService::processFrame(Job &job) {
 void VideoService::doShow(const char *why) {
   wantVisible_ = true;
   if (videoStarted_ && video_.ready() && !videoVisible_) {
-    logf("video: showing projection window (%s)", why);
+    vlogf("video: showing projection window (%s)", why);
     if (video_.setVisible(true)) {
       videoVisible_ = true;
     }
@@ -162,7 +162,7 @@ void VideoService::doShow(const char *why) {
 void VideoService::doHide(const char *why) {
   wantVisible_ = false;
   if (videoStarted_ && video_.ready() && videoVisible_) {
-    logf("video: hiding projection window (%s)", why);
+    vlogf("video: hiding projection window (%s)", why);
     if (video_.setVisible(false)) {
       videoVisible_ = false;
     }
@@ -171,7 +171,7 @@ void VideoService::doHide(const char *why) {
 
 void VideoService::doTeardown(const char *why) {
   if (videoStarted_ || video_.ready()) {
-    logf("video: resetting projection pipeline (%s)", why);
+    vlogf("video: resetting projection pipeline (%s)", why);
     video_.shutdown();
   }
   videoStarted_ = false;

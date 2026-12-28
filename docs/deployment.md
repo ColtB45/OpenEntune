@@ -25,8 +25,9 @@ boot payload script `targets/entune-2.0/payload/start_ssh.sh`.  When started:
 * It brings up the ASIX USB Ethernet adapter as `en0` at **`10.1.1.47/24`**.
 * It installs `dropbear`, `dbclient`, `dropbearkey`, `scp`, and `ssh`
   symlinks in `/tmp` pointing to `dropbearmulti`.
-* It ensures `/dev/urandom` exists (`/fs/sd0/random -p -t`) and starts
-  `devc-pty` if needed.
+* It ensures `/dev/urandom` exists and is seeded/readable
+  (`/fs/sd0/random -p -t`, waiting for the device to return bytes) and
+  starts `devc-pty` if needed.
 * It copies authorized keys from next to `start_ssh.sh` first, then
   `/fs/sd0/p6/openentune/ssh/authorized_keys`, `/map/ssh/authorized_keys`, or
   `/fs/U0/ssh/authorized_keys`, to `/tmp/root/.ssh/authorized_keys` (0700
@@ -270,9 +271,13 @@ Create `/fs/sd0/p6/openentune/` (and `openentune/ssh/`) if needed, then copy
 /fs/sd0/p6/openentune/ssh/authorized_keys
 ```
 
-`boot.sh` backgrounds `start_ssh.sh` (first match wins) and then `aa-app`
-(backgrounded).  Keeping the payload in `p6/openentune` survives reboots and USB
-stick removal.
+`boot.sh` starts (or checks) `/fs/sd0/random -p -t` and waits until
+`/dev/urandom` is seeded/readable before backgrounding `start_ssh.sh` (first
+match wins) and `openentuned` (which launches the projection apps).  Logs
+default to stdout/stderr, so the daemon's output follows the stock boot
+console; set `OPENENTUNE_LOG_FILE=<path>` to append to a file and
+`OPENENTUNE_VERBOSE=1` for verbose diagnostics.  Keeping the payload in
+`p6/openentune` survives reboots and USB stick removal.
 
 `/fs/sd0/p6/openentune/openentune.conf` stores the menu settings (currently
 `parked_mode=0|1`, created on the first toggle; default off).  It is not part

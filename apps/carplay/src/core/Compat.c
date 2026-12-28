@@ -3,6 +3,8 @@
  */
 #include "core/Compat.h"
 
+#include "openentune/Logging.h"
+
 #include <errno.h>
 #include <pthread.h>
 #include <stdarg.h>
@@ -53,28 +55,41 @@ void cpCompatInit(void) {
         strcpy(g_opt.car_name, "OpenEntune");
 }
 
-void say(const char *fmt, ...) {
+static void say_va(const char *fmt, va_list ap) {
     struct timespec ts;
-    va_list ap;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     pthread_mutex_lock(&g_log);
     printf("%5ld.%03ld [cp-app] ", (long)(ts.tv_sec % 100000),
            (long)(ts.tv_nsec / 1000000));
-    va_start(ap, fmt);
     vprintf(fmt, ap);
-    va_end(ap);
     putchar('\n');
     pthread_mutex_unlock(&g_log);
 }
 
+void say(const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    say_va(fmt, ap);
+    va_end(ap);
+}
+
+void sayv(const char *fmt, ...) {
+    if (!openentune_verbose()) return;
+    va_list ap;
+    va_start(ap, fmt);
+    say_va(fmt, ap);
+    va_end(ap);
+}
+
 void cp_step(int rank, const char *fmt, ...) {
     (void)rank;
+    if (!openentune_verbose()) return;
     va_list ap;
     char text[160];
     va_start(ap, fmt);
     vsnprintf(text, sizeof(text), fmt, ap);
     va_end(ap);
-    say("step: %s", text);
+    sayv("step: %s", text);
 }
 
 long long ms_now(void) {

@@ -45,7 +45,7 @@ regression still needs a full target/car test.
 | `src/usb/CpUsb.*` | Persistent raw QNX `usbdi` device/pipes for the wired session, adapted from the GPLv3 reference: descriptor scan, direct `0x52` from the current configuration, re-enumeration, config select, full-speed 4096-byte read cap, pending-URB-safe close, and pausing Entune's stock `peripheral.exe` iPod manager only around the `0x52` request (resumed right after, before config select, with `openentuned` disabling stock's post-`0x52` insertion callback for the session) while releasing any per-device `io-audio -d usb ... cap_name=ipod-...` handler. |
 | `src/usb/UsbProbe.*` | Read-only/bench raw USB probe: Apple descriptor dump, exact `0xc0/0x52` request, re-enumeration, config select/reconnect, mux/NCM setup. |
 | `src/transport/UsbLink.*` | Owns `CpUsb`, starts in-process lwIP/NCM, pumps NCM receive blocks, and exposes the mux as lockdown `mux_io` callbacks. |
-| `src/util/Log.*` | Monotonic timestamped logging. |
+| `src/util/Log.*` | Monotonic timestamped logging; defaults to stdout, verbose off, honors `OPENENTUNE_LOG_FILE`/`OPENENTUNE_VERBOSE`. |
 | `src/state/` | Reserved for a pairing-state helper. Pairing/identity state is written only under `/fs/sd0/p6/openentune/carplay/`. |
 
 ## Build

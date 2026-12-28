@@ -10,6 +10,8 @@
 #include <termios.h>
 #include <unistd.h>
 
+#include "openentune/Logging.h"
+
 #define INBUF_SIZE       4096
 #define OUTBUF_SIZE      8192
 #define MAX_INFLATE_SIZE (64U * 1024U * 1024U)
@@ -542,6 +544,7 @@ static int push_b64_byte(dec_state_t *st, uint8_t c, sink_state_t *sk) {
 }
 
 int main(int argc, char **argv) {
+    openentune_log_init(0);
     mode_t mode = 0644;
     int out_fd;
     sink_state_t sk;

@@ -147,7 +147,7 @@ bool SelectorOverlay::ensureWindow() {
   screen_get_context_property_iv(ctx, SCREEN_PROPERTY_DISPLAY_COUNT, &dcount);
   screen_get_context_property_pv(ctx, SCREEN_PROPERTY_DISPLAYS, (void **)&disp);
   if (disp == nullptr) {
-    logf("selector: no display found");
+    vlogf("selector: no display found");
     return false;
   }
   screen_window_t win = nullptr;
@@ -422,7 +422,7 @@ void SelectorOverlay::show(const std::string &status, bool parkedMode) {
   screen_set_window_property_iv((screen_window_t)window_,
                                 SCREEN_PROPERTY_VISIBLE, &vis);
   drawMenu(status_);
-  logf("selector: shown (parked mode %s)", parkedMode_ ? "on" : "off");
+  vlogf("selector: shown (parked mode %s)", parkedMode_ ? "on" : "off");
 }
 
 void SelectorOverlay::hide() {
@@ -449,7 +449,7 @@ void SelectorOverlay::hide() {
   }
   bufferCount_ = 0;
   bufferIndex_ = 0;
-  logf("selector: hidden");
+  vlogf("selector: hidden");
 }
 
 int SelectorOverlay::handleTouch(int x, int y, int action) {

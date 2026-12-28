@@ -132,8 +132,8 @@ additively; the stock UI still receives the same key events.
   stops it.  `touch_diag` is launched with `-k` so it does not register a
   second, unremovable key listener on pno `0x7f04`; `openentuned` keeps
   draining keys on `0x7f02` (an abandoned key pno queue overflows after
-  enough key events and hard-resets the unit).  CarPlay currently launches
-  `cp-app`'s platform shell until its protocol stack is implemented.  Parked Mode toggles a persisted platform
+  enough key events and hard-resets the unit).  CarPlay launches the wired
+  `cp-app` projection client.  Parked Mode toggles a persisted platform
   setting (`/fs/sd0/p6/openentune/openentune.conf`, default off) delivered to
   apps via IPC; for Android Auto it enables synthetic parked sensors on the
   next phone connection (GAL 6.0 is always requested, with automatic 1.6
@@ -226,7 +226,7 @@ real microphone/DCM hardware; see the limitations below.
   `EBUSY`, and finally selects the mux+NCM CarPlay configuration.  If stock
   Entune already selected configuration 2, `cp-app` sends `0x52` directly.
   For a new Apple phone, `openentuned` lets stock `peripheral.exe` finish its
-  native config-2/io-audio setup (`/dev/snd/ipod-BB-DD`), waits 400 ms, then
+  native config-2/io-audio setup (`/dev/snd/ipod-BB-DD`), waits 75 ms, then
   freezes `peripheral.exe` with `SIGSTOP` and disables stock's USB insertion
   callback for the cp-app session.  The toggle is a writable runtime field in
   the live stock/libacua `usbd_connection` callback table (located via
@@ -234,8 +234,9 @@ real microphone/DCM hardware; see the limitations below.
   `/proc/<pid>/as`); stock files and text mappings are untouched.  `cp-app`
   resumes `peripheral.exe` with `SIGCONT` immediately after `0x52`, so stock
   processes removal of the old device and frees its original slot/HID handle,
-  but ignores the post-`0x52` configuration-1 re-enumeration.  `cp-app` then
-  attaches to that config-1 device and selects configuration 6 itself.
+  but ignores the post-`0x52` configuration-1 re-enumeration.  When stock was
+  already frozen after config 2, `cp-app` waits 50 ms before sending `0x52`,
+  then attaches to the config-1 device and selects configuration 6 itself.
   Without this toggle stock inserts a second iPod slot, ignores the eventual
   config-6 unplug because its removal callback only accepts config 1/HID
   events, and leaks the slot, HID handle, and `io-usb` endpoints after two
@@ -268,6 +269,29 @@ In ascending channel-ID order (phones validate the ordering):
 | 8 | Input | Capacitive touchscreen 800×480; keycodes 3, 4, 19, 20, 21, 22, 23, 84, 85, 87, 88, 65536–65543. |
 | 9 | Microphone | 16000 Hz, 16-bit, mono (mandatory channel). |
 | 13 | Media playback status | Playback metadata/status. |
+
+## Logging and random source
+
+All OpenEntune apps and target utilities use the shared
+`framework/include/openentune/Logging.h` convention:
+
+* Logs go to the process's normal stdout/stderr by default (on the persistent
+  boot path that is the QNX console; background launchers may still redirect
+  explicitly, e.g. the USB menu to `/tmp/openentuned.log`).
+* `OPENENTUNE_VERBOSE=1` enables verbose diagnostics.  Verbose logging is off
+  by default; `AA_VERBOSE=1` remains an alias for `aa-app`/`openentuned`
+  video and app diagnostics, and `ENTUNE_BOOTSLOT_DEBUG=1` enables extra
+  boot-slot diagnostics.
+* `OPENENTUNE_LOG_FILE=<path>` redirects logs to that file in append mode
+  (`-` disables redirection).  It is opt-in; no log file is created by
+  default.
+
+QNX 6.5 has no stock `/dev/urandom`.  `boot.sh` and `start_ssh.sh` start
+`/fs/sd0/random -p -t` when needed and wait until the device node exists and
+is seeded/readable (`dd ... count=1`) before launching `openentuned`/Dropbear.
+`/dev/urandom` appears before the random server has collected enough entropy
+and returns `EAGAIN` during that window, which previously made the first
+`cp-app` mbedTLS seed fail and triggered a 2 s launch retry.
 
 ## Known limitations and unresolved items
 

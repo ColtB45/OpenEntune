@@ -119,6 +119,8 @@
 #include <fcntl.h>
 #include <dirent.h>
 
+#include "openentune/Logging.h"
+
 #include <screen/screen.h>
 
 #include "acua_gotfix.h"
@@ -1187,6 +1189,7 @@ static void usage(const char *prog)
 
 int main(int argc, char **argv)
 {
+    openentune_log_init(1);
     struct sigaction sa, st;
     fn_setup    setup;
     fn_getpno   getpno;

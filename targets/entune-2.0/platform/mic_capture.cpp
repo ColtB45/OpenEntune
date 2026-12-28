@@ -182,7 +182,7 @@ bool SoundVoiceIn::ensureBootstrapped() {
   }
   unsigned short pno = getpno_();
   if (pno != kPno) {
-    logf("microphone: SoundVoiceIn GetPno got 0x%04x (wanted 0x%04x)",
+    vlogf("microphone: SoundVoiceIn GetPno got 0x%04x (wanted 0x%04x)",
          pno, kPno);
     return false;
   }
@@ -191,7 +191,7 @@ bool SoundVoiceIn::ensureBootstrapped() {
     logf("microphone: SoundVoiceIn ArtMsg node register failed: %d", r);
     return false;
   }
-  logf("microphone: Sound VoiceIn ready (pno 0x%04x)", kPno);
+  vlogf("microphone: Sound VoiceIn ready (pno 0x%04x)", kPno);
   return true;
 }
 
@@ -375,7 +375,7 @@ void SoundVoiceIn::enableEcnrIfNeeded() {
   }
   unsigned supported = 3;
   if (ecnrIsSupported_ && ecnrIsSupported_(&supported) == 0) {
-    logf("microphone: Sound ECNR supported=%u", supported);
+    vlogf("microphone: Sound ECNR supported=%u", supported);
     if (supported == 3) {
       logf("microphone: Sound ECNR reports unsupported; continuing raw");
       return;
@@ -383,7 +383,7 @@ void SoundVoiceIn::enableEcnrIfNeeded() {
   }
   unsigned mode = 3, param = 3;
   if (ecnrIsEnabled_(&mode, &param) == 0 && mode <= 2 && param <= 2) {
-    logf("microphone: Sound ECNR already enabled (mode=%u param=%u)",
+    vlogf("microphone: Sound ECNR already enabled (mode=%u param=%u)",
          mode, param);
     return;
   }
@@ -398,7 +398,7 @@ void SoundVoiceIn::enableEcnrIfNeeded() {
     param = 3;
     if (ecnrIsEnabled_(&mode, &param) == 0 && mode <= 2 && param <= 2) {
       ecnrEnabledByUs_ = true;
-      logf("microphone: Sound ECNR active (mode=%u param=%u)", mode, param);
+      vlogf("microphone: Sound ECNR active (mode=%u param=%u)", mode, param);
       return;
     }
   }
@@ -414,7 +414,7 @@ void SoundVoiceIn::disableEcnrIfOurs() {
     return;
   }
   int r = ecnrDisable_();
-  logf("microphone: Sound ECNR disable -> %d", r);
+  vlogf("microphone: Sound ECNR disable -> %d", r);
   if (ecnrIsEnabled_) {
     for (int i = 0; i < 40; ++i) {
       usleep(10000);
@@ -501,10 +501,10 @@ bool SoundVoiceIn::doStartCapture() {
 void SoundVoiceIn::doStopCapture() {
   if (listId_ != 0) {
     int r = vinStop_(listId_, devId_, 0, 0);
-    logf("microphone: Sound VoiceIn_Stop -> %d", r);
+    vlogf("microphone: Sound VoiceIn_Stop -> %d", r);
     listId_ = 0;
   }
-  logf("microphone: Sound VoiceIn captured %lu frames", frames_);
+  vlogf("microphone: Sound VoiceIn captured %lu frames", frames_);
   frames_ = 0;
   disableEcnrIfOurs();
   drainRx();
@@ -541,7 +541,7 @@ void SoundVoiceIn::pollMessages(const FrameCallback &callback) {
       callback(buffers_[idx], kBufBytes);
     }
     if (++frames_ == 1) {
-      logf("microphone: Sound VoiceIn first frame (%zu bytes)", kBufBytes);
+      vlogf("microphone: Sound VoiceIn first frame (%zu bytes)", kBufBytes);
     }
     VinDesc desc;
     desc.type = 1;
@@ -617,7 +617,7 @@ class MicCapture {
       }
       useFile_ = true;
       loopFile_ = getenv("AA_MIC_FILE_LOOP") != nullptr;
-      logf("microphone: capture source file '%s'%s", filePath,
+      vlogf("microphone: capture source file '%s'%s", filePath,
            loopFile_ ? " (loop)" : "");
     } else {
       if (!openAlsa()) {
@@ -772,7 +772,7 @@ class MicCapture {
     pcmFd_ = fd;
     card_ = card;
     dev_ = dev;
-    logf("microphone: opened capture card %d dev %d%s %d Hz %d ch frag %d",
+    vlogf("microphone: opened capture card %d dev %d%s %d Hz %d ch frag %d",
          card, dev, usePreferred_ ? " (preferred)" : "",
          setup.format.rate > 0 ? setup.format.rate : rate,
          setup.format.voices > 0 ? setup.format.voices : voices,

@@ -79,8 +79,7 @@ shutdown.
 The Parked Mode row toggles the persisted platform setting delivered to apps
 via `MsgParkedMode` (`PlatformClient::parkedMode()` /
 `setParkedModeCallback()`).  Selecting
-CarPlay launches `cp-app` (currently the platform shell until the stack is
-implemented).
+CarPlay launches the wired `cp-app` projection client.
 A newly attached phone preempts the previous session; the daemon resets the
 old AOAP accessory device, performs the AOAP handshake for the new phone, and
 restarts the projection app.

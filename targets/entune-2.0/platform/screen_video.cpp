@@ -17,6 +17,8 @@
  */
 #include "screen_video.h"
 
+#include "openentune/Logging.h"
+
 #include <errno.h>
 #include <stdint.h>
 #include <stdarg.h>
@@ -64,21 +66,34 @@ UWORD32 numCores() {
 }
 
 bool verboseLogv() {
-  static const bool enabled = getenv("AA_VERBOSE") != nullptr;
+  static const bool enabled =
+      getenv("AA_VERBOSE") != nullptr || openentune_verbose();
   return enabled;
 }
 
-void logv(const char *fmt, ...) {
+static void logvWrite(const char *fmt, va_list ap) {
   char body[1024];
   char line[1100];
-  va_list ap;
-  va_start(ap, fmt);
   vsnprintf(body, sizeof(body), fmt, ap);
-  va_end(ap);
   int n = snprintf(line, sizeof(line), "[video] %s\n", body);
   if (n > 0) {
     (void)!::write(STDERR_FILENO, line, (size_t)n);
   }
+}
+
+void logv(const char *fmt, ...) {
+  va_list ap;
+  va_start(ap, fmt);
+  logvWrite(fmt, ap);
+  va_end(ap);
+}
+
+void vlogv(const char *fmt, ...) {
+  if (!verboseLogv()) return;
+  va_list ap;
+  va_start(ap, fmt);
+  logvWrite(fmt, ap);
+  va_end(ap);
 }
 
 uint64_t nowNs() {
@@ -275,7 +290,7 @@ bool ScreenVideo::init(int width, int height, bool visible) {
     return false;
   }
 
-  logv("ready: %dx%d, zorder %d, %d buffers, %u cores", width_, height_,
+  vlogv("ready: %dx%d, zorder %d, %d buffers, %u cores", width_, height_,
        kZOrder, bufferCount_, (unsigned)numCores());
   return true;
 }
@@ -417,7 +432,7 @@ bool ScreenVideo::decodeHeader() {
   }
 
   headerDone_ = true;
-  logv("stream %dx%d, %d planes (%u/%u/%u bytes)", picWidth_, picHeight_,
+  vlogv("stream %dx%d, %d planes (%u/%u/%u bytes)", picWidth_, picHeight_,
        planeCount_, (unsigned)planeSize_[0], (unsigned)planeSize_[1],
        (unsigned)planeSize_[2]);
   return true;
@@ -560,7 +575,7 @@ void ScreenVideo::decodePending() {
       presentNs_ += t2 - t1;
       ++profileFrames_;
       if (profileFrames_ >= 100) {
-        logv("profile: decode %.2f ms, present %.2f ms "
+        vlogv("profile: decode %.2f ms, present %.2f ms "
              "(convert %.2f, post %.2f) (n=%d)",
              (double)decodeNs_ / 1e6 / profileFrames_,
              (double)presentNs_ / 1e6 / profileFrames_,
@@ -675,7 +690,7 @@ void ScreenVideo::present(const uint8_t *y, const uint8_t *u, const uint8_t *v,
   bufferIndex_ = (idx + 1) % bufferCount_;
   ++frames_;
   if (frames_ == 1 || (verboseLogv() && frames_ % 100 == 0)) {
-    logv("frame %d posted (%dx%d)", frames_, w, h);
+    vlogv("frame %d posted (%dx%d)", frames_, w, h);
   }
 }
 

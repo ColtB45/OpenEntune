@@ -68,7 +68,7 @@ int airplay_identity(void) {
     state_write("airplay-identity", b, (unsigned)strlen(b));
     ed25519_keys(g_seed, g_secret, g_public);
     tohex(g_public_hex, g_public, 32);
-    say("airplay: new identity %s, key %.16s...", g_pairing_id, g_public_hex);
+    sayv("airplay: new identity %s, key %.16s...", g_pairing_id, g_public_hex);
     return 0;
 }
 
@@ -569,7 +569,7 @@ static void pair_setup(struct session *s, const struct airplay_request *q,
             return;
         }
         s->srp_ready = 1;
-        say("airplay: pair-setup M1 -> M2 (SRP in %lld ms)", ms_now() - t0);
+        sayv("airplay: pair-setup M1 -> M2 (SRP in %lld ms)", ms_now() - t0);
         tlv_byte(out, &at, T_STATE, 2);
         {
             const unsigned char *bp = s->srp.B;
@@ -593,7 +593,7 @@ static void pair_setup(struct session *s, const struct airplay_request *q,
             return;
         }
         s->have_K = 1;
-        say("airplay: pair-setup M3 -> M4");
+        sayv("airplay: pair-setup M3 -> M4");
         tlv_byte(out, &at, T_STATE, 4);
         airplay_tlv_put(out, &at, T_PROOF, M2, 64);
     } else if (st[0] == 5) { /* M5 -> M6: Ed25519 identities */
@@ -636,7 +636,7 @@ static void pair_setup(struct session *s, const struct airplay_request *q,
             return;
         }
         pairing_save(id, ltpk);
-        say("airplay: pair-setup M5: iPhone %s paired", id);
+        sayv("airplay: pair-setup M5: iPhone %s paired", id);
         hkdf512(s->K, 64, "Pair-Setup-Accessory-Sign-Salt",
                 "Pair-Setup-Accessory-Sign-Info", sign_key, 32);
         memcpy(msg, sign_key, 32);
@@ -692,7 +692,7 @@ static void pair_verify(struct session *s, const struct airplay_request *q,
         tlv_byte(out, &at, T_STATE, 2);
         airplay_tlv_put(out, &at, T_KEY, s->eph_public, 32);
         airplay_tlv_put(out, &at, T_DATA, data, sn + 16);
-        say("airplay: pair-verify M1 -> M2");
+        sayv("airplay: pair-verify M1 -> M2");
     } else if (st[0] == 3) { /* M3 -> M4 */
         char id[64];
         int idn;
@@ -739,7 +739,7 @@ static void pair_verify(struct session *s, const struct airplay_request *q,
         g_cur = s;
         pthread_mutex_unlock(&g_m);
         tlv_byte(out, &at, T_STATE, 4);
-        say("airplay: pair-verify done: %s, control encrypted", id);
+        sayv("airplay: pair-verify done: %s, control encrypted", id);
     } else {
         tlv_error(a, st[0] + 1u);
         return;
@@ -755,7 +755,7 @@ static void auth_setup(const struct airplay_request *q,
     unsigned certn = 0, sl = 0, dn = 0, i;
     if (q->body_n != 33 || q->body[0] != 1 || acp_cert(&cert, &certn) ||
         !certn) {
-        say("airplay: auth-setup: %u bytes, or no MFi chip", q->body_n);
+        sayv("airplay: auth-setup: %u bytes, or no MFi chip", q->body_n);
         a->status = 400;
         return;
     }
@@ -793,7 +793,7 @@ static void auth_setup(const struct airplay_request *q,
     memcpy(a->body + 40 + certn, enc, sl);
     a->body_n = 40 + certn + sl;
     a->type = "application/octet-stream";
-    say("airplay: auth-setup: MFi certificate and signature sent");
+    sayv("airplay: auth-setup: MFi certificate and signature sent");
 }
 
 /* ---- event connection ---- */
@@ -918,7 +918,7 @@ static void *event_thread(void *arg) {
     pthread_mutex_lock(&g_m);
     s->ev_s = c;
     pthread_mutex_unlock(&g_m);
-    say("airplay: event connection up");
+    sayv("airplay: event connection up");
     while (!s->closing && !g_stop) {
         struct airplay_request q;
         int used = 0;
@@ -959,7 +959,7 @@ static void *event_thread(void *arg) {
         }
         if (used < 0) break;
     }
-    say("airplay: event connection closed");
+    sayv("airplay: event connection closed");
     pthread_mutex_lock(&g_ev_tx);
     pthread_mutex_lock(&g_m);
     s->ev_s = -1;
@@ -1036,7 +1036,7 @@ static void setup_session(struct session *s, const struct bp *d,
     const char *name = bp_text(d, "name");
     const char *model = bp_text(d, "model");
     if (name || model)
-        say("airplay: iPhone \"%s\" (%s)", name ? name : "?", model ? model : "?");
+        sayv("airplay: iPhone \"%s\" (%s)", name ? name : "?", model ? model : "?");
     s->ntp_peer_port = (unsigned short)bp_num_or(d, "timingPort", 0);
     if (s->ev_listen < 0) {
         s->ev_listen = net_tcp_listen(0, &ev_port);
@@ -1064,7 +1064,7 @@ static void setup_session(struct session *s, const struct bp *d,
             if (asked->items[i]->type == BP_STR &&
                 !strcmp(asked->items[i]->s, "viewAreas"))
                 bp_add(features, bp_str("viewAreas"));
-        say("airplay: SETUP session requested %u features, enabled viewAreas%s",
+        sayv("airplay: SETUP session requested %u features, enabled viewAreas%s",
             asked->n, features->n ? "" : " (none)");
     }
     plist_answer(a, answer);
@@ -1107,7 +1107,7 @@ static void setup_streams(struct session *s, const struct bp *list,
                 bp_set(e, "type", bp_int(110));
                 bp_set(e, "dataPort", bp_int(dp));
             }
-            say("airplay: screen stream on port %u", dp);
+            sayv("airplay: screen stream on port %u", dp);
         } else if (type == 100 || type == 101 || type == 102) {
             const char *audio_type = bp_text(st, "audioType");
             const unsigned long long fmt =
@@ -1191,7 +1191,7 @@ static void handle_command(const struct bp *body) {
                 if (bp_num_or(states->items[i], "appStateID", -1) == 1) {
                     const long long mode =
                         bp_num_or(states->items[i], "speechMode", -1);
-                    say("airplay: voice mode %lld", mode);
+                    sayv("airplay: voice mode %lld", mode);
                 }
             }
     } else if (!strcmp(type, "requestViewArea") && params) {
@@ -1215,7 +1215,7 @@ static void handle(struct session *s, const struct airplay_request *q,
             return;
         }
         if (streams && streams->type == BP_ARRAY) {
-            say("airplay: SETUP %u stream(s)", streams->n);
+            sayv("airplay: SETUP %u stream(s)", streams->n);
             setup_streams(s, streams, a);
         } else
             setup_session(s, d, a);
@@ -1223,7 +1223,7 @@ static void handle(struct session *s, const struct airplay_request *q,
         return;
     }
     if (!strcmp(q->method, "RECORD")) {
-        say("airplay: RECORD");
+        sayv("airplay: RECORD");
         return;
     }
     if (!strcmp(q->method, "TEARDOWN")) {
@@ -1246,7 +1246,7 @@ static void handle(struct session *s, const struct airplay_request *q,
     }
     if (strstr(q->path, "/info")) {
         struct bp *info = airplay_build_info_plist();
-        say("airplay: /info (%ux%u, %u fps, touch)", g_opt.width, g_opt.height,
+        sayv("airplay: /info (%ux%u, %u fps, touch)", g_opt.width, g_opt.height,
             g_opt.fps);
         plist_answer(a, info);
         return;
@@ -1261,7 +1261,7 @@ static void handle(struct session *s, const struct airplay_request *q,
         bp_free(bp_dict());
         return;
     }
-    say("airplay: %s %s (%u bytes): answered 200", q->method, q->path,
+    sayv("airplay: %s %s (%u bytes): answered 200", q->method, q->path,
         q->body_n);
 }
 
@@ -1323,7 +1323,7 @@ static void *session_thread(void *arg) {
     unsigned rn = 0, pn = 0;
     int used = 0;
     char peer[80];
-    say("airplay: connection from %s", net_text(&s->peer, peer, sizeof(peer)));
+    sayv("airplay: connection from %s", net_text(&s->peer, peer, sizeof(peer)));
     pthread_mutex_lock(&g_m);
     ++g_sessions;
     ++g_open;
@@ -1337,7 +1337,7 @@ static void *session_thread(void *arg) {
                                1000);
         if (r == -2) continue;
         if (r <= 0) {
-            say("airplay: iPhone closed the connection");
+            sayv("airplay: iPhone closed the connection");
             break;
         }
         if (s->encrypted) {
@@ -1375,7 +1375,7 @@ static void *session_thread(void *arg) {
     pthread_mutex_unlock(&g_m);
     mbedtls_platform_zeroize(s, sizeof(*s));
     free(s);
-    say("airplay: session over");
+    sayv("airplay: session over");
     return 0;
 }
 
@@ -1425,7 +1425,7 @@ int airplay_start(unsigned short port, const struct airplay_hooks *hooks) {
     if (pthread_create(&t, 0, listen_thread, 0)) return -1;
     pthread_detach(t);
     srp_ahead();
-    say("airplay: listening on port %u (GPLv3 wired receiver)", bound);
+    sayv("airplay: listening on port %u (GPLv3 wired receiver)", bound);
     return 0;
 }
 

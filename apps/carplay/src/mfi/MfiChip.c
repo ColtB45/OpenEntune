@@ -191,7 +191,7 @@ static int open_locked(void) {
         power_off_locked();
         return -1;
     }
-    say("mfi: chip version 0x%02x, firmware 0x%02x, protocol %u.%u", g_version[0],
+    sayv("mfi: chip version 0x%02x, firmware 0x%02x, protocol %u.%u", g_version[0],
         g_version[1], g_version[2], g_version[3]);
     return 0;
 }
@@ -238,7 +238,7 @@ static int read_cert_locked(void) {
     }
     for (i = 0; i < total; ++i) h = (h ^ g_cert[i]) * 16777619u;
     g_certn = total;
-    say("mfi: certificate %u bytes, check %08x", g_certn, h);
+    sayv("mfi: certificate %u bytes, check %08x", g_certn, h);
     return 0;
 }
 
@@ -273,8 +273,8 @@ static int sign_once_locked(const unsigned char *challenge, unsigned clen,
         say("mfi: auth start failed");
         return -1;
     }
-    for (i = 0; i < 250; ++i) {
-        sleep_ms_local(20);
+    for (i = 0; i < 1000; ++i) {
+        sleep_ms_local(5);
         if (i2c_read_locked(kRegAuthCtrl, b, 1) == 0) {
             status = b[0];
             if ((status & 0x70) == 0x10 || (status & 0x80)) break;
@@ -332,7 +332,7 @@ int acp_sign(const unsigned char *challenge, unsigned clen,
         prevn = *slen;
     }
     if (!r)
-        say("mfi: signed %u bytes in %lld ms, %u status reads, %s", clen,
+        sayv("mfi: signed %u bytes in %lld ms, %u status reads, %s", clen,
             ms_now() - t0, reads,
             fit > 0 ? "verified against certificate"
                     : fit < 0 ? "not verified" : "does NOT fit certificate");

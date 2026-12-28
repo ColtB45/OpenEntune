@@ -1,12 +1,15 @@
 #include "platform_log.h"
 
+#include "openentune/Logging.h"
+
 #include <pthread.h>
 #include <cstdio>
 #include <fcntl.h>
 #include <unistd.h>
 
-void logf(const char *fmt, ...) {
-  static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t g_logMutex = PTHREAD_MUTEX_INITIALIZER;
+
+static void logWrite(const char *fmt, va_list ap) {
   /* Never let a congested serial console block key/touch threads. */
   static bool nonblockInit = []() {
     int flags = fcntl(STDERR_FILENO, F_GETFL, 0);
@@ -17,17 +20,28 @@ void logf(const char *fmt, ...) {
   }();
   (void)nonblockInit;
   char buffer[1024];
-  va_list ap;
-
-  va_start(ap, fmt);
   vsnprintf(buffer, sizeof(buffer), fmt, ap);
-  va_end(ap);
 
   char line[1100];
   int n = snprintf(line, sizeof(line), "[openentune] %s\n", buffer);
-  pthread_mutex_lock(&mutex);
+  pthread_mutex_lock(&g_logMutex);
   if (n > 0) {
     (void)!::write(STDERR_FILENO, line, (size_t)n);
   }
-  pthread_mutex_unlock(&mutex);
+  pthread_mutex_unlock(&g_logMutex);
+}
+
+void logf(const char *fmt, ...) {
+  va_list ap;
+  va_start(ap, fmt);
+  logWrite(fmt, ap);
+  va_end(ap);
+}
+
+void vlogf(const char *fmt, ...) {
+  if (!openentune_verbose()) return;
+  va_list ap;
+  va_start(ap, fmt);
+  logWrite(fmt, ap);
+  va_end(ap);
 }

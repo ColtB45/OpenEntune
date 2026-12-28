@@ -339,7 +339,7 @@ class AcuaTouchSource
       detach_.store(false);
       wantAttach_ = true;
     }
-    logf("touch: arming ACUA listener");
+    vlogf("touch: arming ACUA listener");
     cv_.notify_all();
   }
 
@@ -413,7 +413,7 @@ class AcuaTouchSource
   }
 
   void threadLoop() {
-    logf("touch: starting ACUA listener service");
+    vlogf("touch: starting ACUA listener service");
 
     bool ok = guarded("bootstrap", [this]() { bootstrap(); });
     if (!ok || !ready_) {
@@ -458,7 +458,7 @@ class AcuaTouchSource
   }
 
   void runSession() {
-    logf("touch: starting ACUA listener on pno 0x%04x", kAcuaPno);
+    vlogf("touch: starting ACUA listener on pno 0x%04x", kAcuaPno);
     registered_ = false;
     haveSnap_ = false;
     snapCount_ = 0;
@@ -488,7 +488,7 @@ class AcuaTouchSource
       cleanup(true);
       return;
     }
-    logf("touch: register(0x%04x, 20, 800, 480) -> %d", kAcuaPno, rc);
+    vlogf("touch: register(0x%04x, 20, 800, 480) -> %d", kAcuaPno, rc);
     if (rc != 0) {
       if (rc == -5) {
         logf("touch: registration table full (-5); restoring native touch");
@@ -501,7 +501,7 @@ class AcuaTouchSource
       return;
     }
     registered_ = true;
-    logf("touch: registered; listening for panel touches");
+    vlogf("touch: registered; listening for panel touches");
 
     unsigned char buf[kAcuaRcvSize];
     /* ACUA pno queues outlive listener detach/process restarts.  Discard
@@ -520,7 +520,7 @@ class AcuaTouchSource
       ++drained;
     }
     if (drained > 0) {
-      logf("touch: drained %d stale queued message(s)", drained);
+      vlogf("touch: drained %d stale queued message(s)", drained);
     }
     while (!detach_.load() && !quit_.load()) {
       int r = 0;
@@ -591,12 +591,12 @@ class AcuaTouchSource
     }
 
     int r = setup_();
-    logf("touch: SetupMM21API -> %d", r);
+    vlogf("touch: SetupMM21API -> %d", r);
     r = setinfo_(kAcuaPno, (unsigned)getpid(),
                  (unsigned)pthread_self(), 0);
-    logf("touch: SetThreadInfo -> %d", r);
+    vlogf("touch: SetThreadInfo -> %d", r);
     unsigned short pno = getpno_();
-    logf("touch: GetPno -> 0x%04x (requested 0x%04x)", pno, kAcuaPno);
+    vlogf("touch: GetPno -> 0x%04x (requested 0x%04x)", pno, kAcuaPno);
     if (pno != kAcuaPno) {
       logf("touch: _sys_GetPno did not accept 0x%04x; stopping", kAcuaPno);
       return;
@@ -605,7 +605,7 @@ class AcuaTouchSource
 
     if (regnode_) {
       r = regnode_(pno_, (int)getpid(), (int)pthread_self());
-      logf("touch: ArtMsg_RegisterNode_mm21 -> %d", r);
+      vlogf("touch: ArtMsg_RegisterNode_mm21 -> %d", r);
     } else {
       logf("touch: ArtMsg_RegisterNode_mm21 unavailable");
     }
@@ -640,7 +640,7 @@ class AcuaTouchSource
         break;
       }
       if (removed > 0) {
-        logf("touch: drained %d stale entry(ies) for pno 0x%04x", removed,
+        vlogf("touch: drained %d stale entry(ies) for pno 0x%04x", removed,
              op);
       }
     }
@@ -671,11 +671,11 @@ class AcuaTouchSource
     snapCount_ = n;
     haveSnap_ = true;
 
-    logf("touch: takeover: vehicle.exe pid %d, %d listener entries", pid, n);
+    vlogf("touch: takeover: vehicle.exe pid %d, %d listener entries", pid, n);
     if (snapWrite(pid, snap_, n) != 0) {
       logf("touch: WARNING cannot write %s", kAcuaSnapPath);
     } else {
-      logf("touch: snapshot saved to %s", kAcuaSnapPath);
+      vlogf("touch: snapshot saved to %s", kAcuaSnapPath);
     }
 
     unsigned short done[kAcuaRegMax];
@@ -702,7 +702,7 @@ class AcuaTouchSource
           })) {
         return;
       }
-      logf("touch: takeover unregister 0x%04x -> %d", op, r);
+      vlogf("touch: takeover unregister 0x%04x -> %d", op, r);
       if (r == 0) {
         for (int k = 0; k < n; ++k) {
           if (snap_[k].pno == op && snap_[k].group == kAcuaCmdTouch) {
@@ -721,9 +721,9 @@ class AcuaTouchSource
           ++left;
         }
       }
-      logf("touch: %d native touch listener(s) left", left);
+      vlogf("touch: %d native touch listener(s) left", left);
     }
-    logf("touch: native UI touch is OFF while phone projects");
+    vlogf("touch: native UI touch is OFF while phone projects");
   }
 
   void cleanup(bool restore) {
@@ -733,7 +733,7 @@ class AcuaTouchSource
               unreg_(pno_);
             }
           })) {
-        logf("touch: unregistered 0x%04x", pno_);
+        vlogf("touch: unregistered 0x%04x", pno_);
       }
       registered_ = false;
     }
@@ -877,7 +877,7 @@ class AcuaTouchSource
         ++ok;
       } else {
         ++bad;
-        logf("touch: restore 0x%04x group 0x%08x -> %d", snap_[i].pno,
+        vlogf("touch: restore 0x%04x group 0x%08x -> %d", snap_[i].pno,
              snap_[i].group, r);
       }
     }
@@ -1033,7 +1033,7 @@ class AcuaKeySource {
   }
 
   void threadLoop() {
-    logf("keys: starting ACUA key listener service on pno 0x%04x", kPno);
+    vlogf("keys: starting ACUA key listener service on pno 0x%04x", kPno);
     if (!guarded("bootstrap", [this]() { bootstrap(); }) || !ready_) {
       logf("keys: ACUA key service unavailable; HOME key disabled");
       return;
@@ -1110,11 +1110,11 @@ class AcuaKeySource {
     }
 
     int r = setup_();
-    logf("keys: SetupMM21API -> %d", r);
+    vlogf("keys: SetupMM21API -> %d", r);
     r = setinfo_(kPno, (unsigned)getpid(), (unsigned)pthread_self(), 0);
-    logf("keys: SetThreadInfo -> %d", r);
+    vlogf("keys: SetThreadInfo -> %d", r);
     unsigned short pno = getpno_();
-    logf("keys: GetPno -> 0x%04x (requested 0x%04x)", pno, kPno);
+    vlogf("keys: GetPno -> 0x%04x (requested 0x%04x)", pno, kPno);
     if (pno != kPno) {
       logf("keys: _sys_GetPno did not accept 0x%04x; stopping", kPno);
       return;
@@ -1123,7 +1123,7 @@ class AcuaKeySource {
 
     if (regnode_) {
       r = regnode_(pno_, (int)getpid(), (int)pthread_self());
-      logf("keys: ArtMsg_RegisterNode_mm21 -> %d", r);
+      vlogf("keys: ArtMsg_RegisterNode_mm21 -> %d", r);
     } else {
       logf("keys: ArtMsg_RegisterNode_mm21 unavailable");
     }
@@ -1149,7 +1149,7 @@ class AcuaKeySource {
         })) {
       return false;
     }
-    logf("keys: register 0x%04x -> %d", pno_, r);
+    vlogf("keys: register 0x%04x -> %d", pno_, r);
     if (r == 0) {
       return true;
     }
@@ -1194,9 +1194,9 @@ class AcuaKeySource {
     for (int bit = 0; bit < 64; ++bit) {
       if (mask & (1ULL << bit)) {
         if (bit == kHomeBit) {
-          logf("keys: HOME press");
+          vlogf("keys: HOME press");
         } else if (bit == kAppsBit) {
-          logf("keys: APPS press");
+          vlogf("keys: APPS press");
         }
         if (onKeyPress_) {
           onKeyPress_(bit);

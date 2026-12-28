@@ -40,6 +40,7 @@
 #include <libusb.h>
 
 #include "openentune/IpcProtocol.hpp"
+#include "openentune/Logging.h"
 #include "acua_input.h"
 #include "audio_output.h"
 #include "mic_capture.h"
@@ -73,8 +74,8 @@ constexpr unsigned kIpodStockConnPtrAddr = 0x117ca0u;
 constexpr unsigned kIpodStockFuncsOffset = 0x58u;
 constexpr uint32_t kIpodStockInsertCb = 0x0010d700u;
 constexpr uint32_t kIpodStockRemoveCb = 0x0010d678u;
-constexpr int kHandlerTermGraceTicks = 2;   /* 2 x 50 ms */
-constexpr int kHandlerTermStepMs = 50;
+constexpr int kHandlerTermGraceTicks = 1;   /* 1 x 20 ms */
+constexpr int kHandlerTermStepMs = 20;
 
 pid_t g_peripheralPid = -1;
 
@@ -155,7 +156,7 @@ void setEntuneIpodInsertEnabled(bool enabled) {
   }
   close(fd);
   if (ok) {
-    logf("usb: %s stock iPod insert callback (peripheral pid %d)",
+    vlogf("usb: %s stock iPod insert callback (peripheral pid %d)",
          enabled ? "enabled" : "disabled", (int)pid);
   } else {
     logf("usb: failed to %s stock iPod insert callback (peripheral pid %d): %s",
@@ -178,7 +179,7 @@ void resumeEntunePeripheral() {
 void freezeEntunePeripheral() {
   pid_t pid = findEntunePeripheralPid();
   if (pid > 0 && kill(pid, SIGSTOP) == 0) {
-    logf("usb: freezing stock peripheral.exe pid %d for CarPlay handoff",
+    vlogf("usb: freezing stock peripheral.exe pid %d for CarPlay handoff",
          (int)pid);
   }
 }
@@ -201,7 +202,7 @@ void releaseEntuneIpodAudioHandlers() {
     unsigned pid = 0;
     if (sscanf(line, "%u", &pid) != 1 || (pid_t)pid == getpid()) continue;
     line[strcspn(line, "\n")] = 0;
-    logf("usb: releasing Entune per-device handler: %.160s", line);
+    vlogf("usb: releasing Entune per-device handler: %.160s", line);
     pids[n++] = (pid_t)pid;
     kill((pid_t)pid, SIGTERM);
   }
@@ -218,7 +219,7 @@ void releaseEntuneIpodAudioHandlers() {
            kHandlerTermGraceTicks * kHandlerTermStepMs);
       kill(pids[i], SIGKILL);
     } else {
-      logf("usb: handler %d exited cleanly", (int)pids[i]);
+      vlogf("usb: handler %d exited cleanly", (int)pids[i]);
     }
   }
 }
@@ -579,13 +580,13 @@ class AppHost {
       return false;
     }
     touchDiagPid_ = pid;
-    logf("selector: launched touch_diag pid %d", (int)pid);
+    vlogf("selector: launched touch_diag pid %d", (int)pid);
     return true;
   }
 
   void killTouchDiag() {
     if (touchDiagPid_ > 0) {
-      logf("selector: stopping touch_diag pid %d", (int)touchDiagPid_);
+      vlogf("selector: stopping touch_diag pid %d", (int)touchDiagPid_);
       kill(touchDiagPid_, SIGTERM);
     }
   }
@@ -593,7 +594,7 @@ class AppHost {
   void poll() {
     if (ctx_ == nullptr) return;
     auto now = std::chrono::steady_clock::now();
-    const auto pollInterval = stockWaitActive_ ? std::chrono::milliseconds(50)
+    const auto pollInterval = stockWaitActive_ ? std::chrono::milliseconds(25)
                                                 : std::chrono::milliseconds(100);
     if (now - lastPoll_ < pollInterval) {
       reapChildren();
@@ -656,7 +657,7 @@ class AppHost {
                         restartAt_ - now)
                         .count();
           if (ms < 0) ms = 0;
-          logf("usb: Apple device %04x:%04x re-enumerated during CarPlay retry; %lld ms left",
+          vlogf("usb: Apple device %04x:%04x re-enumerated during CarPlay retry; %lld ms left",
                d.vid, d.pid, (long long)ms);
           continue;
         }
@@ -674,11 +675,11 @@ class AppHost {
         }
         if (childIsCp() && (activeKey_.empty() || sameBus)) {
           activeKey_ = d.key;
-          logf("usb: Apple device %04x:%04x re-enumerated; keeping cp-app pid %d",
+          vlogf("usb: Apple device %04x:%04x re-enumerated; keeping cp-app pid %d",
                d.vid, d.pid, (int)child_);
           continue;
         }
-        logf("usb: new Apple phone %04x:%04x at %u:%u -> preempting active session",
+        vlogf("usb: new Apple phone %04x:%04x at %u:%u -> preempting active session",
              d.vid, d.pid, d.bus, d.addr);
         const bool stoppedChild = stopChild();
         cpFailures_ = 0;
@@ -698,19 +699,19 @@ class AppHost {
         stockWaitReadyAt_ = {};
         stockWaitDeadline_ =
             std::chrono::steady_clock::now() + std::chrono::seconds(3);
-        logf("usb: waiting for stock Entune iPod setup on %u:%u",
+        vlogf("usb: waiting for stock Entune iPod setup on %u:%u",
              d.bus, d.addr);
         continue;
       }
       if (expectAccessory_ && isAccessoryAndroid(d.vid, d.pid)) {
         expectAccessory_ = false;
         activeKey_ = d.key;
-        logf("usb: selected accessory phone %s", d.key.c_str());
+        vlogf("usb: selected accessory phone %s", d.key.c_str());
         launchAa();
         continue;
       }
       if (now < ignoreNormalUntil_ && !isAccessoryAndroid(d.vid, d.pid)) {
-        logf("usb: ignoring normal phone %04x:%04x during preempt settle",
+        vlogf("usb: ignoring normal phone %04x:%04x during preempt settle",
              d.vid, d.pid);
         continue;
       }
@@ -720,7 +721,7 @@ class AppHost {
         continue;
       }
       /* A newly attached phone always preempts the current session. */
-      logf("usb: new phone %04x:%04x at %u:%u -> preempting active session",
+      vlogf("usb: new phone %04x:%04x at %u:%u -> preempting active session",
            d.vid, d.pid, d.bus, d.addr);
       stopChild();
       usleep(150000);
@@ -729,7 +730,7 @@ class AppHost {
         ignoreNormalUntil_ = now + std::chrono::seconds(3);
         activeKey_ = d.key;
         expectAccessory_ = false;
-        logf("usb: selected accessory phone %s", d.key.c_str());
+        vlogf("usb: selected accessory phone %s", d.key.c_str());
         launchAa();
       } else {
         resetOtherAccessories(d.key, d.key); /* all old accessories */
@@ -738,7 +739,7 @@ class AppHost {
         if (ok) {
           expectAccessory_ = true;
           activeKey_.clear();
-          logf("usb: AOAP handshake sent to %04x:%04x; waiting for accessory mode",
+          vlogf("usb: AOAP handshake sent to %04x:%04x; waiting for accessory mode",
                d.vid, d.pid);
         } else {
           logf("usb: AOAP handshake failed for %04x:%04x", d.vid, d.pid);
@@ -752,11 +753,11 @@ class AppHost {
     for (auto it = seen_.begin(); it != seen_.end();) {
       if (currentKeys.count(*it) == 0) {
         if (stockWaitActive_ && *it == stockWaitKey_) {
-          logf("usb: phone removed while waiting for stock Entune iPod setup");
+          vlogf("usb: phone removed while waiting for stock Entune iPod setup");
           stockWaitActive_ = false;
         }
         if (*it == activeKey_) {
-          logf("usb: active phone removed");
+          vlogf("usb: active phone removed");
           activeKey_.clear();
         }
         it = seen_.erase(it);
@@ -776,13 +777,13 @@ class AppHost {
                  stockWaitBus_ & 0xffu, stockWaitAddr_ & 0xffu);
         if (stockWaitReadyAt_.time_since_epoch().count() == 0) {
           stockWaitReadyAt_ = stockNow;
-          logf("usb: stock Entune iPod setup ready (%s); letting handler finish",
+          vlogf("usb: stock Entune iPod setup ready (%s); letting handler finish",
                path);
         }
-        if (stockNow - stockWaitReadyAt_ >= std::chrono::milliseconds(150)) {
+        if (stockNow - stockWaitReadyAt_ >= std::chrono::milliseconds(75)) {
           stockWaitActive_ = false;
           stockWaitReadyAt_ = {};
-          logf("usb: freezing for CarPlay handoff after stock iPod setup");
+          vlogf("usb: freezing for CarPlay handoff after stock iPod setup");
           freezeEntunePeripheral();
           launchCp(true);
         }
@@ -828,7 +829,7 @@ class AppHost {
             now - lastFailedAt_ < std::chrono::seconds(2)) {
           continue;
         }
-        logf("usb: handshaking normal phone %04x:%04x at %u:%u",
+        vlogf("usb: handshaking normal phone %04x:%04x at %u:%u",
              d.vid, d.pid, d.bus, d.addr);
         stopChild();
         usleep(150000);
@@ -837,7 +838,7 @@ class AppHost {
         if (handshakeAoap(deviceByKey(refs, d.key))) {
           expectAccessory_ = true;
           activeKey_.clear();
-          logf("usb: AOAP handshake sent; waiting for accessory mode");
+          vlogf("usb: AOAP handshake sent; waiting for accessory mode");
         } else {
           lastFailedKey_ = d.key;
           lastFailedAt_ = now;
@@ -881,7 +882,7 @@ class AppHost {
   void clearCpRetry(const char* why) {
     if (cpFailures_ != 0 || cpBlocked_ ||
         (needRestart_ && restartKind_ == ChildCP)) {
-      logf("usb: %s: clearing CarPlay retry state", why);
+      vlogf("usb: %s: clearing CarPlay retry state", why);
     }
     cpFailures_ = 0;
     cpBlocked_ = false;
@@ -897,7 +898,7 @@ class AppHost {
       pid_t r = waitpid(touchDiagPid_, &status, WNOHANG);
       if (r == touchDiagPid_) {
         touchDiagPid_ = -1;
-        logf("selector: touch_diag exited (status 0x%x)", status);
+        vlogf("selector: touch_diag exited (status 0x%x)", status);
         if (onTouchDiagExit) {
           onTouchDiagExit();
         }
@@ -910,7 +911,7 @@ class AppHost {
         const ChildKind kind = childKind_;
         const auto now = std::chrono::steady_clock::now();
         const auto runtime = now - childStartedAt_;
-        logf("app: %s exited (status 0x%x)",
+        vlogf("app: %s exited (status 0x%x)",
              kind == ChildCP ? "cp-app" : "aa-app", status);
         child_ = -1;
         childKind_ = ChildNone;
@@ -984,7 +985,7 @@ class AppHost {
       libusb_device_handle *h = nullptr;
       if (libusb_open(list[i], &h) == 0 && h != nullptr) {
         int r = libusb_reset_device(h);
-        logf("usb: reset old accessory %s -> %d", key.c_str(), r);
+        vlogf("usb: reset old accessory %s -> %d", key.c_str(), r);
         libusb_close(h);
       }
     }
@@ -1106,7 +1107,7 @@ class AppHost {
     childStartedAt_ = std::chrono::steady_clock::now();
     needRestart_ = false;
     restartKind_ = ChildNone;
-    logf("app: launched %s pid %d", appId, (int)pid);
+    vlogf("app: launched %s pid %d", appId, (int)pid);
   }
 
   void launchAa() {
@@ -1233,7 +1234,7 @@ class Server {
           updateTouchRoute();
         }
         nextAppPoll = std::chrono::steady_clock::now() +
-                      std::chrono::milliseconds(app_.wantsFastPoll() ? 50 : 100);
+                      std::chrono::milliseconds(app_.wantsFastPoll() ? 25 : 100);
       }
 
       fd_set rfds;
@@ -1363,13 +1364,13 @@ class Server {
           }
         }
         if (old) {
-          logf("app: preempting previous app connection");
+          vlogf("app: preempting previous app connection");
           old->shutdown();
         }
         if (old) {
           resetPlatformForClient();
         }
-        logf("app: client connected: %s (pid %u)", hello.app, hello.pid);
+        vlogf("app: client connected: %s (pid %u)", hello.app, hello.pid);
         ParkedMode parked;
         {
           std::lock_guard<std::mutex> lock(stateMutex_);
@@ -1393,7 +1394,7 @@ class Server {
           projecting_ = st.active != 0;
         }
         if (was != projecting_) {
-          logf("session: projection %s",
+          vlogf("session: projection %s",
                projecting_ ? "active" : "suspended");
         }
         break;
@@ -1519,7 +1520,7 @@ class Server {
       }
     }
     if (wasActive) {
-      logf("app: client disconnected");
+      vlogf("app: client disconnected");
       resetPlatformForClient();
       updateTouchRoute();
     }
@@ -1541,12 +1542,12 @@ class Server {
         handleTouch(x, y, action);
       });
       touchAttached_ = true;
-      logf("touch: listener attached (%s)",
+      vlogf("touch: listener attached (%s)",
            selectorOpen_ ? "selector" : "projection");
     } else {
       acua_.detachTouch();
       touchAttached_ = false;
-      logf("touch: listener detached; native touch restored");
+      vlogf("touch: listener detached; native touch restored");
     }
   }
 
@@ -1597,10 +1598,10 @@ class Server {
       }
       if (app_.touchDiagRunning()) {
         if (doublePress) {
-          logf("keys: HOME double press -> stopping touch_diag");
+          vlogf("keys: HOME double press -> stopping touch_diag");
           app_.killTouchDiag();
         } else {
-          logf("keys: HOME press ignored (touch_diag active)");
+          vlogf("keys: HOME press ignored (touch_diag active)");
         }
         return;
       }
@@ -1608,7 +1609,7 @@ class Server {
        * focus behavior. */
       closeSelectorIfOpen();
       if (doublePress) {
-        logf("keys: HOME double press -> requesting projected focus");
+        vlogf("keys: HOME double press -> requesting projected focus");
         sendToActive(MsgFocusProjected, 0, nullptr, 0);
       } else {
         bool proj = false;
@@ -1617,10 +1618,10 @@ class Server {
           proj = activeConn_ && projecting_;
         }
         if (proj) {
-          logf("keys: HOME press -> requesting native focus");
+          vlogf("keys: HOME press -> requesting native focus");
           sendToActive(MsgFocusNative, 0, nullptr, 0);
         } else {
-          logf("keys: HOME press ignored (native UI already active)");
+          vlogf("keys: HOME press ignored (native UI already active)");
         }
       }
       return;
@@ -1727,9 +1728,9 @@ class Server {
         (void)wasOpen;
         if (app_.childIsAa() || !app_.childIsCp()) {
           sendToActive(MsgFocusProjected, 0, nullptr, 0);
-          logf("selector: selected Android Auto");
+          vlogf("selector: selected Android Auto");
         } else if (app_.selectAndroidAuto()) {
-          logf("selector: selected Android Auto");
+          vlogf("selector: selected Android Auto");
         } else {
           logf("selector: aa-app not available");
         }
@@ -1739,7 +1740,7 @@ class Server {
         if (app_.childIsCp()) {
           sendToActive(MsgFocusProjected, 0, nullptr, 0);
         } else if (app_.selectCarPlay()) {
-          logf("selector: selected CarPlay");
+          vlogf("selector: selected CarPlay");
         } else {
           logf("selector: cp-app not available");
         }
@@ -1761,12 +1762,12 @@ class Server {
         ParkedMode msg;
         msg.enabled = enabled ? 1u : 0u;
         sendToActive(MsgParkedMode, 0, &msg, sizeof(msg));
-        logf("selector: parked mode %s", enabled ? "on" : "off");
+        vlogf("selector: parked mode %s", enabled ? "on" : "off");
         if (isSelectorOpen()) {
           selector_.show(selectorStatus(), enabled);
         }
       } else if (action == ActionReboot) {
-        logf("selector: reboot requested");
+        vlogf("selector: reboot requested");
         closeSelectorIfOpen();
         g_rebootRequested.store(true);
         g_running.store(false);
@@ -1802,7 +1803,7 @@ class Server {
       std::lock_guard<std::mutex> lock(stateMutex_);
       parkedMode_ = enabled;
     }
-    logf("settings: parked mode %s (%s)", enabled ? "on" : "off", path.c_str());
+    vlogf("settings: parked mode %s (%s)", enabled ? "on" : "off", path.c_str());
   }
 
   void saveParkedMode(bool enabled) {
@@ -1815,7 +1816,7 @@ class Server {
     bool ok = fprintf(f, "parked_mode=%d\n", enabled ? 1 : 0) > 0;
     ok = (fflush(f) == 0) && ok;
     if (fclose(f) != 0) ok = false;
-    logf("settings: %s parked_mode=%d", ok ? "saved" : "write failed",
+    vlogf("settings: %s parked_mode=%d", ok ? "saved" : "write failed",
          enabled ? 1 : 0);
   }
 
@@ -1862,6 +1863,7 @@ Server *g_server = nullptr;
 int main(int argc, char **argv) {
   (void)argc;
   (void)argv;
+  openentune_log_init(0);
   signal(SIGINT, onSignal);
   signal(SIGTERM, onSignal);
   signal(SIGPIPE, SIG_IGN);
