@@ -82,7 +82,8 @@ bool AudioReceiver::open(int type, const char *audioType,
                          unsigned short *controlPort) {
   (void)connection;
   if (type < 100 || type > 102) return false;
-  close(type);
+  std::lock_guard<std::mutex> lock(mutex_);
+  closeLocked(type);
   int codec = 0, rate = 0, channels = 0;
   if (audio_format_lpcm(format, &codec, &rate, &channels) != 0 ||
       codec != CP_CODEC_LPCM) {
@@ -120,11 +121,17 @@ bool AudioReceiver::open(int type, const char *audioType,
 }
 
 void AudioReceiver::setControlPort(int type, unsigned short peerControlPort) {
+  std::lock_guard<std::mutex> lock(mutex_);
   if (type >= 100 && type <= 102 && streams_[type - 100])
     streams_[type - 100]->peerControl = peerControlPort;
 }
 
 void AudioReceiver::close(int type) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  closeLocked(type);
+}
+
+void AudioReceiver::closeLocked(int type) {
   for (int i = 0; i < 3; ++i) {
     if (type >= 0 && streams_[i] && streams_[i]->type != type) continue;
     if (!streams_[i]) continue;

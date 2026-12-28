@@ -325,13 +325,16 @@ static struct bp *hid_device(unsigned uid, const char *name,
     return d;
 }
 
-/* 800x480 single-finger touch screen: 1 byte tip + 7 pad bits, X u16, Y u16. */
+/* 800x480 single-finger touch screen: 1 byte touch + 7 pad bits, X u16,
+ * Y u16.  This is the standard digitizer descriptor CarPlay expects
+ * (Digitizer/Touch Screen -> Finger -> Touch 0x33, X 0..800, Y 0..480). */
 static const unsigned char TOUCH_DESCRIPTOR[] = {
-    0x05, 0x0d, 0x09, 0x04, 0xa1, 0x01, 0x09, 0x22, 0xa1, 0x02, 0x09, 0x42,
-    0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x01, 0x81, 0x02, 0x75, 0x07,
-    0x95, 0x01, 0x81, 0x03, 0x05, 0x01, 0x09, 0x30, 0x09, 0x31, 0x15, 0x00,
-    0x26, 0x1f, 0x03, 0x75, 0x10, 0x95, 0x01, 0x81, 0x02, 0x26, 0xdf, 0x01,
-    0x95, 0x01, 0x81, 0x02, 0xc0, 0xc0};
+    0x05, 0x0d, 0x09, 0x04, 0xa1, 0x01, 0x05, 0x0d, 0x09, 0x22, 0xa1, 0x02,
+    0x05, 0x0d, 0x09, 0x33, 0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x01,
+    0x81, 0x02, 0x75, 0x07, 0x95, 0x01, 0x81, 0x01, 0x05, 0x01, 0x09, 0x30,
+    0x15, 0x00, 0x26, 0x20, 0x03, 0x75, 0x10, 0x95, 0x01, 0x81, 0x02, 0x09,
+    0x31, 0x15, 0x00, 0x26, 0xe0, 0x01, 0x75, 0x10, 0x95, 0x01, 0x81, 0x02,
+    0xc0, 0xc0};
 
 static const unsigned char MEDIA_DESCRIPTOR[] = {
     0x05, 0x0c, 0x09, 0x01, 0xa1, 0x01, 0x15, 0x00, 0x25, 0x06, 0x05, 0x0c,
@@ -442,8 +445,8 @@ struct bp *airplay_build_info_plist(void) {
     bp_set(disp, "heightPixelsMax", bp_int(g_opt.height));
     bp_set(disp, "widthPhysical", bp_int(g_opt.width_mm));
     bp_set(disp, "heightPhysical", bp_int(g_opt.height_mm));
-    /* 0x01 touch screen; primaryInputDevice 1 = touch screen. */
-    bp_set(disp, "features", bp_int(0x01));
+    /* High-fidelity capacitive touch (0x08); primaryInputDevice 1 = touch screen. */
+    bp_set(disp, "features", bp_int(0x08));
     bp_set(disp, "primaryInputDevice", bp_int(1));
     bp_set(disp, "uiAppearanceMode", bp_int(0));
     bp_set(disp, "uiAppearanceSetting", bp_int(0));
@@ -498,6 +501,7 @@ struct session {
     int ev_thread_on;
     /* timing */
     int ntp_s;
+    int keepalive_s;
     unsigned short ntp_peer_port;
     pthread_t ntp_rx;
     int ntp_on;
@@ -1048,13 +1052,21 @@ static void setup_session(struct session *s, const struct bp *d,
     }
     bp_set(answer, "timingPort", bp_int(ntp_port));
     bp_set(answer, "eventPort", bp_int(ev_port));
+    if (bp_num_or(d, "keepAliveLowPower", 0) && s->keepalive_s < 0) {
+        unsigned short kp = 0;
+        s->keepalive_s = net_udp(0, &kp);
+        if (s->keepalive_s >= 0)
+            bp_set(answer, "keepAlivePort", bp_int(kp));
+    }
     features = bp_set(answer, "enabledFeatures", bp_array());
-    if (asked && asked->type == BP_ARRAY)
+    if (asked && asked->type == BP_ARRAY) {
         for (i = 0; i < asked->n; ++i)
             if (asked->items[i]->type == BP_STR &&
-                (!strcmp(asked->items[i]->s, "viewAreas") ||
-                 !strcmp(asked->items[i]->s, "altScreen")))
-                bp_add(features, bp_str(asked->items[i]->s));
+                !strcmp(asked->items[i]->s, "viewAreas"))
+                bp_add(features, bp_str("viewAreas"));
+        say("airplay: SETUP session requested %u features, enabled viewAreas%s",
+            asked->n, features->n ? "" : " (none)");
+    }
     plist_answer(a, answer);
 }
 
@@ -1179,10 +1191,7 @@ static void handle_command(const struct bp *body) {
                 if (bp_num_or(states->items[i], "appStateID", -1) == 1) {
                     const long long mode =
                         bp_num_or(states->items[i], "speechMode", -1);
-                    if (mode == 1 || mode == 2)
-                        flag_set("/fs/ram3/nbt-aa-voice", 0);
-                    else
-                        flag_clear("/fs/ram3/nbt-aa-voice");
+                    say("airplay: voice mode %lld", mode);
                 }
             }
     } else if (!strcmp(type, "requestViewArea") && params) {
@@ -1205,9 +1214,10 @@ static void handle(struct session *s, const struct airplay_request *q,
             a->status = 400;
             return;
         }
-        if (streams && streams->type == BP_ARRAY)
+        if (streams && streams->type == BP_ARRAY) {
+            say("airplay: SETUP %u stream(s)", streams->n);
             setup_streams(s, streams, a);
-        else
+        } else
             setup_session(s, d, a);
         bp_free(d);
         return;
@@ -1284,7 +1294,6 @@ static void session_end(struct session *s) {
     int current, i;
     s->closing = 1;
     pthread_mutex_lock(&g_m);
-    if (g_open > 0) --g_open;
     current = g_cur == s;
     if (current) g_cur = 0;
     pthread_mutex_unlock(&g_m);
@@ -1297,7 +1306,12 @@ static void session_end(struct session *s) {
     net_close(s->ev_listen);
     if (s->ntp_on) pthread_join(s->ntp_rx, 0);
     net_close(s->ntp_s);
+    net_close(s->keepalive_s);
     net_close(s->s);
+    pthread_mutex_lock(&g_m);
+    if (g_open > 0) --g_open;
+    pthread_cond_broadcast(&g_ev_idle);
+    pthread_mutex_unlock(&g_m);
     /* close audio/screen ports even if hooks were not called by teardown */
     (void)i;
 }
@@ -1384,7 +1398,7 @@ static void *listen_thread(void *arg) {
         }
         s->s = c;
         s->peer = peer;
-        s->ev_listen = s->ev_s = s->ntp_s = -1;
+        s->ev_listen = s->ev_s = s->ntp_s = s->keepalive_s = -1;
         if (pthread_create(&t, 0, session_thread, s)) {
             net_close(c);
             free(s);
@@ -1416,8 +1430,19 @@ int airplay_start(unsigned short port, const struct airplay_hooks *hooks) {
 }
 
 void airplay_stop(void) {
+    int i;
     net_close(g_listen);
     g_listen = -1;
+    /* Wait for session threads to run their stream/mic close hooks and exit,
+     * so Session can tear down the media receivers without racing them. */
+    for (i = 0; i < 50; ++i) {
+        int open;
+        pthread_mutex_lock(&g_m);
+        open = g_open;
+        pthread_mutex_unlock(&g_m);
+        if (open == 0) break;
+        sleep_ms(100);
+    }
 }
 
 int airplay_connected(void) {

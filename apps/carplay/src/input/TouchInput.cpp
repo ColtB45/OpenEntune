@@ -16,8 +16,10 @@ TouchInput::~TouchInput() { unbind(); }
 void TouchInput::bind() {
   platform_.setTouchCallback(
       [this](int x, int y, int action) { onTouch(x, y, action); });
-  platform_.setFocusCallback(
-      [this](bool projected) { onFocus(projected); });
+  platform_.setFocusCallback([this](bool projected) {
+    onFocus(projected);
+    if (focusHandler_) focusHandler_(projected);
+  });
 }
 
 void TouchInput::unbind() {
@@ -28,8 +30,9 @@ void TouchInput::unbind() {
 }
 
 void TouchInput::onTouch(int x, int y, int action) {
-  // Platform action: 0 down, 1 up, 2 move.  AirPlay HID tip switch.
+  // Platform action: 0 down, 1 up, 2 move.  AirPlay HID touch report.
   const bool down = action != 1;
+  if (action != 2) cpLog("touch: x=%d y=%d action=%d", x, y, action);
   if (down || touching_) airplay_touch(x, y, down ? 1 : 0);
   touching_ = down;
 }

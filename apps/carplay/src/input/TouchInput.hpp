@@ -3,6 +3,8 @@
  */
 #pragma once
 
+#include <functional>
+
 namespace openentune {
 namespace carplay {
 
@@ -18,12 +20,16 @@ class TouchInput {
 
   void bind();
   void unbind();
+  void setFocusHandler(std::function<void(bool)> cb) {
+    focusHandler_ = std::move(cb);
+  }
   void onTouch(int x, int y, int action);
   void onFocus(bool projected);
 
  private:
   PlatformBridge &platform_;
   bool touching_ = false;
+  std::function<void(bool)> focusHandler_;
 };
 
 }  // namespace carplay

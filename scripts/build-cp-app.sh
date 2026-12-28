@@ -49,6 +49,8 @@ CPP_SRCS="
 main.cpp
 platform/PlatformBridge.cpp
 session/Session.cpp
+session/WiredBench.cpp
+transport/UsbLink.cpp
 usb/UsbProbe.cpp
 mfi/MfiProbe.cpp
 util/Log.cpp
@@ -71,6 +73,7 @@ media/audio/AudioFormat.c
 net/Ncm.c
 net/NetLwip.c
 net/lwip_port/sys_arch.c
+usb/CpUsb.c
 "
 
 OBJS=""

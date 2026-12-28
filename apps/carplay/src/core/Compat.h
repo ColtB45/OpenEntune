@@ -34,6 +34,7 @@ struct cp_options {
 
 extern struct cp_options g_opt;
 extern volatile int g_stop;
+void cp_request_stop(void);
 
 /* Session progress ranks (only forward stages are logged). */
 enum {

@@ -16,8 +16,9 @@ generic OpenEntune platform IPC socket.
 
 - **nbt_carplay ported sources** — `crypto/`, `bplist/`, `lockdown/`,
   `iap2/`, `airplay/`, `net/Ncm.c`, `net/Net*.c`, `net/lwip_port/`,
-  `media/video/AnnexB.h`, `media/audio/HqResample.h`, and the adapted
-  `tests/test_bplist.c` / `tests/test_ncm_host.c`.
+  `usb/CpUsb.*`, `transport/UsbLink.*`, `media/video/AnnexB.h`,
+  `media/audio/HqResample.h`, and the adapted `tests/test_bplist.c` /
+  `tests/test_ncm_host.c`.
   Copyright (C) 2026 Valentin Radu, licensed under **GPL-3.0-only**.
   Portions were modified for OpenEntune's 800x480 touch panel and platform
   IPC (see file headers).

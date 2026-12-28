@@ -23,11 +23,13 @@ VideoReceiver::VideoReceiver(PlatformBridge &platform) : platform_(platform) {}
 VideoReceiver::~VideoReceiver() { stop(); }
 
 void VideoReceiver::setKey(const unsigned char key[32]) {
+  std::lock_guard<std::mutex> lock(mutex_);
   std::memcpy(key_, key, 32);
   hasKey_ = true;
 }
 
 bool VideoReceiver::start(unsigned short *port) {
+  std::lock_guard<std::mutex> lock(mutex_);
   if (listen_ >= 0) return false;
   stop_.store(false);
   unsigned short bound = 0;
@@ -43,6 +45,7 @@ bool VideoReceiver::start(unsigned short *port) {
 }
 
 void VideoReceiver::stop() {
+  std::lock_guard<std::mutex> lock(mutex_);
   stop_.store(true);
   if (thread_.joinable()) thread_.join();
   if (listen_ >= 0) {
@@ -111,6 +114,26 @@ bool VideoReceiver::handleMessage(unsigned char *body, unsigned size,
   return true;
 }
 
+namespace {
+
+// Read exactly n bytes while tolerating idle periods: net_recv() returns -2
+// on a timeout, which is normal for a static CarPlay screen (the iPhone may
+// send no frames or keepalives for several seconds).  Only a real error/EOF
+// ends the stream.
+int recvFull(int fd, unsigned char *b, unsigned n,
+             const std::atomic<bool> &stopped) {
+  while (n > 0 && !stopped.load()) {
+    const int r = net_recv(fd, b, (int)n, 1000);
+    if (r == -2) continue;
+    if (r <= 0) return -1;
+    b += r;
+    n -= (unsigned)r;
+  }
+  return n == 0 ? 0 : -1;
+}
+
+}  // namespace
+
 void VideoReceiver::run() {
   while (!stop_.load()) {
     struct net_addr peer;
@@ -124,9 +147,12 @@ void VideoReceiver::run() {
     cpLog("video: iPhone connected from %s",
           net_text(&peer, peerText, sizeof(peerText)));
     counter_ = 0;
+    frames_ = 0;
+    lastFrameMs_ = 0;
+    config_ = AvcConfig{};
     bool closed = false;
     while (!stop_.load() && !closed) {
-      if (net_recv_all(c, header_, sizeof(header_), 1000) != 0) break;
+      if (recvFull(c, header_, sizeof(header_), stop_) != 0) break;
       const unsigned size = get32le(header_);
       const unsigned opcode = header_[4];
       if (size > 8u * 1024u * 1024u) {
@@ -134,7 +160,7 @@ void VideoReceiver::run() {
         break;
       }
       std::vector<unsigned char> body(size ? size : 1);
-      if (size && net_recv_all(c, body.data(), size, 1000) != 0) break;
+      if (size && recvFull(c, body.data(), size, stop_) != 0) break;
       if (!handleMessage(body.data(), size, opcode)) closed = true;
     }
     net_close(c);

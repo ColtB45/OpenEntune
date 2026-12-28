@@ -5,6 +5,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <mutex>
 #include <string>
 #include <thread>
 
@@ -29,10 +30,12 @@ class AudioReceiver {
 
  private:
   struct Stream;
+  void closeLocked(int type);
   void run(Stream *s);
   void process(Stream *s, const unsigned char *pkt, unsigned n);
 
   PlatformBridge &platform_;
+  std::mutex mutex_;
   Stream *streams_[3] = {};
 };
 

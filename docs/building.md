@@ -249,10 +249,11 @@ Builds `cp-app` from `apps/carplay/src/` and the shared platform IPC client
 `libstdc++`/`libgcc`, mbedTLS, Monocypher, lwIP and raw QNX `usbdi`.
 `cp-app` is a separate GPLv3 component (see `apps/carplay/README.md`).  It
 contains the wired CarPlay protocol core (crypto/bplist/lockdown/iAP2/AirPlay,
-NCM/lwIP, media and touch adaptation) plus `--probe mfi|usb|all`; the raw USB
-transport still needs to be wired into the lockdown/iAP2 startup path before
-an iPhone session can start end-to-end.  Outputs `$OPENENTUNE_BUILD/cp-app/cp-app`
-and `cp-app.stripped`.
+NCM/lwIP, media and touch adaptation), the raw `io-usb` transport
+(`transport/UsbLink`, `usb/CpUsb`), and `--probe mfi|usb|wired|all`.  Normal
+mode connects to `openentuned` and runs the full wired session; `--probe wired`
+runs the same protocol chain headlessly for bench bring-up.  Outputs
+`$OPENENTUNE_BUILD/cp-app/cp-app` and `cp-app.stripped`.
 
 ### `scripts/test-cp-app.sh`
 

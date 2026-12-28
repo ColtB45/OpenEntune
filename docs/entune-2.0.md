@@ -203,8 +203,11 @@ real microphone/DCM hardware; see the limitations below.
   OpenSSL is too old.
 * `cp-app` (CarPlay, separate GPLv3 component) is launched by `openentuned`
   for an Apple USB device or the selector CarPlay entry.  Its wired transport
-  uses raw `io-usb`/`libusbdi` in `apps/carplay/src/usb/` rather than the
-  Android Auto libusb shim; raw USB transport wiring is still pending.
+  uses raw `io-usb`/`libusbdi` in `apps/carplay/src/usb/` and
+  `transport/UsbLink` rather than the Android Auto libusb shim.  It sends the
+  Apple `0x52` request, selects the mux+NCM configuration and releases Entune's
+  per-device `io-audio -d usb ... cap_name=ipod-...` handler when it holds the
+  iPhone's interfaces.
 * Note: `start_ssh.sh` searches `/fs/sd0/p6/custom/ssh`, `/map`, and
   `/fs/U0` for its binaries and keys, so the persistent payload works without
   relying on `/map`.
@@ -229,9 +232,12 @@ In ascending channel-ID order (phones validate the ordering):
 
 ## Known limitations and unresolved items
 
-* Only Entune 2.0 is verified; other Entune generations and the CarPlay
-  protocol stack are unsupported/unimplemented (`cp-app` currently provides
-  the platform shell and Phase 1 USB/NCM/MFi probes).
+* Only Entune 2.0 is verified; other Entune generations are unsupported.
+  `cp-app` is in wired bring-up: video, aligned touch, pairing/TLS, MFi iAP2
+  authentication and unplug/replug recovery are verified on an iPhone XS
+  bench, along with the APPS selector entry and HOME native/projected focus
+  toggle, while audio/microphone hardware and Android Auto regression remain
+  to be checked in a full car/amp setup.
 * Firmware update slot swapping is intentionally not reverse-engineered.
   Future stock updates may drop the `/prog1` boot hook until it is re-applied
   to the new stock image.

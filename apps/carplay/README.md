@@ -4,12 +4,14 @@
 OpenEntune.  It mirrors `aa-app`: it owns the phone-side protocol stack and
 talks to `openentuned` through `PlatformClient` for shared hardware services.
 
-**Status:** the wired CarPlay protocol core is ported and cross-built
-(crypto/SRP, binary plist, lockdown/ usbmux/TLS, iAP2, AirPlay, CDC-NCM/lwIP,
-H.264/audio/microphone/touch adaptation), and the host unit/simulation tests
-pass.  The raw USB transport is not yet connected to the lockdown/iAP2
-start-up path, so an actual iPhone session cannot start end-to-end yet.  Do
-not treat it as working CarPlay on the target.
+**Status:** wired CarPlay is in bench bring-up on an iPhone XS (iOS 18.7.13).
+Verified end-to-end: raw USB `0x52` switch and config selection, CDC-NCM/lwIP,
+lockdown pairing/TLS, MFi iAP2 authentication, AirPlay video through
+`openentuned`'s Screen pipeline, aligned 800x480 touch, unplug/replug
+recovery, the APPS selector entry and HOME native/projected focus toggle.
+Audio and microphone adaptation are implemented and host-tested but await a
+bench/car with amplifier, speakers and microphone module.  Android Auto
+regression still needs a full target/car test.
 
 ## Architecture
 
@@ -26,7 +28,8 @@ not treat it as working CarPlay on the target.
 | Module | Responsibility |
 | :--- | :--- |
 | `src/platform/PlatformBridge.*` | Only module that talks the OpenEntune AF_UNIX IPC (`cp-app` hello, video config/frames, audio, mic, touch/focus, and the platform Parked Mode setting for future CarPlay use). |
-| `src/session/Session.*` | Session orchestrator: connects IPC, starts AirPlay with media/input hooks, owns shutdown order. |
+| `src/session/Session.*` | Session orchestrator: connects IPC, brings up USB/NCM, starts AirPlay with media/input hooks, runs lockdown/iAP2, owns shutdown order. |
+| `src/session/WiredBench.*` | Headless `--probe wired`: same wired USB/NCM/lockdown/iAP2/AirPlay chain without `openentuned` IPC and with UDP/TCP stream drains only. |
 | `src/core/Compat.*` | Shared C runtime helpers (logging, byte order, random, state files, monotonic clock). |
 | `src/crypto/` | mbedTLS + Monocypher wrappers: HKDF-SHA512, ChaCha20-Poly1305, AES-CTR, Ed25519/X25519, SRP-6a, MFi certificate/signature check. |
 | `src/bplist/` | Apple binary plist (`bplist00`) encoder/decoder with bounded decoding. |
@@ -39,9 +42,11 @@ not treat it as working CarPlay on the target.
 | `src/media/audio/` | Streams 100/101/102 RTP decrypt, big-endian LPCM, polyphase resample to 48 kHz, sends PCM via `PlatformBridge`. |
 | `src/media/mic/` | Platform 16 kHz mono mic callback -> resample/RTP/ChaCha20-Poly1305 to the iPhone. |
 | `src/input/` | Platform touch/focus events -> AirPlay touch HID reports; touch stays owned by `openentuned`. |
-| `src/usb/UsbProbe.*` | Raw QNX `usbdi` probe: Apple descriptor dump, exact `0xc0/0x52` request, re-enumeration, config select/reconnect, mux/NCM setup. |
+| `src/usb/CpUsb.*` | Persistent raw QNX `usbdi` device/pipes for the wired session, adapted from the GPLv3 reference: descriptor scan, `0x52`, config select, full-speed 4096-byte read cap, pending-URB-safe close, and release of Entune's per-device `io-audio -d usb` handler. |
+| `src/usb/UsbProbe.*` | Read-only/bench raw USB probe: Apple descriptor dump, exact `0xc0/0x52` request, re-enumeration, config select/reconnect, mux/NCM setup. |
+| `src/transport/UsbLink.*` | Owns `CpUsb`, starts in-process lwIP/NCM, pumps NCM receive blocks, and exposes the mux as lockdown `mux_io` callbacks. |
 | `src/util/Log.*` | Monotonic timestamped logging. |
-| `src/transport/`, `src/state/` | Reserved for the raw USB transport glue and pairing state helper. Pairing state is written only under `/fs/sd0/p6/custom/carplay/`. |
+| `src/state/` | Reserved for a pairing-state helper. Pairing/identity state is written only under `/fs/sd0/p6/custom/carplay/`. |
 
 ## Build
 
@@ -88,6 +93,10 @@ cp-app --probe usb --seconds 60 --carplay
 
 # Also select the mux+NCM config, reconnect usbdi, open NCM pipes and set NTB params
 cp-app --probe usb --seconds 60 --carplay --ncm --ncm-seconds 3
+
+# Full headless wired chain: USB/NCM/lwIP, AirPlay, lockdown/TLS, iAP2/MFi,
+# CarPlayStartSession; drains media sockets without decoding/rendering
+cp-app --probe wired --seconds 60 --run-seconds 120
 ```
 
 The USB probe uses raw QNX `usbdi`, does not kill stock processes, and logs

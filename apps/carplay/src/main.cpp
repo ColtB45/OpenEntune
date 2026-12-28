@@ -16,17 +16,22 @@
 #include <cstring>
 #include <string>
 
+#include "core/Compat.h"
 #include "mfi/MfiProbe.hpp"
 #include "platform/PlatformBridge.hpp"
 #include "session/Session.hpp"
+#include "session/WiredBench.hpp"
 #include "usb/UsbProbe.hpp"
 #include "util/Log.hpp"
 
 namespace {
 
-std::atomic<bool> g_stop(false);
+std::atomic<bool> g_stopSignal(false);
 
-void onSignal(int) { g_stop.store(true); }
+void onSignal(int) {
+  g_stopSignal.store(true);
+  cp_request_stop();
+}
 
 void usage(const char *argv0) {
   std::fprintf(
@@ -36,8 +41,9 @@ void usage(const char *argv0) {
       "  %s --probe mfi [--out DIR] [--no-sign]\n"
       "  %s --probe usb [--seconds N] [--carplay] [--ncm] "
       "[--ncm-seconds N] [--out DIR]\n"
-      "  %s --probe all [usb/mfi options]\n",
-      argv0, argv0, argv0, argv0);
+      "  %s --probe all [usb/mfi options]\n"
+      "  %s --probe wired [--seconds N] [--run-seconds N]\n",
+      argv0, argv0, argv0, argv0, argv0);
 }
 
 }  // namespace
@@ -51,12 +57,16 @@ int main(int argc, char **argv) {
   std::string probe;
   openentune::carplay::UsbProbeOptions usb;
   openentune::carplay::MfiProbeOptions mfi;
+  openentune::carplay::WiredBenchOptions bench;
   for (int i = 1; i < argc; ++i) {
     const char *a = argv[i];
     if (!std::strcmp(a, "--probe") && i + 1 < argc) {
       probe = argv[++i];
     } else if (!std::strcmp(a, "--seconds") && i + 1 < argc) {
       usb.waitSeconds = (unsigned)std::strtoul(argv[++i], nullptr, 0);
+      bench.waitSeconds = usb.waitSeconds;
+    } else if (!std::strcmp(a, "--run-seconds") && i + 1 < argc) {
+      bench.runSeconds = (unsigned)std::strtoul(argv[++i], nullptr, 0);
     } else if (!std::strcmp(a, "--carplay")) {
       usb.requestCarplay = true;
     } else if (!std::strcmp(a, "--ncm")) {
@@ -87,6 +97,8 @@ int main(int argc, char **argv) {
     } else if (probe == "all") {
       rc = openentune::carplay::runMfiProbe(mfi);
       if (rc == 0) rc = openentune::carplay::runUsbProbe(usb);
+    } else if (probe == "wired") {
+      rc = openentune::carplay::runWiredBench(bench);
     } else {
       usage(argv[0]);
       return 2;
@@ -96,5 +108,5 @@ int main(int argc, char **argv) {
 
   openentune::carplay::PlatformBridge platform;
   openentune::carplay::Session session(platform);
-  return session.run(g_stop);
+  return session.run(g_stopSignal);
 }

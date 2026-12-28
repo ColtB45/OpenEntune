@@ -37,6 +37,8 @@ struct cp_options g_opt = {
 };
 volatile int g_stop;
 
+void cp_request_stop(void) { g_stop = 1; }
+
 static pthread_mutex_t g_log = PTHREAD_MUTEX_INITIALIZER;
 
 void cpCompatInit(void) {

@@ -29,9 +29,12 @@ Entune internals directly.
 
 `apps/carplay/` builds `cp-app`, a separate GPLv3 projection client that mirrors
 `aa-app`'s platform split (video/audio/mic/touch/focus through
-`PlatformClient`; USB/NCM/lockdown/iAP2/AirPlay/MFi inside the app).  The wired protocol core is ported and host-tested; raw USB transport wiring
-and an end-to-end iPhone session remain pending.  A backup-camera app remains
-a placeholder.
+`PlatformClient`; USB/NCM/lockdown/iAP2/AirPlay/MFi inside the app).  The wired
+protocol core and raw USB transport are implemented; bench testing on an
+iPhone XS verified video, aligned touch, pairing/TLS, MFi iAP2 authentication,
+unplug/replug recovery, selector entry and HOME native/projected focus toggle.
+Audio/microphone hardware validation and Android Auto regression checks remain.
+A backup-camera app remains a placeholder.
 
 ## Platform services
 
@@ -109,7 +112,7 @@ The current deployment package is:
   boot.sh
   openentuned           platform daemon
   aa-app                Android Auto projection app
-  cp-app                CarPlay projection client (GPLv3; stack in progress)
+  cp-app                CarPlay projection client (GPLv3; wired bring-up)
   touch_diag            selector-launched panel diagnostic
   ssh/start_ssh.sh
   ssh/dropbearmulti
@@ -120,7 +123,7 @@ The hooked `/prog1/secondary.ifs` `start.sh` runs
 `/fs/sd0/p6/custom/boot.sh &` when present.  `boot.sh` starts SSH and
 `openentuned`.  The daemon connects projection apps to its AF_UNIX socket and
 launches `aa-app` when an Android phone is selected and `cp-app` when an Apple
-device or CarPlay selector entry is selected (CarPlay USB transport wiring pending).
+device or CarPlay selector entry is selected.
 
 Persistent files belong in `/fs/sd0/p6/custom/`; `/map` is a persistent
 staging/recovery fallback.  Proprietary binaries and firmware are never placed

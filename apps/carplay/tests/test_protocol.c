@@ -289,9 +289,9 @@ static void test_airplay(void) {
             check(d && bp_num_or(d, "widthPixels", 0) == 800 &&
                       bp_num_or(d, "heightPixels", 0) == 480,
                   "/info display is 800x480");
-            check(d && bp_num_or(d, "features", 0) == 1 &&
+            check(d && bp_num_or(d, "features", 0) == 0x08 &&
                       bp_num_or(d, "primaryInputDevice", 0) == 1,
-                  "/info advertises touch screen");
+                  "/info advertises high-fidelity touch screen");
             area = d ? bp_get(d, "viewAreas") : 0;
             check(area && area->n &&
                       bp_num_or(area->items[0], "widthPixels", 0) == 800 &&

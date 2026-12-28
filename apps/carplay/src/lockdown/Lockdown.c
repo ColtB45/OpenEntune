@@ -535,6 +535,10 @@ static int make_cert(mbedtls_pk_context* subject, mbedtls_pk_context* root, int 
     mbedtls_x509write_cert crt;
     static const unsigned char bc_ca[] = {0x30, 0x03, 0x01, 0x01, 0xff}, bc_leaf[] = {0x30, 0x00};
     static const unsigned char ku[] = {0x03, 0x02, 0x05, 0xa0};
+    static const char root_name[] = "CN=OpenEntune CarPlay Root";
+    static const char host_name[] = "CN=OpenEntune CarPlay Host";
+    static const char device_name[] = "CN=OpenEntune CarPlay Device";
+    const char* subject_name = ca ? root_name : (ski ? device_name : host_name);
     mbedtls_mpi serial;
     int r;
     mbedtls_mpi_init(&serial);
@@ -544,7 +548,11 @@ static int make_cert(mbedtls_pk_context* subject, mbedtls_pk_context* root, int 
     mbedtls_x509write_crt_set_md_alg(&crt, MBEDTLS_MD_SHA256);
     mbedtls_x509write_crt_set_subject_key(&crt, subject);
     mbedtls_x509write_crt_set_issuer_key(&crt, root);
-    r = mbedtls_x509write_crt_set_serial(&crt, &serial);
+    r = mbedtls_x509write_crt_set_subject_name(&crt, subject_name);
+    if (!r)
+        r = mbedtls_x509write_crt_set_issuer_name(&crt, root_name);
+    if (!r)
+        r = mbedtls_x509write_crt_set_serial(&crt, &serial);
     if (!r)
         r = mbedtls_x509write_crt_set_validity(&crt, "20260101000000", "20360101000000");
     if (!r)
@@ -719,7 +727,6 @@ static int pair(void)
              "<key>PairingOptions</key>\n<dict>\n<key>ExtendedPairingErrors</key>\n<true/>\n</dict>\n",
              dev64, host64, g_pair.host_id, root64, g_pair.buid);
     say("pair: asking the iPhone (answer \"Trust\" on it, with the passcode if it asks)");
-    flag_set("/fs/ram3/nbt-carplay-trust", 0);
     cp_step(STEP_TRUST, "Tap Trust on the iPhone");   /* until the link's stage (cp_iap2.c) */
     until = ms_now() + 120000;
     while (ms_now() < until && !g_stop) {
@@ -730,7 +737,6 @@ static int pair(void)
         tcp_close(s.c);
         if (!plist_value(g_answer, "Error", value, sizeof(value))) {
             say("pair: paired");
-            flag_clear("/fs/ram3/nbt-carplay-trust");
             put_text("pair-host-id", g_pair.host_id);
             put_text("pair-buid", g_pair.buid);
             put_text("pair-root-key.pem", g_pair.root_key);
@@ -751,7 +757,6 @@ static int pair(void)
         }
         sleep_ms(1000);
     }
-    flag_clear("/fs/ram3/nbt-carplay-trust");
     if (ms_now() >= until)
         say("pair: no answer on the iPhone within 2 minutes");
     return -1;

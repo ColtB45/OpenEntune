@@ -4,7 +4,10 @@
 #pragma once
 
 #include <atomic>
+#include <condition_variable>
 #include <memory>
+#include <mutex>
+#include <thread>
 
 #include "airplay/AirPlay.h"
 
@@ -41,6 +44,7 @@ class Session {
                           const unsigned char key[32], int codec, int rate,
                           int channels, int payloadType, int framesPerPacket);
   static void hookMicStop(void *ctx);
+  void focusLoop();
 
   PlatformBridge &platform_;
   std::unique_ptr<VideoReceiver> video_;
@@ -48,6 +52,13 @@ class Session {
   std::unique_ptr<MicSender> mic_;
   std::unique_ptr<TouchInput> touch_;
   airplay_hooks hooks_{};
+
+  std::mutex focusMutex_;
+  std::condition_variable focusCv_;
+  bool focusHave_ = false;
+  bool focusProjected_ = true;
+  bool focusQuit_ = false;
+  std::thread focusThread_;
 };
 
 }  // namespace carplay

@@ -207,9 +207,8 @@ void SelectorOverlay::draw(const std::string &status) {
 
   for (int row = 0; row < 4; ++row) {
     int y = kRowsY[row];
-    bool enabled = row != 1;
-    uint32_t bg = enabled ? bgra(32, 48, 68) : bgra(28, 30, 34);
-    uint32_t fg = enabled ? bgra(240, 245, 255) : bgra(120, 126, 136);
+    uint32_t bg = bgra(32, 48, 68);
+    uint32_t fg = bgra(240, 245, 255);
     if (row == 3) {
       bg = parkedMode_ ? bgra(32, 96, 72) : bg;
       fg = parkedMode_ ? bgra(240, 255, 245) : bgra(220, 230, 240);

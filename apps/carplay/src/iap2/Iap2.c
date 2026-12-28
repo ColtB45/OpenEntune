@@ -133,7 +133,7 @@ static int build_identification(const struct iap2_carplay *cp,
                                 unsigned char *b, unsigned cap, int basic) {
     static const unsigned short sent[] = {
         0x5000, 0x5002, 0x5200, 0x5203, 0xae00, 0xae02, 0x4157, 0x4159,
-        0x4154, 0x4156, 0x4301, 0x6800, 0x6802, 0x6803};
+        0x4154, 0x4156, 0xae03, 0x4301, 0x6800, 0x6802, 0x6803};
     static const unsigned short taken[] = {
         0xea00, 0xea01, 0x5001, 0x5201, 0x5202, 0x5204, 0xae01, 0x4158,
         0x4155, 0x4300, 0x6801};
@@ -167,11 +167,6 @@ static int build_identification(const struct iap2_carplay *cp,
     gn = iap2_param_str(g, gn, 1, "Media Playback Remote");
     gn = iap2_param_u8(g, gn, 2, 1);
     at = iap2_param_put(b, at, 18, g, gn);
-    gn = iap2_param_u16(g, 0, 0, 0);
-    gn = iap2_param_str(g, gn, 1, cp->touch_screen ? "Entune Touch" : "Entune Display");
-    gn = iap2_param_u16(g, gn, 2, 800);
-    gn = iap2_param_u16(g, gn, 3, 480);
-    at = iap2_param_put(b, at, 22, g, gn);
     gn = iap2_param_u16(g, 0, 0, 1);
     gn = iap2_param_str(g, gn, 1, "Instrument Cluster");
     gn = iap2_param_u16(g, gn, 2, 64);
@@ -179,6 +174,8 @@ static int build_identification(const struct iap2_carplay *cp,
     gn = iap2_param_u16(g, gn, 4, 64);
     gn = iap2_param_u16(g, gn, 5, 64);
     gn = iap2_param_u16(g, gn, 6, 8);
+    gn = iap2_param_u16(g, gn, 7, 64);
+    gn = iap2_param_u16(g, gn, 8, 8);
     at = iap2_param_put(b, at, 30, g, gn);
     return (int)at;
 }
@@ -346,14 +343,22 @@ static void on_message(struct link *l, unsigned id, const unsigned char *p,
         say("%s: identification accepted", l->name);
         l->identified = 1;
         break;
-    case 0x1d03:
+    case 0x1d03: {
+        unsigned a = 0;
         say("%s: identification rejected", l->name);
+        while (a + 4 <= n) {
+            const unsigned k = get16(p + a);
+            say("%s:   rejected parameter %u", l->name, get16(p + a + 2));
+            if (k < 4) break;
+            a += k;
+        }
         if (!l->basic) {
             l->basic = 1;
             send_identification(l);
         } else
             l->failed = 1;
         break;
+    }
     case 0xaa00: {
         const unsigned char *cert = 0;
         unsigned cn = 0;

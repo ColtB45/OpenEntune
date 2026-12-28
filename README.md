@@ -11,9 +11,13 @@ QNX Screen video decode/presentation, ALSA playback, Sound.exe microphone
 capture, and USB phone arbitration.  The first app is **Android Auto**
 (`aa-app`, native ARMv7 C++ over USB/AOAP using aasdk, mbedTLS, protobuf, and
 the shared platform services).  **CarPlay** (`cp-app`, separate GPLv3
-component) is under wired bring-up: the protocol core (crypto/plist/lockdown/
-iAP2/AirPlay/NCM/lwIP/media/input) and bench probes are implemented and host-
-tested, but raw USB transport wiring and an end-to-end iPhone session remain.  A backup-camera app remains a placeholder only.
+component) is under wired bring-up: on an iPhone XS (iOS 18.7.13) the raw USB
+`0x52` switch, CDC-NCM/lwIP link, lockdown pairing/TLS, MFi iAP2
+authentication, AirPlay video and aligned 800x480 touch work, including
+unplug/replug recovery, APPS selector and HOME native/projected focus toggle.
+Audio/microphone verification (bench lacks amp/mic) and Android Auto
+regression in a full car setup remain.  A backup-camera app remains a
+placeholder only.
 
 ## Support status
 
@@ -22,7 +26,7 @@ tested, but raw USB transport wiring and an end-to-end iPhone session remain.  A
 | **Entune 2.0** — Panasonic 13.5CY (`13TDANNA-DA11`, Toyota `86100-35412`, CQ-XT15EAAJ) | **Verified** |
 | Android Auto app on Entune 2.0 | **Working / verified** |
 | Other Entune generations | **Unsupported / not implemented** |
-| Apple CarPlay (`cp-app`) | **Bring-up** — GPLv3 wired protocol core + probes; USB transport wiring pending |
+| Apple CarPlay (`cp-app`) | **Wired bring-up** — video/touch/pairing/unplug-replug/selector/HOME verified on bench; audio/mic + AA regression pending |
 | Backup camera app | **Not implemented** (placeholder directory only) |
 
 Only the Entune 2.0 target is validated.  Do not assume APIs, filesystem
@@ -34,7 +38,7 @@ to other Entune generations.
 ```
 apps/
   android-auto/         Working Android Auto head-unit app (sources + README)
-  carplay/              cp-app (GPLv3 CarPlay client shell + Phase 1 probes)
+  carplay/              cp-app (GPLv3 wired CarPlay client + bench probes)
   backup-camera/        Placeholder; no backup-camera implementation
 framework/              Shared app/platform contracts and platform IPC client
 targets/

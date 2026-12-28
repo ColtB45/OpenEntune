@@ -6,6 +6,7 @@
 #include <atomic>
 #include <cstdint>
 #include <functional>
+#include <mutex>
 #include <thread>
 
 #include "media/video/H264.hpp"
@@ -38,6 +39,7 @@ class VideoReceiver {
   void requestKeyFrame();
 
   PlatformBridge &platform_;
+  std::mutex mutex_;
   int listen_ = -1;
   std::thread thread_;
   std::atomic<bool> stop_{false};
