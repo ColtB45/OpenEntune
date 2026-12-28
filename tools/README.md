@@ -114,10 +114,11 @@ Output: `$OPENENTUNE_BUILD/tools/touch_diag`.
 ./touch_diag --regtest         # verify snapshot/unregister/restore path
 ```
 
-Exit is automatic after the timeout, after `Ctrl-C`/`SIGTERM`, or after a
-double-press of `HOME` or `APPS` within 500 ms.  When launched by
-`openentuned` (without `-k`), `touch_diag` continues to display key presses
-and the daemon also stops it on double `HOME`/`APPS`.
+Exit is automatic after the timeout, after `Ctrl-C`/`SIGTERM`, or (with
+`--keys`) after a double-press of `HOME` or `APPS` within 500 ms.
+`openentuned` launches `touch_diag` with `-k`: the daemon owns the persistent
+key listener and stops `touch_diag` on double `HOME`/`APPS`, while the overlay
+shows touch events only.
 
 ### Options
 
@@ -130,7 +131,8 @@ and the daemon also stops it on double `HOME`/`APPS`.
 | `--only <pno>` | With `--regtest`, restrict unregister to one node. |
 | `-v`, `--verbose` | Print every PRESS/MOVE/RELEASE and KEY line. |
 | `-q`, `--quiet` | Suppress per-message lines. |
-| `-k`, `--no-keys` | Do not listen for physical buttons. |
+| `-k`, `--no-keys` | Do not listen for physical buttons. Default. |
+| `-K`, `--keys` | Listen for physical buttons on group `0x80000041`. Bench only: the entry cannot be removed, and its undrained queue after exit can overflow on later key presses. Reboot before further key use. |
 | `-n`, `--no-screen` | Headless; no window, buffers, or rendering. |
 | `-b`, `--block` | Blocking receive plus a 250 ms tick instead of polling. Lowest idle CPU. |
 | `--poll <us>` | Poll interval in microseconds, default 5000. |
@@ -144,9 +146,11 @@ and the daemon also stops it on double `HOME`/`APPS`.
   means the 30-entry listener table is full.  Report it and stop; never
   restart `vehicle.exe`.
 * Key listeners (group `0x80000041`) cannot be unregistered because
-  `vehicle.exe`'s unregister path only handles group `0x80000040`.
-  `touch_diag` checks for an existing `(pno, 0x80000041)` entry and reuses
-  it rather than leaking table slots.
+  `vehicle.exe`'s unregister path only handles group `0x80000040`.  If a
+  transient tool exits with a key entry still registered, ACUA continues
+  queuing key messages to that dead pno; after ~35 messages the MM21 queue
+  overflows and hard-resets the head unit.  That is why key listening is
+  disabled by default and `openentuned` launches `touch_diag` with `-k`.
 * Touch interception is fan-out, not consumption: registering a listener
   does not stop the stock UI.  `--takeover` works by temporarily
   unregistering the other subscribers and restoring them afterwards.

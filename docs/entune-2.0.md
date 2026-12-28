@@ -128,8 +128,11 @@ additively; the stock UI still receives the same key events.
 * **Single HOME while native**: ignored.
 * **Double APPS**: opens/closes the daemon selector (Android Auto, CarPlay,
   Touch Diagnostic, Parked Mode); double APPS while `touch_diag` is running
-  stops it.  CarPlay currently launches `cp-app`'s platform shell until its
-  protocol stack is implemented.  Parked Mode toggles a persisted platform
+  stops it.  `touch_diag` is launched with `-k` so it does not register a
+  second, unremovable key listener on pno `0x7f04`; `openentuned` keeps
+  draining keys on `0x7f02` (an abandoned key pno queue overflows after
+  enough key events and hard-resets the unit).  CarPlay currently launches
+  `cp-app`'s platform shell until its protocol stack is implemented.  Parked Mode toggles a persisted platform
   setting (`/fs/sd0/p6/custom/openentune.conf`, default off) delivered to
   apps via IPC; for Android Auto it enables synthetic parked sensors on the
   next phone connection (GAL 6.0 is always requested, with automatic 1.6

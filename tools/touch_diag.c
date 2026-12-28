@@ -1159,7 +1159,11 @@ static void usage(const char *prog)
 "      --only <pno>   with --regtest, restrict unregister to one node.\n"
 "  -v, --verbose      print every PRESS/MOVE/RELEASE and KEY line\n"
 "                     (default off).\n"
-"  -k, --no-keys      do not listen for the physical buttons.\n"
+"  -k, --no-keys      do not listen for the physical buttons (default).\n"
+"  -K, --keys         listen for physical buttons on group 0x80000041.\n"
+"                     Key entries cannot be unregistered; after exit their\n"
+"                     undrained ACUA queue can overflow on later key\n"
+"                     presses, so reboot before further key use.\n"
 "  -q, --quiet        force the per-message line off.\n"
 "  -n, --no-screen    headless: no window, no buffers, no rendering.\n"
 "  -b, --block        blocking receive + 250 ms tick instead of polling.\n"
@@ -1172,12 +1176,12 @@ static void usage(const char *prog)
 "  SEEK UP, PHONE, AUDIO, EJECT, VOL KNOB, TRACK DOWN, TUNE KNOB,\n"
 "  HOME, APPS.  Knob rotation is not broadcast on ACUA and is not\n"
 "  visible.  Key listeners cannot be unregistered, so the entry is\n"
-"  left in place and reused on the next run.\n"
+"  left in place; the default is therefore keys disabled.\n"
 "\n"
 "exit\n"
-"  Double-press HOME or APPS within 500 ms, or send Ctrl-C / SIGTERM.\n"
-"  When launched with -k, the OpenEntune daemon stops it on double\n"
-"  HOME or double APPS instead.\n",
+"  With --keys, double-press HOME or APPS within 500 ms, or send\n"
+"  Ctrl-C / SIGTERM.  OpenEntune launches touch_diag with -k and stops\n"
+"  it on double HOME or double APPS instead.\n",
         prog);
 }
 
@@ -1214,7 +1218,7 @@ int main(int argc, char **argv)
 
     int takeover = 1, restore_only = 0, quiet = 1, regtest = 0;
     int no_screen = 0, block = 0, poll_us = POLL_US;
-    int no_keys = 0, keys_on = 0;
+    int no_keys = 1, keys_on = 0;
     unsigned only_pno = 0;
     int ai[3], nai = 0;
     int vpid = 0;
@@ -1245,6 +1249,8 @@ int main(int argc, char **argv)
                 regtest = 1;
             else if (!strcmp(argv[i], "-k") || !strcmp(argv[i], "--no-keys"))
                 no_keys = 1;
+            else if (!strcmp(argv[i], "-K") || !strcmp(argv[i], "--keys"))
+                no_keys = 0;
             else if (!strcmp(argv[i], "-n") || !strcmp(argv[i], "--no-screen"))
                 no_screen = 1;
             else if (!strcmp(argv[i], "-b") || !strcmp(argv[i], "--block"))
@@ -1748,8 +1754,9 @@ cleanup:
      * handler only removes group 0x40 and answers 0xfffffffc for
      * anything else.  The next run reuses it via key_entry_present(). */
     if (keys_on)
-        printf("keys: 0x%04x left on group 0x%08x (cannot unregister)\n",
-               want, CMD_KEY);
+        printf("keys: 0x%04x left on group 0x80000041 (cannot unregister);"
+               " reboot before pressing keys again to avoid ACUA overflow\n",
+               want);
 
     if (have_snap && delivery && vpid > 0)
         restore_entries(delivery, delivery_local, vpid, snap, nsnap, 1);

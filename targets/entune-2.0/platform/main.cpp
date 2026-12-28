@@ -427,8 +427,14 @@ class AppHost {
       return false;
     }
     pid_t pid = -1;
+    /* -k: do not register a second key listener.  vehicle.exe cannot
+     * unregister group-0x80000041 listeners, so a touch_diag key entry on
+     * pno 0x7f04 would stay behind after exit and its undrained ACUA queue
+     * overflows after enough key events (hard reset).  openentuned already
+     * owns the persistent key listener on 0x7f02. */
     char *argv[] = { (char *)touchDiagPath_.c_str(), (char *)"120",
-                     (char *)"0x7f04", (char *)"2000000", (char *)nullptr };
+                     (char *)"0x7f04", (char *)"2000000", (char *)"-k",
+                     (char *)nullptr };
     int rc = posix_spawn(&pid, touchDiagPath_.c_str(), nullptr, nullptr, argv,
                          environ);
     if (rc != 0) {
