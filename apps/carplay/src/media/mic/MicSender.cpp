@@ -9,6 +9,7 @@
 #include "crypto/Crypto.h"
 #include "media/audio/Swap16.h"
 #include "util/Log.hpp"
+#include "util/Profile.hpp"
 
 namespace openentune {
 namespace carplay {
@@ -36,6 +37,10 @@ bool MicSender::start(const net_addr &to, const unsigned char key[32],
   timestamp_ = 0;
   counter_ = 0;
   pendingN_ = 0;
+  prof_ = cpProfileEnabled();
+  profFrames_ = profPackets_ = profBytes_ = 0;
+  profFeedNs_ = profAeadNs_ = profSendNs_ = 0;
+  profLastMs_ = 0;
   resample_ = rate_ != 16000 && hqrs_init(&hq_, 16000, (unsigned)rate_) == 0;
   fd_ = net_udp(0, 0);
   if (fd_ < 0) {
@@ -89,9 +94,18 @@ void MicSender::sendPacket() {
   memset(wire + 8, 0, 4);
   unsigned char nonce[12];
   nonce_counter(nonce, counter_);
+  uint64_t t0 = prof_ ? cpThreadCpuNs() : 0;
   aead_seal(key_, nonce, wire + 4, 8, body, bytes, body);
+  uint64_t t1 = prof_ ? cpThreadCpuNs() : 0;
   put64le(wire + 12 + bytes + 16, counter_);
   net_sendto(fd_, wire, (int)(12 + bytes + 16 + 8), &to_);
+  if (prof_) {
+    uint64_t t2 = cpThreadCpuNs();
+    profPackets_++;
+    profBytes_ += bytes;
+    profAeadNs_ += t1 - t0;
+    profSendNs_ += t2 - t1;
+  }
   ++counter_;
   timestamp_ += perPacket_;
   pendingN_ -= perPacket_ * (unsigned)channels_;
@@ -105,11 +119,32 @@ void MicSender::feed(const uint8_t *data, size_t size) {
   if (!running_ || !data || size < 2) return;
   const unsigned frames = (unsigned)(size / 2);
   const int16_t *samples = reinterpret_cast<const int16_t *>(data);
+  uint64_t t0 = prof_ ? cpThreadCpuNs() : 0;
   for (unsigned i = 0; i < frames; ++i) {
     if (resample_) {
       hqrs_push(&hq_, samples[i], samples[i], &MicSender::emit, &emitCtx_);
     } else {
       packetizeSample(samples[i]);
+    }
+  }
+  if (prof_) {
+    uint64_t t1 = cpThreadCpuNs();
+    profFrames_ += frames;
+    profFeedNs_ += t1 - t0;
+    int64_t nowMs = ms_now();
+    if (profLastMs_ == 0) profLastMs_ = nowMs;
+    if (nowMs - profLastMs_ >= 5000) {
+      cpLog("cp-profile: mic frames=%llu pkts=%llu bytes=%llu feed=%.1fms "
+            "aead=%.1fms send=%.1fms",
+            (unsigned long long)profFrames_,
+            (unsigned long long)profPackets_,
+            (unsigned long long)profBytes_,
+            cpNsToMs(profFeedNs_), cpNsToMs(profAeadNs_),
+            cpNsToMs(profSendNs_));
+      cpProfileFlush();
+      profFrames_ = profPackets_ = profBytes_ = 0;
+      profFeedNs_ = profAeadNs_ = profSendNs_ = 0;
+      profLastMs_ = nowMs;
     }
   }
 }

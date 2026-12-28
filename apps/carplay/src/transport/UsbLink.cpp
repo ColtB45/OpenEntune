@@ -9,6 +9,7 @@
 #include "core/Compat.h"
 #include "net/Net.h"
 #include "util/Log.hpp"
+#include "util/Profile.hpp"
 
 namespace openentune {
 namespace carplay {
@@ -111,12 +112,33 @@ int UsbLink::ncmSend(const unsigned char *block, unsigned n) {
 
 void UsbLink::ncmReceiveLoop() {
   unsigned lastStatus = 0, logged = 0;
+  const bool prof = cpProfileEnabled();
+  uint64_t pBlocks = 0, pBytes = 0, pInputNs = 0;
+  int64_t pLastMs = 0;
   while (!closing_.load() && !g_stop && !usb_gone()) {
     unsigned actual = 0;
     const int rc = usb_xfer(&usb_.ncm_in, rxBuf_.data(), usb_.ntb_in + 2048,
                             1000, &actual);
     if (actual > 0) {
+      uint64_t t0 = prof ? cpThreadCpuNs() : 0;
       ncm_input(rxBuf_.data(), actual);
+      if (prof) {
+        uint64_t t1 = cpThreadCpuNs();
+        pBlocks++;
+        pBytes += actual;
+        pInputNs += t1 - t0;
+        int64_t nowMs = ms_now();
+        if (pLastMs == 0) pLastMs = nowMs;
+        if (nowMs - pLastMs >= 5000) {
+          cpLog("cp-profile: ncm rx blocks=%llu bytes=%llu input=%.1fms",
+                (unsigned long long)pBlocks,
+                (unsigned long long)pBytes, cpNsToMs(pInputNs));
+          cpProfileFlush();
+          pBlocks = pBytes = 0;
+          pInputNs = 0;
+          pLastMs = nowMs;
+        }
+      }
     } else {
       if (usb_.ncm_in.status != lastStatus && logged < 8) {
         ++logged;

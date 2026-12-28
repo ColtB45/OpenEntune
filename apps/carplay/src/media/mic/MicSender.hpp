@@ -51,6 +51,10 @@ class MicSender {
   bool resample_ = false;
   hqrs hq_{};
   bool running_ = false;
+  bool prof_ = false;
+  uint64_t profFrames_ = 0, profPackets_ = 0, profBytes_ = 0;
+  uint64_t profFeedNs_ = 0, profAeadNs_ = 0, profSendNs_ = 0;
+  int64_t profLastMs_ = 0;
   struct EmitCtx {
     MicSender *self;
   } emitCtx_{this};

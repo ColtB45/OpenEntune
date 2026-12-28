@@ -42,7 +42,7 @@ void VideoService::ensureVideo() {
     return;
   }
   videoStarted_ = true;
-  if (!video_.init(800, 480, wantVisible_)) {
+  if (!video_.init(800, 480, wantVisible_, preferredCores_.load())) {
     videoVisible_ = false;
     logf("video: display init failed; frames will be dropped");
   } else {

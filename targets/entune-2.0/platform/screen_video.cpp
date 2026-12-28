@@ -3,7 +3,7 @@
  *
  * Pipeline:
  *
- *   AA media frames (Annex-B)  ->  AOSP libavc (NEON, 2 cores)
+ *   AA media frames (Annex-B)  ->  AOSP libavc (NEON, 1-2 cores)
  *       -> planar YUV420P
  *       -> software YUV -> RGBA8888 (the display pipeline only accepts
  *          packed RGB: graphics.conf lists rgba8888 rgbx8888 rgba5551
@@ -46,23 +46,19 @@ namespace {
 /* Entune's HMI layer is above 100000; stay well clear of it. */
 const int kZOrder = 1000000;
 
-/* Use both Cortex-A15 cores for libavc: parallel reconstruction/deblocking
- * shortens the per-frame decode wall time so the asio input/touch path stays
- * responsive during busy map scrolling.  Single-core decode reduces total
- * CPU slightly but can miss the 30 fps deadline on complex frames and causes
- * visible stutter; AA_VIDEO_CORES=1 remains available for testing. */
-UWORD32 numCores() {
-  static const UWORD32 cores = []() -> UWORD32 {
-    const char *env = getenv("AA_VIDEO_CORES");
-    if (env != nullptr) {
-      int n = atoi(env);
-      if (n >= 1 && n <= 2) {
-        return (UWORD32)n;
-      }
+/* libavc can decode with one or two Cortex-A15 cores.  Two cores shorten
+ * wall time for busy scenes; one core uses noticeably less total CPU and is
+ * sufficient for CarPlay's 800x480 stream (measured ~9-11 ms decode wall).
+ * AA-app keeps two cores for complex AA frames unless AA_VIDEO_CORES overrides. */
+UWORD32 numCores(UWORD32 preferred) {
+  const char *env = getenv("AA_VIDEO_CORES");
+  if (env != nullptr) {
+    int n = atoi(env);
+    if (n >= 1 && n <= 2) {
+      return (UWORD32)n;
     }
-    return 2;
-  }();
-  return cores;
+  }
+  return preferred == 1 ? 1 : 2;
 }
 
 bool verboseLogv() {
@@ -140,18 +136,16 @@ inline uint32_t yuvToWord(int y, int u, int v) {
 struct YuvConstants {
   int16x8_t off16;
   int16x8_t off128;
-  int16x8_t zero;
-  int16x8_t max255;
   int16x8_t k298;    /* signed -27392 == 298*128 - 65536 */
   int16x8_t k409v;   /* signed -13184 == 409*128 - 65536 */
   int16x8_t km100d;  /* -100*128 */
   int16x8_t km208v;  /* -208*128 */
   int16x8_t k516d;   /* 516*128 - 65536 == 512 */
-  uint16x8_t alpha;
 };
 
 static inline void convert8Neon(const uint8x8_t y8, const uint8x8_t u8,
-                                const uint8x8_t v8, uint32_t *dst,
+                                const uint8x8_t v8, uint8x8_t &r8,
+                                uint8x8_t &g8, uint8x8_t &b8,
                                 const YuvConstants &k) {
   int16x8_t c = vsubq_s16(vreinterpretq_s16_u16(vmovl_u8(y8)), k.off16);
   int16x8_t d = vsubq_s16(vreinterpretq_s16_u16(vmovl_u8(u8)), k.off128);
@@ -167,22 +161,10 @@ static inline void convert8Neon(const uint8x8_t y8, const uint8x8_t u8,
   int16x8_t bterm = vaddq_s16(vqrdmulhq_s16(d, k.k516d),
                               vshlq_n_s16(d, 1));
 
-  int16x8_t r = vminq_s16(vmaxq_s16(vaddq_s16(yterm, rterm), k.zero),
-                          k.max255);
-  int16x8_t g = vminq_s16(
-      vmaxq_s16(vaddq_s16(vaddq_s16(yterm, gd), ge), k.zero), k.max255);
-  int16x8_t b = vminq_s16(vmaxq_s16(vaddq_s16(yterm, bterm), k.zero),
-                          k.max255);
-
-  uint8x8_t r8 = vqmovun_s16(r);
-  uint8x8_t g8 = vqmovun_s16(g);
-  uint8x8_t b8 = vqmovun_s16(b);
-
-  uint16x8_t bg = vorrq_u16(vmovl_u8(b8), vshlq_n_u16(vmovl_u8(g8), 8));
-  uint16x8_t ra = vorrq_u16(vmovl_u8(r8), k.alpha);
-  uint16x8x2_t z = vzipq_u16(bg, ra);
-  vst1q_u32(dst, vreinterpretq_u32_u16(z.val[0]));
-  vst1q_u32(dst + 4, vreinterpretq_u32_u16(z.val[1]));
+  /* vqmovun_s16 already saturates signed 16-bit to 0..255. */
+  r8 = vqmovun_s16(vaddq_s16(yterm, rterm));
+  g8 = vqmovun_s16(vaddq_s16(vaddq_s16(yterm, gd), ge));
+  b8 = vqmovun_s16(vaddq_s16(yterm, bterm));
 }
 
 void convertRowNeon(const uint8_t *yrow, const uint8_t *urow,
@@ -190,26 +172,30 @@ void convertRowNeon(const uint8_t *yrow, const uint8_t *urow,
   YuvConstants k;
   k.off16 = vdupq_n_s16(16);
   k.off128 = vdupq_n_s16(128);
-  k.zero = vdupq_n_s16(0);
-  k.max255 = vdupq_n_s16(255);
   k.k298 = vdupq_n_s16(-27392);
   k.k409v = vdupq_n_s16(-13184);
   k.km100d = vdupq_n_s16(-12800);
   k.km208v = vdupq_n_s16(-26624);
   k.k516d = vdupq_n_s16(512);
-  k.alpha = vdupq_n_u16(0xff00);
+  const uint8x16_t alpha = vdupq_n_u8(255);
   uint32_t *dst = (uint32_t *)drow;
 
   int x = 0;
   for (; x + 16 <= width; x += 16) {
     /* One 8-byte U/V load supplies 16 pixels (4:2:0, 2:1 horizontally). */
-    uint8x8_t u8 = vld1_u8(urow + (x >> 1));
-    uint8x8_t v8 = vld1_u8(vrow + (x >> 1));
-    uint8x8x2_t uz = vzip_u8(u8, u8);
-    uint8x8x2_t vz = vzip_u8(v8, v8);
-    convert8Neon(vld1_u8(yrow + x), uz.val[0], vz.val[0], dst + x, k);
-    convert8Neon(vld1_u8(yrow + x + 8), uz.val[1], vz.val[1], dst + x + 8,
-                 k);
+    const uint8x8_t u8 = vld1_u8(urow + (x >> 1));
+    const uint8x8_t v8 = vld1_u8(vrow + (x >> 1));
+    const uint8x8x2_t uz = vzip_u8(u8, u8);
+    const uint8x8x2_t vz = vzip_u8(v8, v8);
+    uint8x8_t r0, g0, b0, r1, g1, b1;
+    convert8Neon(vld1_u8(yrow + x), uz.val[0], vz.val[0], r0, g0, b0, k);
+    convert8Neon(vld1_u8(yrow + x + 8), uz.val[1], vz.val[1], r1, g1, b1, k);
+    uint8x16x4_t out;
+    out.val[0] = vcombine_u8(b0, b1);
+    out.val[1] = vcombine_u8(g0, g1);
+    out.val[2] = vcombine_u8(r0, r1);
+    out.val[3] = alpha;
+    vst4q_u8(drow + (size_t)x * 4, out);
   }
 
   for (; x < width; ++x) {
@@ -273,12 +259,14 @@ ScreenVideo::ScreenVideo()
 
 ScreenVideo::~ScreenVideo() { shutdown(); }
 
-bool ScreenVideo::init(int width, int height, bool visible) {
+bool ScreenVideo::init(int width, int height, bool visible, unsigned cores) {
   if (ready()) return true;
   if (failed_) return false;
 
   width_ = width;
   height_ = height;
+  preferredCores_ = cores == 1 ? 1 : 2;
+  lastProfileNs_ = 0;
 
   if (!startDecoder()) {
     failed_ = true;
@@ -291,7 +279,7 @@ bool ScreenVideo::init(int width, int height, bool visible) {
   }
 
   vlogv("ready: %dx%d, zorder %d, %d buffers, %u cores", width_, height_,
-       kZOrder, bufferCount_, (unsigned)numCores());
+       kZOrder, bufferCount_, (unsigned)numCores(preferredCores_));
   return true;
 }
 
@@ -331,12 +319,13 @@ bool ScreenVideo::startDecoder() {
   coresIp.e_cmd = IVD_CMD_VIDEO_CTL;
   coresIp.e_sub_cmd =
       (IVD_CONTROL_API_COMMAND_TYPE_T)IH264D_CMD_CTL_SET_NUM_CORES;
-  coresIp.u4_num_cores = numCores();
+  coresIp.u4_num_cores = numCores(preferredCores_);
   coresIp.u4_size = sizeof(coresIp);
   coresOp.u4_size = sizeof(coresOp);
   ret = ih264d_api_function(dec, (void *)&coresIp, (void *)&coresOp);
   if (ret != IV_SUCCESS) {
-    logv("set_num_cores(%u) failed: ret %d err 0x%x", (unsigned)numCores(),
+    logv("set_num_cores(%u) failed: ret %d err 0x%x",
+             (unsigned)numCores(preferredCores_),
          ret, coresOp.u4_error_code);
     /* Not fatal: libavc falls back to a single core. */
   }
@@ -575,12 +564,16 @@ void ScreenVideo::decodePending() {
       presentNs_ += t2 - t1;
       ++profileFrames_;
       if (profileFrames_ >= 100) {
-        vlogv("profile: decode %.2f ms, present %.2f ms "
-             "(convert %.2f, post %.2f) (n=%d)",
+        double fps = 0.0;
+        if (lastProfileNs_ != 0 && t2 > lastProfileNs_)
+          fps = (double)profileFrames_ * 1e9 / (double)(t2 - lastProfileNs_);
+        lastProfileNs_ = t2;
+        logv("profile: decode %.2f ms, present %.2f ms "
+             "(convert %.2f, post %.2f) (n=%d, fps=%.1f)",
              (double)decodeNs_ / 1e6 / profileFrames_,
              (double)presentNs_ / 1e6 / profileFrames_,
              (double)convertNs_ / 1e6 / profileFrames_,
-             (double)postNs_ / 1e6 / profileFrames_, profileFrames_);
+             (double)postNs_ / 1e6 / profileFrames_, profileFrames_, fps);
         decodeNs_ = presentNs_ = convertNs_ = postNs_ = 0;
         profileFrames_ = 0;
       }
@@ -741,6 +734,7 @@ void ScreenVideo::shutdown() {
   }
   bufferCount_ = 0;
   bufferIndex_ = 0;
+  lastProfileNs_ = 0;
 }
 
 }  // namespace aa

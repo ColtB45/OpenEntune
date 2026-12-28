@@ -30,8 +30,11 @@ class ScreenVideo {
   ~ScreenVideo();
 
   /* Creates the window and the decoder.  Safe to call twice.
-   * visible=false creates the window hidden (e.g., when focus is native). */
-  bool init(int width = 800, int height = 480, bool visible = true);
+   * visible=false creates the window hidden (e.g., when focus is native).
+   * cores is the preferred decode core count (1 or 2); AA_VIDEO_CORES
+   * overrides it. */
+  bool init(int width = 800, int height = 480, bool visible = true,
+            unsigned cores = 2);
 
   /* Feeds Annex-B H.264 bytes (codec config or media frames). */
   void feed(const uint8_t *data, size_t size);
@@ -74,6 +77,7 @@ class ScreenVideo {
   uint64_t convertNs_;
   uint64_t postNs_;
   int profileFrames_;
+  uint64_t lastProfileNs_ = 0;
 
   /* Bytes handed to libavc but not consumed yet.  libavc decodes whole
    * access units, so a partial frame has to be carried to the next feed. */
@@ -83,6 +87,7 @@ class ScreenVideo {
   int height_;
   int frames_;
   bool failed_;
+  unsigned preferredCores_ = 2;
 
   /* Nearest-neighbour lookup tables for the scaled fallback path. */
   std::vector<int> xmap_;

@@ -11,6 +11,7 @@
 #include "net/Net.h"
 #include "platform/PlatformBridge.hpp"
 #include "util/Log.hpp"
+#include "util/Profile.hpp"
 
 namespace openentune {
 namespace carplay {
@@ -19,7 +20,8 @@ namespace {
 constexpr unsigned char kAud[] = {0, 0, 0, 1, 0x09, 0xf0};
 }
 
-VideoReceiver::VideoReceiver(PlatformBridge &platform) : platform_(platform) {}
+VideoReceiver::VideoReceiver(PlatformBridge &platform)
+    : platform_(platform), prof_(cpProfileEnabled()) {}
 VideoReceiver::~VideoReceiver() { stop(); }
 
 void VideoReceiver::setKey(const unsigned char key[32]) {
@@ -86,21 +88,47 @@ bool VideoReceiver::handleMessage(unsigned char *body, unsigned size,
   nonce_counter(nonce, counter_++);
   if (!hasKey_) return true;
   plain_.resize(size - 16);
+  uint64_t t0 = prof_ ? cpThreadCpuNs() : 0;
   if (aead_open(key_, nonce, header_, sizeof(header_), body, size,
                 plain_.data()) != 0) {
     cpLog("video: frame not authentic, stopping stream");
     return false;
   }
+  uint64_t t1 = prof_ ? cpThreadCpuNs() : 0;
   annexb_.clear();
   bool key = false;
   convertFrameToAnnexB(plain_.data(), plain_.size(), config_.nalLengthSize,
                        &annexb_, &key);
+  uint64_t t2 = prof_ ? cpThreadCpuNs() : 0;
   if (key && !config_.annexB.empty())
     platform_.sendVideoConfig(config_.annexB.data(), config_.annexB.size());
   if (!annexb_.empty()) {
     annexb_.insert(annexb_.end(), std::begin(kAud), std::end(kAud));
     platform_.sendVideoFrame(annexb_.data(), annexb_.size(),
                              (uint64_t)ms_now());
+  }
+  if (prof_) {
+    uint64_t t3 = cpThreadCpuNs();
+    profFrames_++;
+    profBytes_ += size;
+    profAeadNs_ += t1 - t0;
+    profConvertNs_ += t2 - t1;
+    profSendNs_ += t3 - t2;
+    int64_t nowMs = ms_now();
+    if (profLastReportMs_ == 0) profLastReportMs_ = nowMs;
+    if (nowMs - profLastReportMs_ >= 5000) {
+      cpLog("cp-profile: video frames=%llu bytes=%llu aead=%.2fms "
+            "convert=%.2fms send=%.2fms",
+            (unsigned long long)profFrames_,
+            (unsigned long long)profBytes_,
+            cpNsToMs(profAeadNs_) / profFrames_,
+            cpNsToMs(profConvertNs_) / profFrames_,
+            cpNsToMs(profSendNs_) / profFrames_);
+      cpProfileFlush();
+      profFrames_ = profBytes_ = 0;
+      profAeadNs_ = profConvertNs_ = profSendNs_ = 0;
+      profLastReportMs_ = nowMs;
+    }
   }
   lastFrameMs_ = ms_now();
   return true;

@@ -55,6 +55,10 @@ class VideoReceiver {
   std::vector<unsigned char> body_;
   std::vector<uint8_t> plain_;
   std::vector<uint8_t> annexb_;
+  bool prof_ = false;
+  uint64_t profFrames_ = 0, profBytes_ = 0;
+  uint64_t profAeadNs_ = 0, profConvertNs_ = 0, profSendNs_ = 0;
+  int64_t profLastReportMs_ = 0;
 };
 
 }  // namespace carplay

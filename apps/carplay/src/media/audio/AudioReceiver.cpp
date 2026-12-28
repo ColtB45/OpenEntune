@@ -23,6 +23,7 @@
 #include "openentune/IpcProtocol.hpp"
 #include "platform/PlatformBridge.hpp"
 #include "util/Log.hpp"
+#include "util/Profile.hpp"
 
 namespace openentune {
 namespace carplay {
@@ -47,6 +48,10 @@ struct AudioReceiver::Stream {
   unsigned char packet[8192];
   std::vector<int16_t> out;
   std::vector<int16_t> swapped;
+  bool prof = false;
+  uint64_t profPackets = 0, profBytes = 0;
+  uint64_t profAeadNs = 0, profProcNs = 0, profSendNs = 0;
+  int64_t profLastMs = 0;
 
   ~Stream() {
     stop.store(true);
@@ -97,6 +102,7 @@ bool AudioReceiver::open(int type, const char *audioType,
   s->type = type;
   s->inRate = rate;
   s->channels = channels;
+  s->prof = cpProfileEnabled();
   std::memcpy(s->key, key, 32);
   const std::string at = audioType ? audioType : "default";
   s->stream = (type == 101 || at != "media")
@@ -152,11 +158,13 @@ void AudioReceiver::process(Stream *s, const unsigned char *pkt, unsigned n) {
   std::memset(nonce, 0, 4);
   std::memcpy(nonce + 4, pkt + n - 8, 8);
   unsigned char plain[8192];
+  uint64_t t0 = s->prof ? cpThreadCpuNs() : 0;
   if (m > sizeof(plain) || aead_open(s->key, nonce, pkt + 4, 8, pkt + 12, m,
                                      plain) != 0) {
     if (!s->bad++) cpLog("audio %d: packet not authentic", s->type);
     return;
   }
+  uint64_t t1 = s->prof ? cpThreadCpuNs() : 0;
   const unsigned pcmBytes = m - 16;
   const unsigned frameBytes = 2u * (unsigned)s->channels;
   const unsigned frames = pcmBytes / frameBytes;
@@ -165,6 +173,29 @@ void AudioReceiver::process(Stream *s, const unsigned char *pkt, unsigned n) {
   if (s->packets == 1)
     cpLogv("audio %d: first packet, %u bytes, %u frames, RTP payload type %u",
           s->type, pcmBytes, frames, pkt[1] & 0x7f);
+  auto finishProfile = [&](uint64_t tProcEnd, uint64_t tSendEnd) {
+    if (!s->prof) return;
+    s->profPackets++;
+    s->profBytes += pcmBytes;
+    s->profAeadNs += t1 - t0;
+    s->profProcNs += tProcEnd - t1;
+    s->profSendNs += tSendEnd - tProcEnd;
+    int64_t nowMs = ms_now();
+    if (s->profLastMs == 0) s->profLastMs = nowMs;
+    if (nowMs - s->profLastMs >= 5000) {
+      cpLog("cp-profile: audio %d pkts=%llu bytes=%llu aead=%.2fms "
+            "proc=%.2fms send=%.2fms",
+            s->type, (unsigned long long)s->profPackets,
+            (unsigned long long)s->profBytes,
+            cpNsToMs(s->profAeadNs) / s->profPackets,
+            cpNsToMs(s->profProcNs) / s->profPackets,
+            cpNsToMs(s->profSendNs) / s->profPackets);
+      cpProfileFlush();
+      s->profPackets = s->profBytes = 0;
+      s->profAeadNs = s->profProcNs = s->profSendNs = 0;
+      s->profLastMs = nowMs;
+    }
+  };
 
   std::vector<int16_t> &out = s->out;
   out.clear();
@@ -172,13 +203,16 @@ void AudioReceiver::process(Stream *s, const unsigned char *pkt, unsigned n) {
     /* No rate conversion: the payload is already the output sample stream,
      * only big-endian instead of host little-endian. */
     out.resize((size_t)pcmBytes / 2u);
-    if (!out.empty()) {
+    if (!out.empty())
       cp_swap16(plain, reinterpret_cast<uint8_t *>(out.data()), pcmBytes);
+    uint64_t t2 = s->prof ? cpThreadCpuNs() : 0;
+    if (!out.empty()) {
       platform_.sendAudio(s->stream, (uint32_t)s->outRate,
                           (uint32_t)s->channels,
                           reinterpret_cast<const uint8_t *>(out.data()),
                           out.size() * sizeof(int16_t));
     }
+    finishProfile(t2, s->prof ? cpThreadCpuNs() : 0);
     return;
   }
 
@@ -193,12 +227,14 @@ void AudioReceiver::process(Stream *s, const unsigned char *pkt, unsigned n) {
     int r = s->channels > 1 ? f[1] : l;
     hqrs_push(&s->resampler, l, r, emitStereo, &ctx);
   }
+  uint64_t t2 = s->prof ? cpThreadCpuNs() : 0;
   if (!out.empty()) {
     platform_.sendAudio(s->stream, (uint32_t)s->outRate,
                         (uint32_t)s->channels,
                         reinterpret_cast<const uint8_t *>(out.data()),
                         out.size() * sizeof(int16_t));
   }
+  finishProfile(t2, s->prof ? cpThreadCpuNs() : 0);
 }
 
 void AudioReceiver::run(Stream *s) {
