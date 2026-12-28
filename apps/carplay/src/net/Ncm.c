@@ -52,7 +52,6 @@ static pthread_cond_t g_tx_c;
 static char g_address[64];
 static unsigned char g_rx[65536 + 2048];
 static unsigned g_rxn;
-static unsigned long long g_frames_in, g_frames_out;
 static FILE* g_pcap;
 static pthread_mutex_t g_pcap_m = PTHREAD_MUTEX_INITIALIZER;
 
@@ -159,8 +158,6 @@ static void* sender(void* arg)
         --g_tx_count;
         if (r)
             ++errors;
-        if (++g_frames_out == 1)
-            say("ncm: first frame out (%u bytes)", len - NTB_HEAD);
     }
     pthread_mutex_unlock(&g_tx);
     if (errors || g_tx_dropped)
@@ -214,15 +211,7 @@ int ncm_start(const unsigned char mac[6], unsigned packet, ncm_send_fn send, voi
             if (*c >= 'A' && *c <= 'F')
                 *c = (char)(*c - 'A' + 'a');
     }
-    say("ncm: interface up, MAC %02x:%02x:%02x:%02x:%02x:%02x, address %s", mac[0], mac[1], mac[2], mac[3], mac[4],
-        mac[5], g_address);
     return 0;
-}
-
-void ncm_counts(unsigned long long* in, unsigned long long* out)
-{
-    *in = g_frames_in;
-    *out = g_frames_out;
 }
 
 const char* ncm_address(void)
@@ -236,9 +225,6 @@ static void frame_in(const unsigned char* f, unsigned n)
     if (n < 14 || n > 1600)
         return;
     pcap_frame(f, n);
-    if (++g_frames_in == 1)
-        say("ncm: first frame in (%u bytes, from %02x:%02x:%02x:%02x:%02x:%02x, type %04x)", n, f[6], f[7], f[8], f[9],
-            f[10], f[11], get16(f + 12));
     p = pbuf_alloc(PBUF_RAW, (u16_t)n, PBUF_POOL);
     if (!p)
         return;

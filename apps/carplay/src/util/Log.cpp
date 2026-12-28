@@ -16,6 +16,7 @@ const char *g_tag = "cp";
 
 void logInit(const char *tag) {
   if (tag != nullptr && *tag != '\0') g_tag = tag;
+  std::setvbuf(stdout, nullptr, _IOFBF, 8192);
 }
 
 void cpLog(const char *fmt, ...) {
@@ -28,7 +29,6 @@ void cpLog(const char *fmt, ...) {
   std::vfprintf(stdout, fmt, ap);
   va_end(ap);
   std::fputc('\n', stdout);
-  std::fflush(stdout);
 }
 
 }  // namespace carplay

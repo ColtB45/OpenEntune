@@ -64,7 +64,6 @@ void say(const char *fmt, ...) {
     vprintf(fmt, ap);
     va_end(ap);
     putchar('\n');
-    fflush(stdout);
     pthread_mutex_unlock(&g_log);
 }
 
@@ -76,18 +75,6 @@ void cp_step(int rank, const char *fmt, ...) {
     vsnprintf(text, sizeof(text), fmt, ap);
     va_end(ap);
     say("step: %s", text);
-}
-
-void hexdump(const char *what, const void *p, unsigned n) {
-    const unsigned char *b = (const unsigned char *)p;
-    unsigned i;
-    pthread_mutex_lock(&g_log);
-    printf("      %s (%u bytes):", what, n);
-    for (i = 0; i < n; ++i)
-        printf("%s%02x", i % 32 ? " " : "\n        ", b[i]);
-    putchar('\n');
-    fflush(stdout);
-    pthread_mutex_unlock(&g_log);
 }
 
 long long ms_now(void) {

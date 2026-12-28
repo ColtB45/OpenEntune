@@ -45,7 +45,6 @@ enum {
 };
 
 void say(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
-void hexdump(const char *what, const void *p, unsigned n);
 long long ms_now(void);
 void sleep_ms(unsigned ms);
 void cp_step(int rank, const char *fmt, ...) __attribute__((format(printf, 2, 3)));

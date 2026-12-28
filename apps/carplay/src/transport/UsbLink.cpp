@@ -110,22 +110,14 @@ int UsbLink::ncmSend(const unsigned char *block, unsigned n) {
 }
 
 void UsbLink::ncmReceiveLoop() {
-  unsigned long long reads = 0, empty = 0, bytes = 0;
   unsigned lastStatus = 0, logged = 0;
-  long long nextStats = ms_now() + 10000;
-  cpLog("ncm: receive thread started (read size %u)", usb_.ntb_in + 2048);
   while (!closing_.load() && !g_stop && !usb_gone()) {
     unsigned actual = 0;
     const int rc = usb_xfer(&usb_.ncm_in, rxBuf_.data(), usb_.ntb_in + 2048,
                             1000, &actual);
     if (actual > 0) {
-      if (reads == 0)
-        cpLog("ncm: first transfer in (%u bytes)", actual);
-      ++reads;
-      bytes += actual;
       ncm_input(rxBuf_.data(), actual);
     } else {
-      ++empty;
       if (usb_.ncm_in.status != lastStatus && logged < 8) {
         ++logged;
         cpLog("ncm: read ended without data: rc=%d status=0x%08x", rc,
@@ -134,16 +126,7 @@ void UsbLink::ncmReceiveLoop() {
       lastStatus = usb_.ncm_in.status;
       if (rc != 0 && rc != ETIMEDOUT) sleep_ms(100);
     }
-    if (ms_now() >= nextStats) {
-      unsigned long long fin = 0, fout = 0;
-      nextStats = ms_now() + 10000;
-      ncm_counts(&fin, &fout);
-      cpLog("ncm: %llu transfers in (%llu bytes), %llu empty, frames %llu in / %llu out",
-            reads, bytes, empty, fin, fout);
-    }
   }
-  cpLog("ncm: receive thread stopped (reads=%llu bytes=%llu empty=%llu)", reads,
-        bytes, empty);
 }
 
 }  // namespace carplay

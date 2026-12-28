@@ -46,7 +46,6 @@ int ncm_start(const unsigned char mac[6], unsigned packet, ncm_send_fn send,
               void *ctx);
 void ncm_input(const unsigned char *data, unsigned n);
 const char *ncm_address(void);
-void ncm_counts(unsigned long long *in, unsigned long long *out);
 void ncm_pcap(const char *path);
 
 #ifdef __cplusplus

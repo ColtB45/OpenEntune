@@ -32,7 +32,6 @@ void TouchInput::unbind() {
 void TouchInput::onTouch(int x, int y, int action) {
   // Platform action: 0 down, 1 up, 2 move.  AirPlay HID touch report.
   const bool down = action != 1;
-  if (action != 2) cpLog("touch: x=%d y=%d action=%d", x, y, action);
   if (down || touching_) airplay_touch(x, y, down ? 1 : 0);
   touching_ = down;
 }

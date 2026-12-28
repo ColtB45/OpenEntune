@@ -73,8 +73,17 @@ constexpr unsigned kIpodStockConnPtrAddr = 0x117ca0u;
 constexpr unsigned kIpodStockFuncsOffset = 0x58u;
 constexpr uint32_t kIpodStockInsertCb = 0x0010d700u;
 constexpr uint32_t kIpodStockRemoveCb = 0x0010d678u;
+constexpr int kHandlerTermGraceTicks = 2;   /* 2 x 50 ms */
+constexpr int kHandlerTermStepMs = 50;
+
+pid_t g_peripheralPid = -1;
 
 pid_t findEntunePeripheralPid() {
+  if (g_peripheralPid > 0 && g_peripheralPid != getpid() &&
+      kill(g_peripheralPid, 0) == 0) {
+    return g_peripheralPid;
+  }
+  g_peripheralPid = -1;
   FILE *f = popen("pidin arg", "r");
   if (f == nullptr) return -1;
   char line[1024];
@@ -87,6 +96,7 @@ pid_t findEntunePeripheralPid() {
     break;
   }
   pclose(f);
+  if (found > 0) g_peripheralPid = found;
   return found;
 }
 
@@ -157,16 +167,8 @@ void setEntuneIpodInsertEnabled(bool enabled) {
  * 0x52 switch but did not resume (for example after an abnormal exit).
  * SIGCONT to a running process is harmless. */
 void resumeEntunePeripheral() {
-  FILE *f = popen("pidin arg", "r");
-  if (f == nullptr) return;
-  char line[1024];
-  while (fgets(line, sizeof(line), f) != nullptr) {
-    unsigned pid = 0;
-    if (strstr(line, "peripheral.exe") == nullptr) continue;
-    if (sscanf(line, "%u", &pid) != 1 || (pid_t)pid == getpid()) continue;
-    kill((pid_t)pid, SIGCONT);
-  }
-  pclose(f);
+  pid_t pid = findEntunePeripheralPid();
+  if (pid > 0) kill(pid, SIGCONT);
 }
 
 /* Freeze the stock iPod manager for cp-app's 0x52/config-6 handoff.  It is
@@ -174,18 +176,51 @@ void resumeEntunePeripheral() {
  * freeze through the request and config-6 selection, and every cp-app
  * exit/stop path in the daemon resumes it defensively. */
 void freezeEntunePeripheral() {
+  pid_t pid = findEntunePeripheralPid();
+  if (pid > 0 && kill(pid, SIGSTOP) == 0) {
+    logf("usb: freezing stock peripheral.exe pid %d for CarPlay handoff",
+         (int)pid);
+  }
+}
+
+/* Stop the per-device stock io-audio handler before starting cp-app.  Doing
+ * this once here avoids cp-app scanning the process table again after it has
+ * already been started with the stock USB manager pre-frozen. */
+void releaseEntuneIpodAudioHandlers() {
   FILE *f = popen("pidin arg", "r");
   if (f == nullptr) return;
   char line[1024];
-  while (fgets(line, sizeof(line), f) != nullptr) {
+  pid_t pids[8];
+  int n = 0;
+  while (fgets(line, sizeof(line), f) != nullptr && n < 8) {
+    if (strstr(line, "io-audio") == nullptr ||
+        strstr(line, "-d usb") == nullptr ||
+        strstr(line, "ipod") == nullptr) {
+      continue;
+    }
     unsigned pid = 0;
-    if (strstr(line, "peripheral.exe") == nullptr) continue;
     if (sscanf(line, "%u", &pid) != 1 || (pid_t)pid == getpid()) continue;
-    if (kill((pid_t)pid, SIGSTOP) == 0)
-      logf("usb: freezing stock peripheral.exe pid %u for CarPlay handoff",
-           pid);
+    line[strcspn(line, "\n")] = 0;
+    logf("usb: releasing Entune per-device handler: %.160s", line);
+    pids[n++] = (pid_t)pid;
+    kill((pid_t)pid, SIGTERM);
   }
   pclose(f);
+  for (int t = 0; t < kHandlerTermGraceTicks && n; ++t) {
+    int alive = 0;
+    for (int i = 0; i < n; ++i) alive |= kill(pids[i], 0) == 0;
+    if (!alive) break;
+    usleep(kHandlerTermStepMs * 1000);
+  }
+  for (int i = 0; i < n; ++i) {
+    if (kill(pids[i], 0) == 0) {
+      logf("usb: handler %d still present after %d ms: SIGKILL", (int)pids[i],
+           kHandlerTermGraceTicks * kHandlerTermStepMs);
+      kill(pids[i], SIGKILL);
+    } else {
+      logf("usb: handler %d exited cleanly", (int)pids[i]);
+    }
+  }
 }
 
 /* Stock peripheral.exe completes its iPod config-2 setup by spawning a
@@ -498,6 +533,7 @@ class AppHost {
   ChildKind childKind() const { return childKind_; }
   bool childIsAa() const { return child_ > 0 && childKind_ == ChildAA; }
   bool childIsCp() const { return child_ > 0 && childKind_ == ChildCP; }
+  bool wantsFastPoll() const { return stockWaitActive_; }
   pid_t touchDiagPid() const { return touchDiagPid_; }
   bool touchDiagRunning() const { return touchDiagPid_ > 0; }
 
@@ -557,7 +593,9 @@ class AppHost {
   void poll() {
     if (ctx_ == nullptr) return;
     auto now = std::chrono::steady_clock::now();
-    if (now - lastPoll_ < std::chrono::milliseconds(300)) {
+    const auto pollInterval = stockWaitActive_ ? std::chrono::milliseconds(50)
+                                                : std::chrono::milliseconds(100);
+    if (now - lastPoll_ < pollInterval) {
       reapChildren();
       return;
     }
@@ -598,10 +636,8 @@ class AppHost {
       currentKeys.insert(d.key);
     }
 
-    bool changed = false;
     for (const auto &d : current) {
       if (seen_.count(d.key)) continue;
-      changed = true;
       seen_.insert(d.key);
       if (d.vid == 0x05ac) {
         /* A failed cp-app resets the iPhone over USB; the resulting
@@ -644,10 +680,10 @@ class AppHost {
         }
         logf("usb: new Apple phone %04x:%04x at %u:%u -> preempting active session",
              d.vid, d.pid, d.bus, d.addr);
-        stopChild();
+        const bool stoppedChild = stopChild();
         cpFailures_ = 0;
         cpBlocked_ = false;
-        usleep(150000);
+        if (stoppedChild) usleep(150000);
         resetOtherAccessories(d.key, d.key);
         ignoreNormalUntil_ = now + std::chrono::seconds(3);
         activeKey_ = d.key;
@@ -743,7 +779,7 @@ class AppHost {
           logf("usb: stock Entune iPod setup ready (%s); letting handler finish",
                path);
         }
-        if (stockNow - stockWaitReadyAt_ >= std::chrono::milliseconds(400)) {
+        if (stockNow - stockWaitReadyAt_ >= std::chrono::milliseconds(150)) {
           stockWaitActive_ = false;
           stockWaitReadyAt_ = {};
           logf("usb: freezing for CarPlay handoff after stock iPod setup");
@@ -813,8 +849,6 @@ class AppHost {
     if (list != nullptr) {
       libusb_free_device_list(list, 1);
     }
-    (void)changed;
-
     if (needRestart_ && !expectAccessory_ && !activeKey_.empty() &&
         !cpBlocked_ && now >= restartAt_) {
       const ChildKind kind = restartKind_;
@@ -1043,7 +1077,8 @@ class AppHost {
   }
 
   void launchApp(const std::string &path, const char *appId, ChildKind kind,
-                 bool usbOnlyAoap) {
+                 bool usbOnlyAoap,
+                 const std::vector<std::string> &extraEnv = {}) {
     if (child_ > 0) return;
     if (access(path.c_str(), X_OK) != 0) {
       logf("app: %s not found at %s", appId, path.c_str());
@@ -1054,6 +1089,9 @@ class AppHost {
       env.push_back(*e);
     }
     if (usbOnlyAoap) env.push_back((char *)"OPENENTUNE_USB_ONLY_AOAP=1");
+    for (const auto &entry : extraEnv) {
+      env.push_back(const_cast<char *>(entry.c_str()));
+    }
     env.push_back(nullptr);
     pid_t pid = -1;
     char *argv[] = { (char *)path.c_str(), nullptr };
@@ -1079,7 +1117,18 @@ class AppHost {
     if (child_ > 0) return;
     if (!preFrozen) resumeEntunePeripheral();
     setEntuneIpodInsertEnabled(false);
-    launchApp(cpPath_, "cp-app", ChildCP, false);
+    std::vector<std::string> extraEnv;
+    if (preFrozen) {
+      releaseEntuneIpodAudioHandlers();
+      pid_t pid = findEntunePeripheralPid();
+      if (pid > 0) {
+        extraEnv.push_back("OPENENTUNE_STOCK_PID=" +
+                           std::to_string((int)pid));
+        extraEnv.push_back("OPENENTUNE_STOCK_PREFROZEN=1");
+        extraEnv.push_back("OPENENTUNE_STOCK_IOAUDIO_RELEASED=1");
+      }
+    }
+    launchApp(cpPath_, "cp-app", ChildCP, false, extraEnv);
     if (child_ <= 0) {
       setEntuneIpodInsertEnabled(true);
       resumeEntunePeripheral();
@@ -1184,7 +1233,7 @@ class Server {
           updateTouchRoute();
         }
         nextAppPoll = std::chrono::steady_clock::now() +
-                      std::chrono::milliseconds(100);
+                      std::chrono::milliseconds(app_.wantsFastPoll() ? 50 : 100);
       }
 
       fd_set rfds;
@@ -1807,10 +1856,6 @@ class Server {
 };
 
 Server *g_server = nullptr;
-void onTerminate(int sig) {
-  (void)sig;
-  g_running.store(false);
-}
 
 }  // namespace
 
@@ -1828,6 +1873,7 @@ int main(int argc, char **argv) {
     server.shutdown();
     return 1;
   }
+  findEntunePeripheralPid();
   server.run();
   logf("platform daemon shutting down");
   server.shutdown();

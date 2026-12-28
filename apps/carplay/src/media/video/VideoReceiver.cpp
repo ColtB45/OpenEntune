@@ -40,7 +40,6 @@ bool VideoReceiver::start(unsigned short *port) {
   }
   if (port) *port = bound;
   thread_ = std::thread([this]() { run(); });
-  cpLog("video: screen stream listening on port %u", bound);
   return true;
 }
 
@@ -54,7 +53,6 @@ void VideoReceiver::stop() {
   }
   config_ = AvcConfig{};
   counter_ = 0;
-  frames_ = 0;
   lastFrameMs_ = 0;
 }
 
@@ -76,8 +74,6 @@ bool VideoReceiver::handleMessage(unsigned char *body, unsigned size,
     config_ = std::move(cfg);
     if (!config_.annexB.empty())
       platform_.sendVideoConfig(config_.annexB.data(), config_.annexB.size());
-    cpLog("video: H.264 config, %u-byte NAL lengths, %zu bytes SPS/PPS",
-          config_.nalLengthSize, config_.annexB.size());
     return true;
   }
   if (opcode == 2) {  // keep-alive / empty message every second on a still screen
@@ -107,10 +103,6 @@ bool VideoReceiver::handleMessage(unsigned char *body, unsigned size,
                              (uint64_t)ms_now());
   }
   lastFrameMs_ = ms_now();
-  ++frames_;
-  if (frames_ == 1 || frames_ % 100 == 0)
-    cpLog("video: %llu frames (%s)", (unsigned long long)frames_,
-          key ? "key" : "delta");
   return true;
 }
 
@@ -143,12 +135,8 @@ void VideoReceiver::run() {
       sleep_ms(100);
       continue;
     }
-    char peerText[80];
-    cpLog("video: iPhone connected from %s",
-          net_text(&peer, peerText, sizeof(peerText)));
     counter_ = 0;
-    frames_ = 0;
-    lastFrameMs_ = 0;
+      lastFrameMs_ = 0;
     config_ = AvcConfig{};
     bool closed = false;
     while (!stop_.load() && !closed) {
@@ -164,8 +152,6 @@ void VideoReceiver::run() {
       if (!handleMessage(body.data(), size, opcode)) closed = true;
     }
     net_close(c);
-    cpLog("video: screen stream ended after %llu frames",
-          (unsigned long long)frames_);
   }
 }
 

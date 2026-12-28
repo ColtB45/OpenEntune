@@ -54,6 +54,7 @@ static volatile int g_gone;
 static volatile int g_armed;   /* the iPhone is set up: from now on its removal is an unplug */
 static int g_quiet;            /* attach failures not logged (while trying again) */
 static int g_busy;             /* an attach was refused with EBUSY (another driver holds that interface) ... */
+static int g_stock_prefrozen;  /* openentuned already froze stock and released its handler */
 static usbd_device_instance_t g_busy_inst;   /* ... by this instance */
 
 static long long mono_ms(void)
@@ -73,8 +74,6 @@ static void inserted(struct usbd_connection* c, usbd_device_instance_t* d)
     }
     g_changed_ms = mono_ms();
     pthread_mutex_unlock(&g_m);
-    say("usb: %04x:%04x device %u configuration %u interface %u", (unsigned)d->ident.vendor,
-        (unsigned)d->ident.device, (unsigned)d->devno, (unsigned)d->config, (unsigned)d->iface);
 }
 
 static void removed(struct usbd_connection* c, usbd_device_instance_t* d)
@@ -100,7 +99,6 @@ static void removed(struct usbd_connection* c, usbd_device_instance_t* d)
      * 2026-11-23: that removal was taken as an unplug and everything stopped) */
     if (g_armed && d->devno == g_devno && d->path == g_path && !g_gone) {
         g_gone = 1;
-        say("usb: the iPhone was unplugged");
     }
 }
 
@@ -149,13 +147,13 @@ static int connect_stack(struct usb* u)
     return 0;
 }
 
-/* more than `after` instances within `seconds`, then 1 s for the rest */
+/* more than `after` instances within `seconds`, then 50 ms for the rest */
 static int wait_for(unsigned after, unsigned seconds)
 {
     unsigned t;
     for (t = 0; t < seconds * 10 && !g_stop; ++t) {
         if (count() > after) {
-            sleep(1);
+            usleep(50000);
             return 0;
         }
         usleep(100000);
@@ -280,6 +278,19 @@ static void resume_stock_ipod_stack(void)
 
 static void freeze_stock_ipod_stack(void)
 {
+    const char* prefrozen = getenv("OPENENTUNE_STOCK_PREFROZEN");
+    const char* released = getenv("OPENENTUNE_STOCK_IOAUDIO_RELEASED");
+    const char* pid_s = getenv("OPENENTUNE_STOCK_PID");
+    if (prefrozen && *prefrozen && released && *released && pid_s && *pid_s) {
+        unsigned long v = strtoul(pid_s, 0, 0);
+        pid_t pid = (pid_t)v;
+        if (v > 0 && pid != getpid() && kill(pid, 0) == 0) {
+            g_paused_peripheral[0] = pid;
+            g_npaused_peripheral = 1;
+            g_stock_prefrozen = 1;
+            return;
+        }
+    }
     FILE* f = popen("pidin arg", "r");
     char line[1024];
     pid_t pids[8];
@@ -309,17 +320,17 @@ static void freeze_stock_ipod_stack(void)
         }
     }
     pclose(f);
-    for (t = 0; t < 10 && n; ++t) {
+    for (t = 0; t < 2 && n; ++t) {
         int alive = 0;
         for (i = 0; i < n; ++i)
             alive |= kill(pids[i], 0) == 0;
         if (!alive)
             break;
-        usleep(100000);
+        usleep(50000);
     }
     for (i = 0; i < n; ++i)
         if (kill(pids[i], 0) == 0) {
-            say("usb: process %d still present after 1 s: SIGKILL", (int)pids[i]);
+            say("usb: process %d still present after 100 ms: SIGKILL", (int)pids[i]);
             kill(pids[i], SIGKILL);
         }
 }
@@ -352,19 +363,18 @@ static int end_ipod_handlers(unsigned bus, unsigned devno)
         kill((pid_t)pid, SIGTERM);
     }
     pclose(f);
-    /* Give io-audio up to 1 s to stop its card, detach USB and exit cleanly
-     * (nbt-aacp uses the same bound before SIGKILL). */
-    for (t = 0; t < 10 && n; ++t) {
+    /* Give io-audio a short chance to exit cleanly, then kill it. */
+    for (t = 0; t < 2 && n; ++t) {
         int alive = 0;
         for (i = 0; i < n; ++i)
             alive |= kill(pids[i], 0) == 0;
         if (!alive)
             break;
-        usleep(100000);
+        usleep(50000);
     }
     for (i = 0; i < n; ++i)
         if (kill(pids[i], 0) == 0) {
-            say("usb: handler %d still present after 1 s: SIGKILL", (int)pids[i]);
+            say("usb: handler %d still present after 100 ms: SIGKILL", (int)pids[i]);
             kill(pids[i], SIGKILL);
         } else {
             say("usb: handler %d exited cleanly", (int)pids[i]);
@@ -499,14 +509,12 @@ static int find_hid_interface(struct usbd_device* dev, unsigned* cfg_out,
 /* Open the HID interface's control and interrupt-IN pipes.  Stock Entune
  * attaches to this interface (alternate 0) after selecting the iPod config
  * and keeps these pipes open across the CarPlay mode switch. */
-static int open_hid_pipes(struct usbd_device* dev, unsigned cfg, unsigned ifc,
-                          struct usbd_pipe** ctrl, struct usbd_pipe** intr)
+static int open_hid_pipes(struct usbd_device* dev, unsigned cfg, unsigned ifc)
 {
     struct usbd_desc_node *inode = 0, *enode;
     usbd_descriptors_t* e;
+    struct usbd_pipe *ctrl = 0, *intr = 0;
     int k, rc;
-    *ctrl = 0;
-    *intr = 0;
     if (!usbd_interface_descriptor(dev, (unsigned char)cfg,
                                    (unsigned char)ifc, 0, &inode)) {
         say("usb: HID interface %u has no descriptor", ifc);
@@ -515,19 +523,10 @@ static int open_hid_pipes(struct usbd_device* dev, unsigned cfg, unsigned ifc,
     for (k = 0; (e = usbd_parse_descriptors(dev, inode, USB_DESC_ENDPOINT, k,
                                             &enode)) != 0; ++k) {
         unsigned attr = e->endpoint.bmAttributes & 3;
-        say("usb: HID endpoint 0x%02x attributes %u packet %u",
-            (unsigned)e->endpoint.bEndpointAddress, attr,
-            (unsigned)(e->endpoint.wMaxPacketSize & 0x7ff));
-        if (attr == 0 && !*ctrl) {
-            rc = usbd_open_pipe(dev, e, ctrl);
-            say("usb: HID control pipe 0x%02x: %s",
-                (unsigned)e->endpoint.bEndpointAddress,
-                rc == EOK ? "open" : strerror(rc));
-        } else if (attr == 3 && (e->endpoint.bEndpointAddress & 0x80) && !*intr) {
-            rc = usbd_open_pipe(dev, e, intr);
-            say("usb: HID interrupt pipe 0x%02x: %s",
-                (unsigned)e->endpoint.bEndpointAddress,
-                rc == EOK ? "open" : strerror(rc));
+        if (attr == 0 && !ctrl) {
+            rc = usbd_open_pipe(dev, e, &ctrl);
+        } else if (attr == 3 && (e->endpoint.bEndpointAddress & 0x80) && !intr) {
+            rc = usbd_open_pipe(dev, e, &intr);
         }
     }
     return 0;
@@ -540,9 +539,7 @@ static int open_hid_pipes(struct usbd_device* dev, unsigned cfg, unsigned ifc,
  * control/interrupt pipes.  Reproduce that on a phone that came up in PTP
  * configuration 1 so it reaches the same state as a stock-configured phone. */
 static int prepare_ipod_config(struct usb* u, struct usbd_device** devp,
-                               usbd_device_instance_t* usedp,
-                               struct usbd_pipe** ctrl_out,
-                               struct usbd_pipe** intr_out)
+                               usbd_device_instance_t* usedp)
 {
     struct usbd_device* dev = *devp;
     usbd_device_instance_t used = *usedp;
@@ -551,10 +548,9 @@ static int prepare_ipod_config(struct usb* u, struct usbd_device** devp,
     struct usbd_device* alt_dev = 0;
     int rc, tries, released = 0;
 
-    if (find_hid_interface(dev, &hid_cfg, &hid_ifc) != 0)
+    if (find_hid_interface(dev, &hid_cfg, &hid_ifc) != 0) {
         say("usb: no HID configuration found; using configuration 2");
-    else
-        say("usb: HID configuration %u interface %u", hid_cfg, hid_ifc);
+    }
     {
         struct usbd_pipe* pre_ctrl = 0;
         rc = -1;
@@ -572,8 +568,6 @@ static int prepare_ipod_config(struct usb* u, struct usbd_device** devp,
         return -1;
     }
     rc = usbd_select_config(dev, (unsigned char)hid_cfg);
-    say("usb: selecting configuration %u before CarPlay request: %s",
-        hid_cfg, rc == EOK ? "OK" : strerror(rc));
     if (rc != EOK)
         return -1;
     used.config = hid_cfg;
@@ -583,13 +577,9 @@ static int prepare_ipod_config(struct usb* u, struct usbd_device** devp,
     alt.iface = 1;
     alt.alternate = 1;
     rc = usbd_attach(u->conn, &alt, 0, &alt_dev);
-    say("usb: attach config %u interface 1 alt 1: %s", hid_cfg,
-        rc == EOK ? "OK" : strerror(rc));
     if (rc != EOK || !alt_dev)
         return -1;
     rc = usbd_select_interface(alt_dev, 1, 1);
-    say("usb: select interface 1 alt 1 before request: %s",
-        rc == EOK ? "OK" : strerror(rc));
     usbd_detach(alt_dev);
     if (rc != EOK)
         return -1;
@@ -622,8 +612,8 @@ static int prepare_ipod_config(struct usb* u, struct usbd_device** devp,
     *usedp = hid;
     g_path = hid.path;
     g_devno = hid.devno;
-    open_hid_pipes(dev, hid_cfg, hid_ifc, ctrl_out, intr_out);
-    usleep(100000);
+    open_hid_pipes(dev, hid_cfg, hid_ifc);
+    usleep(30000);
     *devp = dev;
     return 0;
 }
@@ -683,10 +673,12 @@ static int open_bulk(struct usbd_device* dev, unsigned cfg, unsigned ifc, unsign
     rc = usbd_open_pipe(dev, bin, &p_in->pipe);
     if (rc == EOK)
         rc = usbd_open_pipe(dev, bout, &p_out->pipe);
-    say("usb: interface %u pipes %02x in / %02x out: %s", ifc, bin->endpoint.bEndpointAddress,
-        bout->endpoint.bEndpointAddress, rc == EOK ? "open" : strerror(rc));
-    if (rc != EOK)
+    if (rc != EOK) {
+        say("usb: interface %u pipes %02x in / %02x out: %s", ifc,
+            bin->endpoint.bEndpointAddress, bout->endpoint.bEndpointAddress,
+            strerror(rc));
         return -1;
+    }
     p_in->in = 1;
     p_out->in = 0;
     p_in->size = p_out->size = size;
@@ -755,23 +747,19 @@ static void ncm_parameters(struct usb* u, struct usbd_device* dev)
     unsigned in_max = 0;
     const int n = ncm_request(dev, 1, 0x80, 0, u->ncm_ctrl, p, sizeof(p));
     u->ntb_in = 16384;
-    if (n >= 28) {
+    if (n >= 28)
         in_max = get32le(p + 4);
-        say("usb: NCM formats %04x, in: max %u, divisor %u, remainder %u, alignment %u; out: max %u, divisor %u, "
-            "remainder %u, alignment %u, %u datagrams",
-            get16le(p + 2), in_max, get16le(p + 8), get16le(p + 10), get16le(p + 12), get32le(p + 16),
-            get16le(p + 20), get16le(p + 22), get16le(p + 24), get16le(p + 26));
-    } else
+    else
         say("usb: no NCM parameters (%d bytes)", n);
     /* iPhone 17 Air, iOS 27.0.1 (F07, 2026-11-24): without a format chosen it sent blocks "ncmx" / "ncxr" (neither
      * NTB16 nor NTB32), which ncm_input skipped: no frame ever came in. Linux's cdc_ncm chooses the 16 bit format
      * (SET_NTB_FORMAT 84, value 0) whenever the device also offers 32 bit; with it the iPhone sends "NCMH". */
     if (n >= 28 && (get16le(p + 2) & 2))
-        say("usb: NCM 16 bit format: %s", ncm_request(dev, 0, 0x84, 0, u->ncm_ctrl, v, 0) >= 0 ? "set" : "not set");
+        (void)ncm_request(dev, 0, 0x84, 0, u->ncm_ctrl, v, 0);
     if (in_max && in_max < u->ntb_in)
         u->ntb_in = in_max;
     put32le(v, u->ntb_in);
-    say("usb: NCM input size %u: %s", u->ntb_in, ncm_request(dev, 0, 0x86, 0, u->ncm_ctrl, v, 4) >= 0 ? "set" : "not set");
+    (void)ncm_request(dev, 0, 0x86, 0, u->ncm_ctrl, v, 4);
 }
 
 /* the NCM control interface's interrupt endpoint (notifications), if it can be had: only read and logged */
@@ -791,9 +779,11 @@ static void ncm_notifications(struct usb* u)
     if (!e)
         return;
     rc = usbd_open_pipe(u->ncm_ctrl_dev, e, &u->ncm_int.pipe);
-    say("usb: NCM notifications %02x: %s", e->endpoint.bEndpointAddress, rc == EOK ? "open" : strerror(rc));
-    if (rc != EOK)
+    if (rc != EOK) {
+        say("usb: NCM notifications %02x: %s", e->endpoint.bEndpointAddress,
+            strerror(rc));
         return;
+    }
     u->ncm_int.in = u->ncm_int.interrupt = 1;
     u->ncm_int.size = 64;
     u->ncm_int.ep = e->endpoint.bEndpointAddress;
@@ -828,7 +818,6 @@ static void read_mac(struct usb* u, struct usbd_device* dev)
             u->mac[i] = (unsigned char)v;
         }
         u->have_mac = 1;
-        say("usb: NCM MAC address %s", s);
         return;
     }
     say("usb: no NCM MAC address in the descriptors");
@@ -840,8 +829,12 @@ static int ncm_open(struct usb* u)
     int rc;
     u->ncm_alt = 1;
     rc = usbd_select_interface(u->ncm_dev, (unsigned char)u->ncm_data, (unsigned char)u->ncm_alt);
-    say("usb: NCM data interface %u alternate %u: %s", u->ncm_data, u->ncm_alt, rc == EOK ? "OK" : strerror(rc));
-    if (rc != EOK || open_bulk(u->ncm_dev, u->cfg, u->ncm_data, u->ncm_alt, &u->ncm_in, &u->ncm_out, u->ntb_in + 2048))
+    if (rc != EOK) {
+        say("usb: NCM data interface %u alternate %u: %s", u->ncm_data, u->ncm_alt,
+            strerror(rc));
+        return -1;
+    }
+    if (open_bulk(u->ncm_dev, u->cfg, u->ncm_data, u->ncm_alt, &u->ncm_in, &u->ncm_out, u->ntb_in + 2048))
         return -1;
     if (!u->have_mac) {   /* our own, locally administered */
         cp_random(u->mac, 6);
@@ -857,11 +850,9 @@ int usb_open(struct usb* u, unsigned wait_s)
     usbd_device_instance_t used;
     unsigned before, tries;
     int rc;
-    struct usbd_pipe *hid_ctrl_pipe = 0, *hid_int_pipe = 0;
     memset(u, 0, sizeof(*u));
     if (connect_stack(u))
         return -1;
-    say("usb: waiting up to %u s for an iPhone", wait_s);
     for (tries = 0; tries < wait_s * 10 && !g_stop && count() == 0; ++tries)
         usleep(100000);
     if (g_stop)
@@ -874,7 +865,10 @@ int usb_open(struct usb* u, unsigned wait_s)
      * race the config-2/0x52 switch; resumed right after the request. */
     freeze_stock_ipod_stack();
     cp_step(STEP_USB_MODE, "CarPlay: switching the iPhone to CarPlay mode");
-    settle(2000, 15);   /* see g_removed: not while it still re-connects */
+    if (g_stock_prefrozen)
+        settle(200, 5);   /* stock setup already settled the phone */
+    else
+        settle(2000, 15); /* see g_removed: not while it still re-connects */
     g_busy = 0;
     /* nothing attached and nothing busy: the instances went away under us (it re-connected once more): again */
     for (tries = 0; tries < 3 && !g_stop && !(dev = attach(u, 0, ~0u, ~0u, &used)) && !g_busy; ++tries) {
@@ -900,7 +894,6 @@ int usb_open(struct usb* u, unsigned wait_s)
         struct usbd_desc_node* dn = 0;
         usbd_device_descriptor_t* dd = usbd_device_descriptor(dev, &dn);
         const unsigned ncfg = dd ? (unsigned)dd->bNumConfigurations : 0;
-        say("usb: iPhone advertises %u configuration(s)", ncfg);
         if (ncfg <= 1) {
             /* A locked iPhone exposes only its PTP configuration and
              * refuses the CarPlay mode switch; sending 0x52 here can
@@ -912,8 +905,7 @@ int usb_open(struct usb* u, unsigned wait_s)
             return -2;
         }
         if (used.config != 2) {
-            if (prepare_ipod_config(u, &dev, &used,
-                                    &hid_ctrl_pipe, &hid_int_pipe) != 0) {
+            if (prepare_ipod_config(u, &dev, &used) != 0) {
                 if (dev)
                     usbd_detach(dev);
                 resume_stock_ipod_stack();
@@ -943,8 +935,6 @@ int usb_open(struct usb* u, unsigned wait_s)
         }
         if (count() > before + 1)
             settle(2000, 10);
-        hid_ctrl_pipe = 0;
-        hid_int_pipe = 0;
         if (dev) {
             usbd_detach(dev);
             dev = 0;
@@ -988,13 +978,11 @@ int usb_open(struct usb* u, unsigned wait_s)
             return -1;
         }
     }
-    say("usb: CarPlay configuration %u: multiplexor interface %u, NCM interfaces %u / %u", u->cfg, u->mux_ifc,
-        u->ncm_ctrl, u->ncm_data);
     read_mac(u, dev);
     if (used.config != u->cfg) {
         rc = usbd_select_config(dev, (unsigned char)u->cfg);   /* dev stays attached, as in the probe */
-        say("usb: select configuration %u: %s", u->cfg, rc == EOK ? "OK" : strerror(rc));
         if (rc != EOK) {
+            say("usb: select configuration %u: %s", u->cfg, strerror(rc));
             usbd_detach(dev);
             resume_stock_ipod_stack();
             return -1;
@@ -1004,7 +992,6 @@ int usb_open(struct usb* u, unsigned wait_s)
          * 4th about 3 s after the select, when the old single new connection always had them */
         dev = 0;
         for (tries = 0; tries < 4; ++tries) {
-            say("usb: connecting to the USB stack again for configuration %u", u->cfg);
             usbd_disconnect(u->conn);
             if (connect_stack(u)) {
                 resume_stock_ipod_stack();

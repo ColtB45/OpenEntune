@@ -48,7 +48,6 @@ class VideoReceiver {
   bool hasKey_ = false;
   AvcConfig config_;
   uint64_t counter_ = 0;
-  uint64_t frames_ = 0;
   int64_t lastFrameMs_ = 0;
   int64_t lastKeyRequestMs_ = 0;
   unsigned char header_[128];
