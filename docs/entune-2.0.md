@@ -204,10 +204,17 @@ real microphone/DCM hardware; see the limitations below.
 * `cp-app` (CarPlay, separate GPLv3 component) is launched by `openentuned`
   for an Apple USB device or the selector CarPlay entry.  Its wired transport
   uses raw `io-usb`/`libusbdi` in `apps/carplay/src/usb/` and
-  `transport/UsbLink` rather than the Android Auto libusb shim.  It sends the
-  Apple `0x52` request, selects the mux+NCM configuration and releases Entune's
-  per-device `io-audio -d usb ... cap_name=ipod-...` handler when it holds the
-  iPhone's interfaces.
+  `transport/UsbLink` rather than the Android Auto libusb shim.  It follows the
+  nbt-aacp flow: attach an available Apple interface, send the Apple `0x52`
+  request from the current configuration (fresh config-1 PTP or config-2
+  iPod), wait for re-enumeration, then select the mux+NCM configuration.
+  Before USB setup, `openentuned` and `cp-app` stop Entune's stock iPod manager
+  (`peripheral.exe`) and any per-device `io-audio -d usb ... cap_name=ipod-...`
+  handler; while `peripheral.exe` remained alive, `0x52` from a fresh config-1
+  iPhone made the phone disappear instead of re-enumerating.  The stock
+  manager is not respawned after termination because stock init-reset paths
+  fire on restart; it comes back on the next boot with the iPhone disconnected,
+  so do boot-slot updates before a CarPlay session or after such a reboot.
 * Note: `start_ssh.sh` searches `/fs/sd0/p6/custom/ssh`, `/map`, and
   `/fs/U0` for its binaries and keys, so the persistent payload works without
   relying on `/map`.

@@ -42,7 +42,7 @@ regression still needs a full target/car test.
 | `src/media/audio/` | Streams 100/101/102 RTP decrypt, big-endian LPCM, polyphase resample to 48 kHz, sends PCM via `PlatformBridge`. |
 | `src/media/mic/` | Platform 16 kHz mono mic callback -> resample/RTP/ChaCha20-Poly1305 to the iPhone. |
 | `src/input/` | Platform touch/focus events -> AirPlay touch HID reports; touch stays owned by `openentuned`. |
-| `src/usb/CpUsb.*` | Persistent raw QNX `usbdi` device/pipes for the wired session, adapted from the GPLv3 reference: descriptor scan, `0x52`, config select, full-speed 4096-byte read cap, pending-URB-safe close, and release of Entune's per-device `io-audio -d usb` handler. |
+| `src/usb/CpUsb.*` | Persistent raw QNX `usbdi` device/pipes for the wired session, adapted from the GPLv3 reference: descriptor scan, direct `0x52` from the current configuration, re-enumeration, config select, full-speed 4096-byte read cap, pending-URB-safe close, and stopping Entune's stock `peripheral.exe` iPod manager plus per-device `io-audio -d usb ... cap_name=ipod-...` handler before the request. |
 | `src/usb/UsbProbe.*` | Read-only/bench raw USB probe: Apple descriptor dump, exact `0xc0/0x52` request, re-enumeration, config select/reconnect, mux/NCM setup. |
 | `src/transport/UsbLink.*` | Owns `CpUsb`, starts in-process lwIP/NCM, pumps NCM receive blocks, and exposes the mux as lockdown `mux_io` callbacks. |
 | `src/util/Log.*` | Monotonic timestamped logging. |

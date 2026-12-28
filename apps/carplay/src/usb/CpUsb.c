@@ -257,6 +257,51 @@ static int number_after_auto(const char* s, const char* key, unsigned* v)
     return 1;
 }
 
+/* Stop Entune's stock iPod manager and any per-device USB audio handler it
+ * started.  peripheral.exe sends Apple vendor requests, selects the iPod
+ * configuration and spawns io-audio; with it connected, sending 0x52 from a
+ * fresh configuration-1 iPhone made the phone disappear instead of
+ * re-enumerating.  With it stopped, the plain nbt-aacp flow (attach, 0x52,
+ * re-enumerate, select config 6) succeeds. */
+static int stop_stock_ipod_stack(void)
+{
+    FILE* f = popen("pidin arg", "r");
+    char line[1024];
+    pid_t pids[16];
+    int n = 0, i, t;
+    if (!f) {
+        say("usb: pidin did not run");
+        return 0;
+    }
+    while (fgets(line, sizeof(line), f) && n < 16) {
+        unsigned pid;
+        if (!strstr(line, "peripheral.exe") &&
+            !(strstr(line, "io-audio") && strstr(line, "-d usb") && strstr(line, "ipod")))
+            continue;
+        if (sscanf(line, "%u", &pid) != 1 || (pid_t)pid == getpid())
+            continue;
+        line[strcspn(line, "\n")] = 0;
+        say("usb: stopping stock Entune iPod process: %.160s", line);
+        pids[n++] = (pid_t)pid;
+        kill((pid_t)pid, SIGTERM);
+    }
+    pclose(f);
+    for (t = 0; t < 10 && n; ++t) {
+        int alive = 0;
+        for (i = 0; i < n; ++i)
+            alive |= kill(pids[i], 0) == 0;
+        if (!alive)
+            break;
+        usleep(100000);
+    }
+    for (i = 0; i < n; ++i)
+        if (kill(pids[i], 0) == 0) {
+            say("usb: process %d still present after 1 s: SIGKILL", (int)pids[i]);
+            kill(pids[i], SIGKILL);
+        }
+    return n;
+}
+
 /* End Entune's per-device USB audio handler for this bus / device (the
  * stock io-audio instance started for the iPhone's iPod mode).  Static
  * vehicle services (vehicle.exe, kingdom.exe, DomainControl, usbhub,
@@ -567,6 +612,9 @@ int usb_open(struct usb* u, unsigned wait_s)
     memset(u, 0, sizeof(*u));
     if (connect_stack(u))
         return -1;
+    /* Stop Entune's stock iPod stack before it can react to the phone or
+     * race the CarPlay request. */
+    stop_stock_ipod_stack();
     say("usb: waiting up to %u s for an iPhone", wait_s);
     if (wait_for(0, wait_s)) {
         say("usb: no iPhone");
@@ -614,6 +662,8 @@ int usb_open(struct usb* u, unsigned wait_s)
          * iPhone has (config 1 PTP or config 2 iPod).  Upstream projects use
          * this as the normal path; Entune's stock config-2 setup is not
          * required and racing it only makes replug behavior unpredictable. */
+        /* Make sure nothing restarted Entune's iPod stack while we waited. */
+        stop_stock_ipod_stack();
         before = count();
         carplay_request(dev);
         usbd_detach(dev);

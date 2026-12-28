@@ -223,6 +223,12 @@ rollback flag `1`, they return without another flash write.  On success the
 command prints `next=<slot>` and exits `0`; runtime or flash-commit errors
 exit `1`; usage errors exit `2`.
 
+The write path uses the stock `peripheral.exe` flash manager.  OpenEntune
+stops `peripheral.exe` when starting wired CarPlay and does not respawn it in
+that boot (respawning after termination hits stock init-reset paths), so run
+boot-slot changes before connecting an iPhone for CarPlay, or reboot with the
+iPhone disconnected.  `status` remains usable after a CarPlay session.
+
 The utility returns only after the QSPI backup blocks are valid again and
 their contents have changed, so it is safe to initiate a clean reboot after
 the command returns.  On `/prog1` use `/proc/boot/shutdown` over SSH/UART;
