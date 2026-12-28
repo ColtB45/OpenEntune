@@ -42,6 +42,8 @@ class SelectorOverlay {
   void drawText(int x, int y, const char *text, int scale, uint32_t color);
   void drawTextClipped(int x, int y, int scale, int maxWidth,
                        const char *text, uint32_t color);
+  void drawLinesCentered(int x, int y, int w, int h, int scale,
+                         const char *text, uint32_t color);
   void drawButton(uint32_t *dst, int stridePx, int x, int y, int w, int h,
                   const char *label, int scale, bool pressed);
 

@@ -3,15 +3,15 @@
 #
 # The tree mirrors the layout expected on the unit:
 #
-#   <out>/custom/boot.sh                -> /fs/sd0/p6/custom/boot.sh
-#   <out>/custom/openentuned            -> /fs/sd0/p6/custom/openentuned
-#   <out>/custom/aa-app                 -> /fs/sd0/p6/custom/aa-app
-#   <out>/custom/cp-app                 -> /fs/sd0/p6/custom/cp-app
-#   <out>/custom/touch_diag             -> /fs/sd0/p6/custom/touch_diag
-#   <out>/custom/entune-bootslot        -> /fs/sd0/p6/custom/entune-bootslot
-#   <out>/custom/ssh/start_ssh.sh       -> /fs/sd0/p6/custom/ssh/start_ssh.sh
-#   <out>/custom/ssh/dropbearmulti      -> /fs/sd0/p6/custom/ssh/dropbearmulti
-#   <out>/custom/ssh/authorized_keys    (if AUTHORIZED_KEYS is supplied)
+#   <out>/openentune/boot.sh                -> /fs/sd0/p6/openentune/boot.sh
+#   <out>/openentune/openentuned            -> /fs/sd0/p6/openentune/openentuned
+#   <out>/openentune/aa-app                 -> /fs/sd0/p6/openentune/aa-app
+#   <out>/openentune/cp-app                 -> /fs/sd0/p6/openentune/cp-app
+#   <out>/openentune/touch_diag             -> /fs/sd0/p6/openentune/touch_diag
+#   <out>/openentune/entune-bootslot        -> /fs/sd0/p6/openentune/entune-bootslot
+#   <out>/openentune/ssh/start_ssh.sh       -> /fs/sd0/p6/openentune/ssh/start_ssh.sh
+#   <out>/openentune/ssh/dropbearmulti      -> /fs/sd0/p6/openentune/ssh/dropbearmulti
+#   <out>/openentune/ssh/authorized_keys    (if AUTHORIZED_KEYS is supplied)
 #
 # The boot scripts also search /map and /map/ssh, so the same files can be
 # staged on the persistent FAT32 /map partition for recovery/testing.
@@ -71,29 +71,29 @@ if [ ! -f "$DROPBEAR" ]; then
 fi
 
 rm -rf "$OUT"
-mkdir -p "$OUT/custom/ssh" "$OUT/map/ssh"
+mkdir -p "$OUT/openentune/ssh" "$OUT/map/ssh"
 
-cp "$ROOT/targets/entune-2.0/payload/boot.sh" "$OUT/custom/boot.sh"
-cp "$ROOT/targets/entune-2.0/payload/start_ssh.sh" "$OUT/custom/ssh/start_ssh.sh"
+cp "$ROOT/targets/entune-2.0/payload/boot.sh" "$OUT/openentune/boot.sh"
+cp "$ROOT/targets/entune-2.0/payload/start_ssh.sh" "$OUT/openentune/ssh/start_ssh.sh"
 cp "$ROOT/targets/entune-2.0/payload/boot.sh" "$OUT/map/boot.sh"
 cp "$ROOT/targets/entune-2.0/payload/start_ssh.sh" "$OUT/map/ssh/start_ssh.sh"
-cp "$PLATFORM_BIN" "$OUT/custom/openentuned"
+cp "$PLATFORM_BIN" "$OUT/openentune/openentuned"
 cp "$PLATFORM_BIN" "$OUT/map/openentuned"
-cp "$AA_APP" "$OUT/custom/aa-app"
+cp "$AA_APP" "$OUT/openentune/aa-app"
 cp "$AA_APP" "$OUT/map/aa-app"
-cp "$CP_APP" "$OUT/custom/cp-app"
+cp "$CP_APP" "$OUT/openentune/cp-app"
 cp "$CP_APP" "$OUT/map/cp-app"
-cp "$TOUCH_DIAG" "$OUT/custom/touch_diag"
+cp "$TOUCH_DIAG" "$OUT/openentune/touch_diag"
 cp "$TOUCH_DIAG" "$OUT/map/touch_diag"
-cp "$BOOTSLOT" "$OUT/custom/entune-bootslot"
+cp "$BOOTSLOT" "$OUT/openentune/entune-bootslot"
 cp "$BOOTSLOT" "$OUT/map/entune-bootslot"
-cp "$DROPBEAR" "$OUT/custom/ssh/dropbearmulti"
+cp "$DROPBEAR" "$OUT/openentune/ssh/dropbearmulti"
 cp "$DROPBEAR" "$OUT/map/ssh/dropbearmulti"
 
-chmod 755 "$OUT/custom/boot.sh" "$OUT/custom/openentuned" \
-    "$OUT/custom/aa-app" "$OUT/custom/cp-app" "$OUT/custom/touch_diag" \
-    "$OUT/custom/entune-bootslot" \
-    "$OUT/custom/ssh/start_ssh.sh" "$OUT/custom/ssh/dropbearmulti" \
+chmod 755 "$OUT/openentune/boot.sh" "$OUT/openentune/openentuned" \
+    "$OUT/openentune/aa-app" "$OUT/openentune/cp-app" "$OUT/openentune/touch_diag" \
+    "$OUT/openentune/entune-bootslot" \
+    "$OUT/openentune/ssh/start_ssh.sh" "$OUT/openentune/ssh/dropbearmulti" \
     "$OUT/map/boot.sh" "$OUT/map/openentuned" "$OUT/map/aa-app" \
     "$OUT/map/cp-app" "$OUT/map/touch_diag" "$OUT/map/entune-bootslot" \
     "$OUT/map/ssh/start_ssh.sh" "$OUT/map/ssh/dropbearmulti"
@@ -103,15 +103,15 @@ if [ -n "${AUTHORIZED_KEYS:-}" ]; then
         echo "ERROR: AUTHORIZED_KEYS not found: $AUTHORIZED_KEYS" >&2
         exit 1
     fi
-    cp "$AUTHORIZED_KEYS" "$OUT/custom/ssh/authorized_keys"
+    cp "$AUTHORIZED_KEYS" "$OUT/openentune/ssh/authorized_keys"
     cp "$AUTHORIZED_KEYS" "$OUT/map/ssh/authorized_keys"
-    chmod 600 "$OUT/custom/ssh/authorized_keys" "$OUT/map/ssh/authorized_keys"
+    chmod 600 "$OUT/openentune/ssh/authorized_keys" "$OUT/map/ssh/authorized_keys"
 else
     echo "NOTE: AUTHORIZED_KEYS not set; copy your public key to"
-    echo "      /fs/sd0/p6/custom/ssh/authorized_keys and /map/ssh/authorized_keys"
+    echo "      /fs/sd0/p6/openentune/ssh/authorized_keys and /map/ssh/authorized_keys"
 fi
 
-(cd "$OUT" && tar -czf "$TARBALL" custom map)
+(cd "$OUT" && tar -czf "$TARBALL" openentune map)
 
 echo "==> payload tree: $OUT"
 find "$OUT" -type f -printf '%m %p\n' | sort

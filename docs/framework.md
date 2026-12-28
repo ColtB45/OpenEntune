@@ -46,7 +46,7 @@ The contract header `framework/include/openentune/Platform.hpp` exposes:
 | `AudioOutput` | QNX ALSA playback on card 1/dev 1 with a bounded queue/writer thread. |
 | `AudioInput` | 16 kHz mono S16LE capture through Sound.exe VoiceIn/ECNR with ALSA fallback; never route 48 kHz stereo media through 8 kHz HFP. |
 | `InputSource` | ACUA touch (`0x80000040`/`0x210`, pno `0x7f03`) with takeover/restore, and additive physical keys (`0x80000041`/`0x211`, pno `0x7f02`). |
-| `FileSystem` | Stable access to persistent `/fs/sd0/p6/custom` and staging `/map`, respecting storage policy. |
+| `FileSystem` | Stable access to persistent `/fs/sd0/p6/openentune` and staging `/map`, respecting storage policy. |
 | `Network` | Optional diagnostic SSH bridge (`start_ssh.sh`) on `10.1.1.47`. |
 | `Logger` | Tagged logging at error/warn/info/debug levels. |
 
@@ -111,7 +111,7 @@ verified hardware details and platform implementations.  Do not assume Entune
 The current deployment package is:
 
 ```
-/fs/sd0/p6/custom/
+/fs/sd0/p6/openentune/
   boot.sh
   openentuned           platform daemon
   aa-app                Android Auto projection app
@@ -123,12 +123,12 @@ The current deployment package is:
 ```
 
 The hooked `/prog1/secondary.ifs` `start.sh` runs
-`/fs/sd0/p6/custom/boot.sh &` when present.  `boot.sh` starts SSH and
+`/fs/sd0/p6/openentune/boot.sh &` when present.  `boot.sh` starts SSH and
 `openentuned`.  The daemon connects projection apps to its AF_UNIX socket and
 launches `aa-app` when an Android phone is selected and `cp-app` when an Apple
 device or CarPlay selector entry is selected.
 
-Persistent files belong in `/fs/sd0/p6/custom/`; `/map` is a persistent
+Persistent files belong in `/fs/sd0/p6/openentune/`; `/map` is a persistent
 staging/recovery fallback.  Proprietary binaries and firmware are never placed
 in this repository.
 

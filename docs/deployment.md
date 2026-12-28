@@ -28,7 +28,7 @@ boot payload script `targets/entune-2.0/payload/start_ssh.sh`.  When started:
 * It ensures `/dev/urandom` exists (`/fs/sd0/random -p -t`) and starts
   `devc-pty` if needed.
 * It copies authorized keys from next to `start_ssh.sh` first, then
-  `/fs/sd0/p6/custom/ssh/authorized_keys`, `/map/ssh/authorized_keys`, or
+  `/fs/sd0/p6/openentune/ssh/authorized_keys`, `/map/ssh/authorized_keys`, or
   `/fs/U0/ssh/authorized_keys`, to `/tmp/root/.ssh/authorized_keys` (0700
   dir, 0600 file).
 * It persists the Ed25519 host key at
@@ -68,7 +68,7 @@ sh /map/ssh/start_ssh.sh &
 ```
 
 If `dropbearmulti` is on the persistent payload, `/map`, or a USB stick, the
-script also looks under `/fs/sd0/p6/custom`, `/fs/sd0/p6/custom/ssh`,
+script also looks under `/fs/sd0/p6/openentune`, `/fs/sd0/p6/openentune/ssh`,
 `/fs/U0`, and `/fs/U0/ssh`.  Remember `/fs/U0` disappears when the stick is
 unplugged.
 
@@ -77,11 +77,11 @@ unplugged.
 Build the full stack per [building.md](building.md).  The payload packaging
 step produces `$OPENENTUNE_BUILD/payload/`:
 
-* `payload/custom/` — install at `/fs/sd0/p6/custom/`.
+* `payload/openentune/` — install at `/fs/sd0/p6/openentune/`.
 * `payload/map/` — stage at `/map/`.
 * `$OPENENTUNE_BUILD/secondary.ifs.hook` — hooked IFS for `/prog1`.
 
-Both `custom` and `map` trees contain:
+Both `openentune` and `map` trees contain:
 
 ```
 boot.sh
@@ -131,19 +131,19 @@ replacing the platform daemon or app if needed.  Do not kill or restart
 ## 3. Temporarily stage on `/map` (safe bring-up)
 
 `/map` is the persistent internal eMMC FAT32 partition (~7.4 GB).  The payload
-scripts prefer `/fs/sd0/p6/custom/`, then fall back to `/map`:
+scripts prefer `/fs/sd0/p6/openentune/`, then fall back to `/map`:
 
-* `boot.sh` looks for `/fs/sd0/p6/custom/openentuned`, then
+* `boot.sh` looks for `/fs/sd0/p6/openentune/openentuned`, then
   `/map/openentuned`.
-* `openentuned` looks for `/fs/sd0/p6/custom/aa-app`, then `/map/aa-app`,
-  for `/fs/sd0/p6/custom/cp-app`, then `/map/cp-app`, and for
-  `/fs/sd0/p6/custom/touch_diag`, then `/map/touch_diag` (overridable with
+* `openentuned` looks for `/fs/sd0/p6/openentune/aa-app`, then `/map/aa-app`,
+  for `/fs/sd0/p6/openentune/cp-app`, then `/map/cp-app`, and for
+  `/fs/sd0/p6/openentune/touch_diag`, then `/map/touch_diag` (overridable with
   `OPENENTUNE_AA_APP`, `OPENENTUNE_CP_APP`, and `OPENENTUNE_TOUCH_DIAG`).
-* `boot.sh` looks for `/fs/sd0/p6/custom/ssh/start_ssh.sh`, then
+* `boot.sh` looks for `/fs/sd0/p6/openentune/ssh/start_ssh.sh`, then
   `/map/ssh/start_ssh.sh`.
 * `start_ssh.sh` prefers `dropbearmulti`/`authorized_keys` next to the script
-  itself, then falls back to `/fs/sd0/p6/custom/ssh`,
-  `/fs/sd0/p6/custom`, `/map/ssh`, `/map`, `/fs/U0/ssh`, or `/fs/U0`.
+  itself, then falls back to `/fs/sd0/p6/openentune/ssh`,
+  `/fs/sd0/p6/openentune`, `/map/ssh`, `/map`, `/fs/U0/ssh`, or `/fs/U0`.
 
 So you can test the entire payload on `/map` without modifying the boot image:
 
@@ -168,7 +168,7 @@ persistent hook simply returns to the stock boot flow.
 This path runs entirely from a FAT32 USB flash drive and does **not** install
 anything on internal storage.  It works on a stock `/prog2` unit or a
 `/prog1` unit without the persistent hook and is independent of the
-`/fs/sd0/p6/custom/` payload.
+`/fs/sd0/p6/openentune/` payload.
 
 Build the USB tree:
 
@@ -251,30 +251,30 @@ UART to put back missing native touch entries from
 
 Persistent installation has two independent pieces:
 
-1. **Persistent payload** on internal eMMC `/fs/sd0/p6/custom/`.
+1. **Persistent payload** on internal eMMC `/fs/sd0/p6/openentune/`.
 2. **Boot hook** in `/prog1/secondary.ifs` that runs
-   `/fs/sd0/p6/custom/boot.sh &` during stock boot.
+   `/fs/sd0/p6/openentune/boot.sh &` during stock boot.
 
-### 5.1 Install the payload on `/fs/sd0/p6/custom/`
+### 5.1 Install the payload on `/fs/sd0/p6/openentune/`
 
-Create `/fs/sd0/p6/custom/` (and `custom/ssh/`) if needed, then copy
-`payload/custom/` there.  Keep the same permissions (`755` for scripts and
+Create `/fs/sd0/p6/openentune/` (and `openentune/ssh/`) if needed, then copy
+`payload/openentune/` there.  Keep the same permissions (`755` for scripts and
 `dropbearmulti`, `600` for `authorized_keys`).  The files are:
 
 ```
-/fs/sd0/p6/custom/boot.sh
-/fs/sd0/p6/custom/aa-app
-/fs/sd0/p6/custom/cp-app
-/fs/sd0/p6/custom/ssh/start_ssh.sh
-/fs/sd0/p6/custom/ssh/dropbearmulti
-/fs/sd0/p6/custom/ssh/authorized_keys
+/fs/sd0/p6/openentune/boot.sh
+/fs/sd0/p6/openentune/aa-app
+/fs/sd0/p6/openentune/cp-app
+/fs/sd0/p6/openentune/ssh/start_ssh.sh
+/fs/sd0/p6/openentune/ssh/dropbearmulti
+/fs/sd0/p6/openentune/ssh/authorized_keys
 ```
 
 `boot.sh` backgrounds `start_ssh.sh` (first match wins) and then `aa-app`
-(backgrounded).  Keeping the payload in `p6/custom` survives reboots and USB
+(backgrounded).  Keeping the payload in `p6/openentune` survives reboots and USB
 stick removal.
 
-`/fs/sd0/p6/custom/openentune.conf` stores the menu settings (currently
+`/fs/sd0/p6/openentune/openentune.conf` stores the menu settings (currently
 `parked_mode=0|1`, created on the first toggle; default off).  It is not part
 of the packaged payload, so binary updates leave the user's choice intact.
 Set `OPENENTUNE_CONFIG=<path>` to override it for testing.
@@ -291,8 +291,8 @@ this block into `fs/sd0/start.sh` before the USB `HfofshbSnnk.ti` block:
 
 ```sh
 # Persistent custom hook: run internal p6 payload if present.
-if test -f /fs/sd0/p6/custom/boot.sh ;then
-	sh /fs/sd0/p6/custom/boot.sh &
+if test -f /fs/sd0/p6/openentune/boot.sh ;then
+	sh /fs/sd0/p6/openentune/boot.sh &
 fi
 ```
 
@@ -307,7 +307,7 @@ Before writing, verify:
   and firmware version.
 * The SHA-256 of your generated image matches the expected output (for the
   verified stock image:
-  `a4356883ed0468325432e6baddc1ade0b34c24ab68ff9313d458437d4b594de1`).
+  `6b7e245105da0d05ab8a738ee743cc36f30e12a3256c7b27d43390b6bbe39356`).
 * You have a copy of the stock image safely stored on `/map` or your host.
 
 Transfer the hooked image (it is ~160 MB; UART is slow, so use SSH `scp -O`
@@ -340,9 +340,9 @@ writing.
 ### App or SSH failure
 
 * Log in over UART (or SSH if it is still up) and inspect the console log.
-* Restart the app/SSH manually from `/map` or `/fs/sd0/p6/custom`.
-* If the payload on `p6/custom` is bad, move/test a known-good payload on
-  `/map` (or remove/rename `/fs/sd0/p6/custom/boot.sh`) so the hook does
+* Restart the app/SSH manually from `/map` or `/fs/sd0/p6/openentune`.
+* If the payload on `p6/openentune` is bad, move/test a known-good payload on
+  `/map` (or remove/rename `/fs/sd0/p6/openentune/boot.sh`) so the hook does
   nothing on the next boot.  The stock boot flow still runs when the hook
   finds no `boot.sh`.
 * If the hooked `/prog1` image fails to boot, rely on the stock `/prog2`
@@ -410,6 +410,6 @@ Consequences:
   version.
 * Never patch both `/prog1` and `/prog2`; keep a stock fallback slot at all
   times.
-* Keep the persistent payload in `/fs/sd0/p6/custom/`; a stock update may
+* Keep the persistent payload in `/fs/sd0/p6/openentune/`; a stock update may
   leave `p6` intact or may not — keep a copy of your payload/keys on `/map` or
   your host.

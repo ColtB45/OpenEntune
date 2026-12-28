@@ -122,8 +122,8 @@ The hook adds, before the USB `HfofshbSnnk.ti` block:
 
 ```sh
 # Persistent custom hook: run internal p6 payload if present.
-if test -f /fs/sd0/p6/custom/boot.sh ;then
-	sh /fs/sd0/p6/custom/boot.sh &
+if test -f /fs/sd0/p6/openentune/boot.sh ;then
+	sh /fs/sd0/p6/openentune/boot.sh &
 fi
 ```
 

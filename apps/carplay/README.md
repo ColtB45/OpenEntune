@@ -46,7 +46,7 @@ regression still needs a full target/car test.
 | `src/usb/UsbProbe.*` | Read-only/bench raw USB probe: Apple descriptor dump, exact `0xc0/0x52` request, re-enumeration, config select/reconnect, mux/NCM setup. |
 | `src/transport/UsbLink.*` | Owns `CpUsb`, starts in-process lwIP/NCM, pumps NCM receive blocks, and exposes the mux as lockdown `mux_io` callbacks. |
 | `src/util/Log.*` | Monotonic timestamped logging. |
-| `src/state/` | Reserved for a pairing-state helper. Pairing/identity state is written only under `/fs/sd0/p6/custom/carplay/`. |
+| `src/state/` | Reserved for a pairing-state helper. Pairing/identity state is written only under `/fs/sd0/p6/openentune/carplay/`. |
 
 ## Build
 
@@ -60,7 +60,7 @@ scripts/build-cp-app.sh
 Output: `$OPENENTUNE_BUILD/cp-app/cp-app` and `cp-app.stripped`.
 `scripts/build-all.sh` fetches/builds the extra dependencies and builds
 `cp-app`; `scripts/package-payload.sh` packages it at
-`/fs/sd0/p6/custom/cp-app` or `/map/cp-app`.
+`/fs/sd0/p6/openentune/cp-app` or `/map/cp-app`.
 
 ## Host tests
 

@@ -40,7 +40,7 @@ class PlatformBridge {
   void setMicCallback(openentune::PlatformClient::MicDataCallback cb);
 
   // Platform menu "parked mode" setting, owned by openentuned and persisted
-  // under /fs/sd0/p6/custom/openentune.conf.  Available for CarPlay parked
+  // under /fs/sd0/p6/openentune/openentune.conf.  Available for CarPlay parked
   // behavior later.
   bool parkedMode() const { return platform_.parkedMode(); }
 

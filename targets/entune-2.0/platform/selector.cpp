@@ -16,10 +16,27 @@ namespace {
 
 constexpr int kWidth = 800;
 constexpr int kHeight = 480;
-constexpr int kRowHeight = 44;
-constexpr int kRowsY[6] = {108, 156, 204, 252, 300, 348};
-constexpr const char *kRows[3] = {
-    "ANDROID AUTO", "CARPLAY", "TOUCH DIAGNOSTIC"};
+
+/* Main menu grid: 2 rows x 4 columns of large square buttons.  Slots 0..5
+ * are occupied; slots 6 and 7 (bottom-right) are reserved for expansion. */
+constexpr int kGridCols = 4;
+constexpr int kGridRows = 2;
+constexpr int kGridSlots = 8;
+constexpr int kGridX = 20;
+constexpr int kGridY = 104;
+constexpr int kGridW = 181;
+constexpr int kGridH = 164;
+constexpr int kGridGapX = 12;
+constexpr int kGridGapY = 10;
+
+void gridCellRect(int slot, int *x, int *y, int *w, int *h) {
+  int col = slot % kGridCols;
+  int row = slot / kGridCols;
+  *x = kGridX + col * (kGridW + kGridGapX);
+  *y = kGridY + row * (kGridH + kGridGapY);
+  *w = kGridW;
+  *h = kGridH;
+}
 
 struct Glyph {
   char c;
@@ -227,6 +244,37 @@ void SelectorOverlay::drawTextClipped(int x, int y, int scale, int maxWidth,
   drawText(x, y, buf, scale, color);
 }
 
+void SelectorOverlay::drawLinesCentered(int x, int y, int w, int h, int scale,
+                                        const char *text, uint32_t color) {
+  char copy[256];
+  char *lines[8];
+  int n = 0;
+  char *p = copy;
+  size_t len = strlen(text);
+  if (len >= sizeof(copy)) len = sizeof(copy) - 1;
+  memcpy(copy, text, len);
+  copy[len] = '\0';
+  while (*p && n < 8) {
+    char *nl = strchr(p, '\n');
+    lines[n++] = p;
+    if (nl) {
+      *nl = '\0';
+      p = nl + 1;
+    } else {
+      break;
+    }
+  }
+  if (n == 0) return;
+  int lineHeight = 8 * scale;
+  int total = n * lineHeight - scale;
+  int ty = y + (h - total) / 2;
+  for (int i = 0; i < n; ++i) {
+    int tw = textWidth(lines[i], scale);
+    drawText(x + (w - tw) / 2, ty, lines[i], scale, color);
+    ty += lineHeight;
+  }
+}
+
 void SelectorOverlay::drawButton(uint32_t *dst, int stridePx, int x, int y,
                                  int w, int h, const char *label, int scale,
                                  bool pressed) {
@@ -250,32 +298,46 @@ void SelectorOverlay::drawMenu(const char *status) {
   drawText(36, 22, "OPENENTUNE", 3, bgra(245, 248, 255));
   drawText(36, 86, status, 2, bgra(160, 200, 230));
 
-  for (int row = 0; row < 6; ++row) {
-    int y = kRowsY[row];
-    int h = kRowHeight;
-    uint32_t bg = bgra(32, 48, 68);
+  for (int slot = 0; slot < kGridSlots; ++slot) {
+    int x, y, w, h;
+    gridCellRect(slot, &x, &y, &w, &h);
+    if (slot >= 6) {
+      fillRect(dst, stridePx, x, y, w, h, bgra(29, 37, 48));
+      fillRect(dst, stridePx, x + 2, y + 2, w - 4, h - 4,
+               bgra(13, 18, 25));
+      continue;
+    }
+    uint32_t bg = bgra(30, 54, 80);
+    uint32_t edge = bgra(68, 112, 155);
     uint32_t fg = bgra(240, 245, 255);
-    if (row == 3) {
+    if (slot == 3) {
       bg = parkedMode_ ? bgra(32, 96, 72) : bg;
+      edge = parkedMode_ ? bgra(70, 150, 112) : edge;
       fg = parkedMode_ ? bgra(240, 255, 245) : bgra(220, 230, 240);
-    } else if (row == 5) {
-      bg = bgra(74, 32, 32);
+    } else if (slot == 5) {
+      bg = bgra(56, 25, 25);
+      edge = bgra(138, 60, 60);
       fg = bgra(255, 238, 232);
     }
-    fillRect(dst, stridePx, 70, y, 660, h, bg);
+    fillRect(dst, stridePx, x, y, w, h, edge);
+    fillRect(dst, stridePx, x + 2, y + 2, w - 4, h - 4, bg);
     const char *label;
-    if (row < 3) {
-      label = kRows[row];
-    } else if (row == 3) {
-      label = parkedMode_ ? "PARKED MODE: ON" : "PARKED MODE: OFF";
-    } else if (row == 4) {
-      label = "SYSTEM INFO";
+    if (slot == 0) {
+      label = "ANDROID\nAUTO";
+    } else if (slot == 1) {
+      label = "CARPLAY";
+    } else if (slot == 2) {
+      label = "TOUCH\nDIAGNOSTIC";
+    } else if (slot == 3) {
+      label = parkedMode_ ? "PARKED\nMODE: ON" : "PARKED\nMODE: OFF";
+    } else if (slot == 4) {
+      label = "SYSTEM\nINFO";
     } else {
-      label = "REBOOT UNIT";
+      label = "REBOOT\nUNIT";
     }
-    drawText(110, y + 11, label, 3, fg);
+    drawLinesCentered(x + 8, y + 8, w - 16, h - 16, 2, label, fg);
   }
-  drawText(36, 420, "DOUBLE APPS OR HOME CLOSES MENU", 2,
+  drawText(36, 452, "DOUBLE APPS OR HOME CLOSES MENU", 2,
            bgra(150, 165, 180));
 
   present();
@@ -437,7 +499,9 @@ int SelectorOverlay::handleTouch(int x, int y, int action) {
 
   int row = -1;
   for (int i = 0; i < 6; ++i) {
-    if (y >= kRowsY[i] && y < kRowsY[i] + kRowHeight) {
+    int bx, by, bw, bh;
+    gridCellRect(i, &bx, &by, &bw, &bh);
+    if (x >= bx && x < bx + bw && y >= by && y < by + bh) {
       row = i;
       break;
     }

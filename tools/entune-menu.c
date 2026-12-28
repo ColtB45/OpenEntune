@@ -60,6 +60,18 @@
 #define SCR_W 800
 #define SCR_H 480
 
+/* Main menu grid: 2 rows x 4 columns of large square buttons.  Slots 0..5
+ * are occupied; slots 6 and 7 (bottom-right) are reserved for expansion. */
+#define GRID_COLS    4
+#define GRID_ROWS    2
+#define GRID_SLOTS   8
+#define GRID_X       20
+#define GRID_Y       100
+#define GRID_W       181
+#define GRID_H       168
+#define GRID_GAP_X   12
+#define GRID_GAP_Y   10
+
 #define MENU_SNAPSHOT   "/tmp/entune_menu_touch.bak"
 #define BACKUP_STATUS   "/tmp/entune-backup.status"
 #define BACKUP_LOG      "/tmp/entune-backup.log"
@@ -702,6 +714,41 @@ static void draw_text_centered(canvas_t *cv, int x, int y, int w, int sc,
     draw_text(cv, tx, y, sc, s, color);
 }
 
+/* Draw explicit newline-separated lines centered in a box. */
+static void draw_lines_centered(canvas_t *cv, int x, int y, int w, int h,
+                                int sc, const char *s, unsigned int color)
+{
+    char copy[256];
+    char *lines[8];
+    int n = 0, i;
+    char *p = copy;
+    size_t len = strlen(s);
+    if (len >= sizeof(copy)) len = sizeof(copy) - 1;
+    memcpy(copy, s, len);
+    copy[len] = '\0';
+    while (*p && n < 8) {
+        char *nl = strchr(p, '\n');
+        lines[n++] = p;
+        if (nl) {
+            *nl = '\0';
+            p = nl + 1;
+        } else {
+            break;
+        }
+    }
+    if (n == 0) return;
+    {
+        int lh = 8 * sc;
+        int total = n * lh - sc;
+        int ty = y + (h - total) / 2;
+        for (i = 0; i < n; i++) {
+            int tw = text_width(lines[i], sc);
+            draw_text(cv, x + (w - tw) / 2, ty, sc, lines[i], color);
+            ty += lh;
+        }
+    }
+}
+
 static void draw_header(canvas_t *cv, const char *title, const char *sub,
                         unsigned int accent)
 {
@@ -1294,16 +1341,25 @@ static void activate_button(int btn)
 
 /* ---- rendering ------------------------------------------------------- */
 
+static void grid_cell_rect(int slot, int *x, int *y, int *w, int *h)
+{
+    int col = slot % GRID_COLS;
+    int row = slot / GRID_COLS;
+    *x = GRID_X + col * (GRID_W + GRID_GAP_X);
+    *y = GRID_Y + row * (GRID_H + GRID_GAP_Y);
+    *w = GRID_W;
+    *h = GRID_H;
+}
+
 static void draw_main(canvas_t *cv)
 {
-    static const int row_y[6] = {100, 158, 216, 274, 332, 390};
     static const char *titles[6] = {
-        "BACKUP UNIT",
-        "RUN OPENENTUNE FROM USB",
-        "SYSTEM INFO",
-        "INSTALL OPENENTUNE",
-        "REBOOT UNIT",
-        "EXIT TO STOCK UI"
+        "BACKUP\nUNIT",
+        "RUN\nOPENENTUNE\nFROM USB",
+        "SYSTEM\nINFO",
+        "INSTALL\nOPENENTUNE",
+        "REBOOT\nUNIT",
+        "EXIT TO\nSTOCK UI"
     };
     char footer[200];
     int i;
@@ -1320,37 +1376,40 @@ static void draw_main(canvas_t *cv)
     draw_header(cv, "OPENENTUNE USB", "ENTUNE 2.0 STOCK UNIT MENU",
                 rgb(18, 72, 122));
 
-    for (i = 0; i < 6; i++) {
-        int y = row_y[i];
+    for (i = 0; i < GRID_SLOTS; i++) {
+        int x, y, w, h;
+        grid_cell_rect(i, &x, &y, &w, &h);
+        if (i >= 6) {
+            /* Unallocated cells reserved for future expansion. */
+            fill_rect(cv, x, y, w, h, rgb(29, 37, 48));
+            fill_rect(cv, x + 2, y + 2, w - 4, h - 4, rgb(13, 18, 25));
+            continue;
+        }
         int pressed = (g_pressed == BTN_MAIN_BACKUP + i);
-        unsigned int bg, edge, fg, stripe;
+        unsigned int bg, edge, fg;
         if (avail[i]) {
             if (i == 4) {
-                bg = pressed ? rgb(132, 48, 48) : rgb(66, 30, 30);
-                edge = pressed ? rgb(225, 130, 120) : rgb(132, 58, 58);
-                stripe = rgb(190, 74, 62);
+                bg = pressed ? rgb(132, 48, 48) : rgb(56, 25, 25);
+                edge = pressed ? rgb(225, 130, 120) : rgb(138, 60, 60);
             } else {
                 bg = pressed ? rgb(37, 92, 138) : rgb(27, 48, 70);
-                edge = pressed ? rgb(120, 180, 225) : rgb(60, 100, 140);
-                stripe = (i == 2 || i == 5) ? rgb(58, 118, 170)
-                                            : rgb(54, 146, 102);
+                edge = pressed ? rgb(120, 180, 225) : rgb(68, 112, 155);
             }
             fg = rgb(244, 249, 255);
         } else {
-            bg = rgb(21, 27, 35);
-            edge = rgb(42, 52, 64);
+            bg = rgb(20, 26, 34);
+            edge = rgb(46, 56, 68);
             fg = rgb(118, 130, 145);
-            stripe = rgb(60, 68, 78);
         }
-        fill_rect(cv, 32, y, 736, 50, edge);
-        fill_rect(cv, 34, y + 2, 732, 46, bg);
-        fill_rect(cv, 34, y + 2, 6, 46, stripe);
-        draw_text(cv, 56, y + 14, 3, titles[i], fg);
+        fill_rect(cv, x, y, w, h, edge);
+        fill_rect(cv, x + 2, y + 2, w - 4, h - 4, bg);
+        draw_lines_centered(cv, x + 8, y + 8, w - 16, h - 16, 2,
+                            titles[i], fg);
     }
 
     snprintf(footer, sizeof(footer), "USB: %s  -  TOUCH TAKEOVER ACTIVE",
              g_root);
-    draw_text_clipped(cv, 32, 452, 2, 736, footer, rgb(130, 148, 168));
+    draw_text_clipped(cv, 32, 456, 2, 736, footer, rgb(130, 148, 168));
 }
 
 static void draw_confirm(canvas_t *cv)
@@ -1686,11 +1745,13 @@ static void cleanup_all(void)
 static int ui_hit(int x, int y)
 {
     if (g_screen == SCR_MAIN) {
-        static const int row_y[6] = {100, 158, 216, 274, 332, 390};
         int i;
-        for (i = 0; i < 6; i++)
-            if (x >= 32 && x < 768 && y >= row_y[i] && y < row_y[i] + 50)
+        for (i = 0; i < 6; i++) {
+            int bx, by, bw, bh;
+            grid_cell_rect(i, &bx, &by, &bw, &bh);
+            if (x >= bx && x < bx + bw && y >= by && y < by + bh)
                 return BTN_MAIN_BACKUP + i;
+        }
         return BTN_NONE;
     }
     if (g_screen == SCR_CONFIRM_BACKUP || g_screen == SCR_CONFIRM_RUN ||

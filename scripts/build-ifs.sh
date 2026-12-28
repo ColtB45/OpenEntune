@@ -1,7 +1,7 @@
 #!/bin/sh
 # Build the hooked Entune 2.0 secondary.ifs from a stock image.
 #
-# The hook runs /fs/sd0/p6/custom/boot.sh if that persistent payload exists,
+# The hook runs /fs/sd0/p6/openentune/boot.sh if that persistent payload exists,
 # while leaving the stock boot flow intact.  Only /prog1/secondary.ifs is
 # modified on a unit; /prog2/secondary.ifs remains stock as the fallback.
 #

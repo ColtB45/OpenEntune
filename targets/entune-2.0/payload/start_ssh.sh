@@ -2,7 +2,7 @@
 
 # Script directory: prefer binaries/keys next to this script first.  That
 # keeps a USB payload (/fs/U0/ssh/start_ssh.sh) self-contained on a stock
-# unit while preserving the persistent /fs/sd0/p6/custom order when installed.
+# unit while preserving the persistent /fs/sd0/p6/openentune order when installed.
 SCRIPT_DIR=""
 case "$0" in
     */*) SCRIPT_DIR=${0%/*} ;;
@@ -34,7 +34,7 @@ if [ -n "$SCRIPT_DIR" ] && [ -s "$SCRIPT_DIR/dropbearmulti" ]; then
     BIN_SRC="$SCRIPT_DIR/dropbearmulti"
 fi
 if [ -z "$BIN_SRC" ]; then
-    for candidate in /fs/sd0/p6/custom/ssh/dropbearmulti /fs/sd0/p6/custom/dropbearmulti /map/ssh/dropbearmulti /map/dropbearmulti /fs/U0/ssh/dropbearmulti /fs/U0/dropbearmulti; do
+    for candidate in /fs/sd0/p6/openentune/ssh/dropbearmulti /fs/sd0/p6/openentune/dropbearmulti /map/ssh/dropbearmulti /map/dropbearmulti /fs/U0/ssh/dropbearmulti /fs/U0/dropbearmulti; do
         if [ -s "$candidate" ]; then
             BIN_SRC="$candidate"
             break
@@ -43,7 +43,7 @@ if [ -z "$BIN_SRC" ]; then
 fi
 
 if [ -z "$BIN_SRC" ]; then
-    echo "ERROR: dropbearmulti not found next to script, /fs/sd0/p6/custom, /map, or /fs/U0"
+    echo "ERROR: dropbearmulti not found next to script, /fs/sd0/p6/openentune, /map, or /fs/U0"
     exit 1
 fi
 
@@ -64,7 +64,7 @@ if [ -n "$SCRIPT_DIR" ] && [ -s "$SCRIPT_DIR/authorized_keys" ]; then
     KEYS_SRC="$SCRIPT_DIR/authorized_keys"
 fi
 if [ -z "$KEYS_SRC" ]; then
-    for keysrc in /fs/sd0/p6/custom/ssh/authorized_keys /map/ssh/authorized_keys /fs/U0/ssh/authorized_keys; do
+    for keysrc in /fs/sd0/p6/openentune/ssh/authorized_keys /map/ssh/authorized_keys /fs/U0/ssh/authorized_keys; do
         if [ -s "$keysrc" ]; then
             KEYS_SRC="$keysrc"
             break

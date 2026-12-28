@@ -61,14 +61,14 @@ On the unit, keep command output compact and avoid commands that never return
 | `/prog1/secondary.ifs` | Boot slot 1 | **Active boot image.**  OpenEntune hooks this image to run the persistent payload if present. |
 | `/prog2/secondary.ifs` | Boot slot 2 | **Stock fallback.**  Leave stock; never patch both slots. |
 | `/fs/sd0/p3`–`p5`, `p7` | Internal eMMC QNX6 | Stock system data.  Treat as read-only; do not store custom files on `p3`. |
-| `/fs/sd0/p6` | Internal eMMC QNX6 | Writable persistent partition.  OpenEntune payload lives in `/fs/sd0/p6/custom/`. |
+| `/fs/sd0/p6` | Internal eMMC QNX6 | Writable persistent partition.  OpenEntune payload lives in `/fs/sd0/p6/openentune/`. |
 | `/fs/sd0` stock files | Internal eMMC QNX6 | `USRCONF`, `start.sh`, `SPID_*`, `libacua.so`, etc.  Do not modify unauthorized stock files. |
 | `/map` | Internal eMMC FAT32 (`/dev/sd1t12`) | Persistent staging/recovery area (~7.4 GB).  Also searched by the boot and SSH scripts. |
 | `/fs/U0` | USB flash drive | Removable transfer medium; disappears when unplugged. |
 | `/tmp`, `/fs/tmpfs` | RAM | Volatile.  Do not rely on these for persistent files. |
 
 The stock filesystem may be mounted read-only during normal use.  The boot
-payload scripts and boot hook are designed around `/fs/sd0/p6/custom/` and
+payload scripts and boot hook are designed around `/fs/sd0/p6/openentune/` and
 `/map`; they do not require modifying stock `/fs/sd0` files or `p3`.
 
 ## Hardware and software traps
@@ -89,7 +89,7 @@ The following rules apply to every tool and app in this repository:
   registration idempotent and reuse an existing entry.
 * **Frame-buffer reads are uncached**; avoid unnecessary full-screen reads.
 * **Unplugging the USB stick removes `/fs/U0`.**  Use `/map` or
-  `/fs/sd0/p6/custom` for persistent files.
+  `/fs/sd0/p6/openentune` for persistent files.
 * **Do not route 48 kHz stereo media audio through the 8 kHz HFP /
   VoiceTransfer path.**  Keep media/guidance playback on the card 1/dev 1
   software mixer path described in [entune-2.0.md](entune-2.0.md).

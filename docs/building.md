@@ -303,7 +303,7 @@ Assembles `$OPENENTUNE_BUILD/payload/` with identical ready-to-deploy trees for
 both locations searched by the boot scripts:
 
 ```
-custom/                 # install to /fs/sd0/p6/custom/
+openentune/             # install to /fs/sd0/p6/openentune/
   boot.sh
   openentuned
   aa-app
@@ -351,7 +351,7 @@ ssh/authorized_keys   # if AUTHORIZED_KEYS was supplied
 `HfofshbSnnk.ti` is generated from
 `targets/entune-2.0/payload/HfofshbSnnk.ti.sh` with
 `tools/entune_encode.py`.  This tree is independent of the persistent
-`/fs/sd0/p6/custom/` payload and does not install anything on internal
+`/fs/sd0/p6/openentune/` payload and does not install anything on internal
 storage.
 
 ### `scripts/build-ifs.sh`
@@ -365,7 +365,7 @@ Builds a hooked `secondary.ifs` from the stock image:
    `START_SIZE=0x00000a28` (2600 bytes).
 2. Extracts `start.sh`, applies
    `targets/entune-2.0/patches/start.sh-persistent-hook.patch` (inserts the
-   `/fs/sd0/p6/custom/boot.sh` hook before the stock USB/HfofshbSnnk block).
+   `/fs/sd0/p6/openentune/boot.sh` hook before the stock USB/HfofshbSnnk block).
 3. Writes the patched script back into the same slot, padded with newlines to
    the original size.
 4. Recomputes and writes the IFS trailing little-endian 32-bit checksum
@@ -374,7 +374,7 @@ Builds a hooked `secondary.ifs` from the stock image:
 For the verified stock Entune 2.0 image the output SHA-256 is:
 
 ```
-a4356883ed0468325432e6baddc1ade0b34c24ab68ff9313d458437d4b594de1
+6b7e245105da0d05ab8a738ee743cc36f30e12a3256c7b27d43390b6bbe39356
 ```
 
 The stock input verified here has SHA-256

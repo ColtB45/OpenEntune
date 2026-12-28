@@ -84,7 +84,7 @@ python3 tools/entune_encode.py GenericTool.sh HfofshbSnnk.ti
 
 The stock `start.sh` runs `decode /fs/U0/HfofshbSnnk.ti /tmp/GenericTool.sh`
 when a `.ti` file is present on a USB stick.  This is independent of the
-persistent `/fs/sd0/p6/custom/` boot hook.
+persistent `/fs/sd0/p6/openentune/` boot hook.
 
 ---
 
@@ -208,7 +208,7 @@ stock `/prog2`, which has no SSH):
 
 ```bash
 cat build/tools/entune-bootslot.stripped | \
-    ssh root@10.1.1.47 'cat > /fs/sd0/p6/custom/entune-bootslot && chmod 755 /fs/sd0/p6/custom/entune-bootslot'
+    ssh root@10.1.1.47 'cat > /fs/sd0/p6/openentune/entune-bootslot && chmod 755 /fs/sd0/p6/openentune/entune-bootslot'
 ```
 
 ### Usage
@@ -241,7 +241,7 @@ the command returns.  On `/prog1` use `/proc/boot/shutdown` over SSH/UART;
 on stock `/prog2` run the utility from the UART console:
 
 ```bash
-/fs/sd0/p6/custom/entune-bootslot prog1
+/fs/sd0/p6/openentune/entune-bootslot prog1
 ```
 
 Wait at least ~45 seconds after a `/prog1` boot before shutting down so the

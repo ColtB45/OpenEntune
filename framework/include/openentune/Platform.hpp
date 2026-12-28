@@ -116,7 +116,7 @@ class FileSystem {
 public:
     virtual ~FileSystem() = default;
     virtual bool exists(const char* path) = 0;
-    virtual const char* persistent_payload_dir() const = 0;  // /fs/sd0/p6/custom
+    virtual const char* persistent_payload_dir() const = 0;  // /fs/sd0/p6/openentune
     virtual const char* staging_dir() const = 0;             // /map
 };
 

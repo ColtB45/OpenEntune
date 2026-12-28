@@ -134,7 +134,7 @@ additively; the stock UI still receives the same key events.
   draining keys on `0x7f02` (an abandoned key pno queue overflows after
   enough key events and hard-resets the unit).  CarPlay currently launches
   `cp-app`'s platform shell until its protocol stack is implemented.  Parked Mode toggles a persisted platform
-  setting (`/fs/sd0/p6/custom/openentune.conf`, default off) delivered to
+  setting (`/fs/sd0/p6/openentune/openentune.conf`, default off) delivered to
   apps via IPC; for Android Auto it enables synthetic parked sensors on the
   next phone connection (GAL 6.0 is always requested, with automatic 1.6
   fallback for phones that reject or do not answer it).  System Info shows
@@ -227,7 +227,7 @@ real microphone/DCM hardware; see the limitations below.
   stock manager and defensively resumes it if `cp-app` exits abnormally;
   respawning a killed instance is also avoided because its init path can
   trigger a stock system reset on stale IPC resources.
-* Note: `start_ssh.sh` searches `/fs/sd0/p6/custom/ssh`, `/map`, and
+* Note: `start_ssh.sh` searches `/fs/sd0/p6/openentune/ssh`, `/map`, and
   `/fs/U0` for its binaries and keys, so the persistent payload works without
   relying on `/map`.
 * Optional `targets/entune-2.0/patches/usblauncher.lua-android-auto.patch`

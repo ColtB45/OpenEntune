@@ -23,7 +23,7 @@ prerequisites are documented in [docs/building.md](../docs/building.md).
 | `build-platform.sh` | Cross-build the `openentuned` platform daemon for Entune 2.0. |
 | `build-dropbear.sh` | Cross-build `dropbearmulti` for QNX 6.5. |
 | `build-tools.sh` | Cross-build `b64recv`, `b64send`, `touch_diag`, `entune-menu`, `entune-bootslot`. |
-| `package-payload.sh` | Assemble `payload/{custom,map}` tree and tar.gz, optionally with `authorized_keys`. |
+| `package-payload.sh` | Assemble `payload/{openentune,map}` tree and tar.gz, optionally with `authorized_keys`. |
 | `package-usb.sh` | Assemble the stock-unit USB flash-drive tree (`usb-stick/`) with `HfofshbSnnk.ti`, `entune-menu`, backup script, OpenEntune binaries and SSH files. |
 | `build-ifs.sh` | Patch stock `secondary.ifs` with the persistent boot hook and checksum. |
 | `gen-acua-gotfix.py` | Regenerate `acua_gotfix_table.c` from an owned/unit-extracted `libacua.so`. |

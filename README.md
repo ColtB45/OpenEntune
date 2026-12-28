@@ -90,7 +90,7 @@ The resulting binaries, payload tree, and hooked IFS image are written under
 
 * On Entune 2.0, only `/prog1/secondary.ifs` is ever hooked.  Keep
   `/prog2/secondary.ifs` stock as the fallback and **never patch both slots**.
-* Persistent custom files belong in `/fs/sd0/p6/custom/`.  Do not store custom
+* Persistent custom files belong in `/fs/sd0/p6/openentune/`.  Do not store custom
   files on `p3`, and do not touch stock `/fs/sd0` configuration files.
 * Never run `pidin fds` on the target and never touch `/dev/i2c4`.
   See [docs/entune-2.0.md](docs/entune-2.0.md) for the full list of hardware

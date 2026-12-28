@@ -47,7 +47,7 @@ are shared services owned by the `openentuned` platform daemon
   `aa-app` reconnects once with the legacy 1.6 request and remembers that
   fallback until the session authenticates or the phone is unplugged.
 * The selector's **PARKED MODE** row toggles a platform-wide setting (off by
-  default, persisted in `/fs/sd0/p6/custom/openentune.conf`).  It applies to
+  default, persisted in `/fs/sd0/p6/openentune/openentune.conf`).  It applies to
   the next phone connection and only controls sensor reporting.  When
   enabled, `aa-app` advertises speed/parking-brake/gear sensors reporting
   speed=0, parking brake engaged and gear=PARK, in addition to the existing
@@ -94,8 +94,8 @@ are shared services owned by the `openentuned` platform daemon
 ## Running and deployment
 
 The packaged payload puts `openentuned` and `aa-app` at
-`/fs/sd0/p6/custom/` (preferred) or `/map/` (staging fallback).  `boot.sh`
-starts `openentuned`; the daemon launches `/fs/sd0/p6/custom/aa-app` then
+`/fs/sd0/p6/openentune/` (preferred) or `/map/` (staging fallback).  `boot.sh`
+starts `openentuned`; the daemon launches `/fs/sd0/p6/openentune/aa-app` then
 `/map/aa-app` when an Android phone is selected.  See
 [deployment.md](deployment.md).  Do not overwrite a running binary in place;
 transfer as `.new` and `mv`.

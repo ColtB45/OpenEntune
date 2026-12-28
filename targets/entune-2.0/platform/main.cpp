@@ -295,7 +295,7 @@ class AppHost {
       aaPath_ = envAA;
     } else {
       static const char *candidates[] = {
-          "/fs/sd0/p6/custom/aa-app",
+          "/fs/sd0/p6/openentune/aa-app",
           "/map/aa-app",
       };
       for (const char *p : candidates) {
@@ -311,7 +311,7 @@ class AppHost {
       cpPath_ = envCP;
     } else {
       static const char *candidates[] = {
-          "/fs/sd0/p6/custom/cp-app",
+          "/fs/sd0/p6/openentune/cp-app",
           "/map/cp-app",
       };
       for (const char *p : candidates) {
@@ -327,7 +327,7 @@ class AppHost {
       touchDiagPath_ = envDiag;
     } else {
       static const char *candidates[] = {
-          "/fs/sd0/p6/custom/touch_diag",
+          "/fs/sd0/p6/openentune/touch_diag",
           "/map/touch_diag",
       };
       for (const char *p : candidates) {
@@ -1543,7 +1543,7 @@ class Server {
   std::string settingsPath() const {
     const char *env = getenv("OPENENTUNE_CONFIG");
     if (env != nullptr && *env != '\0') return env;
-    return "/fs/sd0/p6/custom/openentune.conf";
+    return "/fs/sd0/p6/openentune/openentune.conf";
   }
 
   void loadParkedMode() {
