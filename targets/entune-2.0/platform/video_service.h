@@ -1,6 +1,5 @@
 #pragma once
 
-#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
@@ -32,9 +31,6 @@ class VideoService {
 
   void start(DoneCallback callback);
   void stop();
-  void setPreferredCores(unsigned cores) {
-    preferredCores_.store(cores == 1 ? 1u : 2u);
-  }
 
   void submitPacket(uint32_t id, uint32_t kind, const uint8_t *data,
                     size_t size, DoneCallback done);
@@ -73,7 +69,6 @@ class VideoService {
   bool videoStarted_ = false;
   bool videoVisible_ = false;
   bool wantVisible_ = true;
-  std::atomic<unsigned> preferredCores_{2};
 };
 
 }  // namespace openentune

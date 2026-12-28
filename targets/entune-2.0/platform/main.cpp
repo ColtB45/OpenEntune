@@ -1370,7 +1370,6 @@ class Server {
         if (old) {
           resetPlatformForClient();
         }
-        video_.setPreferredCores(strcmp(hello.app, "cp-app") == 0 ? 1u : 2u);
         vlogf("app: client connected: %s (pid %u)", hello.app, hello.pid);
         ParkedMode parked;
         {

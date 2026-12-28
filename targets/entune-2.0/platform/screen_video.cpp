@@ -3,7 +3,7 @@
  *
  * Pipeline:
  *
- *   AA media frames (Annex-B)  ->  AOSP libavc (NEON, 1-2 cores)
+ *   AA media frames (Annex-B)  ->  AOSP libavc (NEON, 2 cores)
  *       -> planar YUV420P
  *       -> software YUV -> RGBA8888 (the display pipeline only accepts
  *          packed RGB: graphics.conf lists rgba8888 rgbx8888 rgba5551
@@ -46,19 +46,23 @@ namespace {
 /* Entune's HMI layer is above 100000; stay well clear of it. */
 const int kZOrder = 1000000;
 
-/* libavc can decode with one or two Cortex-A15 cores.  Two cores shorten
- * wall time for busy scenes; one core uses noticeably less total CPU and is
- * sufficient for CarPlay's 800x480 stream (measured ~9-11 ms decode wall).
- * AA-app keeps two cores for complex AA frames unless AA_VIDEO_CORES overrides. */
-UWORD32 numCores(UWORD32 preferred) {
-  const char *env = getenv("AA_VIDEO_CORES");
-  if (env != nullptr) {
-    int n = atoi(env);
-    if (n >= 1 && n <= 2) {
-      return (UWORD32)n;
+/* Use both Cortex-A15 cores for libavc: parallel reconstruction/deblocking
+ * shortens the per-frame decode wall time so busy scenes and input/touch stay
+ * responsive.  Single-core decode reduces total CPU but can miss the 30 fps
+ * deadline on complex frames and cause visible stutter; AA_VIDEO_CORES=1
+ * remains available for testing. */
+UWORD32 numCores() {
+  static const UWORD32 cores = []() -> UWORD32 {
+    const char *env = getenv("AA_VIDEO_CORES");
+    if (env != nullptr) {
+      int n = atoi(env);
+      if (n >= 1 && n <= 2) {
+        return (UWORD32)n;
+      }
     }
-  }
-  return preferred == 1 ? 1 : 2;
+    return 2;
+  }();
+  return cores;
 }
 
 bool verboseLogv() {
@@ -259,13 +263,12 @@ ScreenVideo::ScreenVideo()
 
 ScreenVideo::~ScreenVideo() { shutdown(); }
 
-bool ScreenVideo::init(int width, int height, bool visible, unsigned cores) {
+bool ScreenVideo::init(int width, int height, bool visible) {
   if (ready()) return true;
   if (failed_) return false;
 
   width_ = width;
   height_ = height;
-  preferredCores_ = cores == 1 ? 1 : 2;
   lastProfileNs_ = 0;
 
   if (!startDecoder()) {
@@ -279,7 +282,7 @@ bool ScreenVideo::init(int width, int height, bool visible, unsigned cores) {
   }
 
   vlogv("ready: %dx%d, zorder %d, %d buffers, %u cores", width_, height_,
-       kZOrder, bufferCount_, (unsigned)numCores(preferredCores_));
+       kZOrder, bufferCount_, (unsigned)numCores());
   return true;
 }
 
@@ -319,13 +322,13 @@ bool ScreenVideo::startDecoder() {
   coresIp.e_cmd = IVD_CMD_VIDEO_CTL;
   coresIp.e_sub_cmd =
       (IVD_CONTROL_API_COMMAND_TYPE_T)IH264D_CMD_CTL_SET_NUM_CORES;
-  coresIp.u4_num_cores = numCores(preferredCores_);
+  coresIp.u4_num_cores = numCores();
   coresIp.u4_size = sizeof(coresIp);
   coresOp.u4_size = sizeof(coresOp);
   ret = ih264d_api_function(dec, (void *)&coresIp, (void *)&coresOp);
   if (ret != IV_SUCCESS) {
     logv("set_num_cores(%u) failed: ret %d err 0x%x",
-             (unsigned)numCores(preferredCores_),
+             (unsigned)numCores(),
          ret, coresOp.u4_error_code);
     /* Not fatal: libavc falls back to a single core. */
   }

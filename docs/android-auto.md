@@ -13,8 +13,7 @@ are shared services owned by the `openentuned` platform daemon
 * USB/AOAP connect, TLS 1.2 session, and Android Auto service discovery with
   the phone.
 * Software H.264 decode in `openentuned` on two Cortex-A15 cores
-  (two cores for Android Auto, one for CarPlay; `AA_VIDEO_CORES` overrides)
-  with NEON conversion to packed
+  (`AA_VIDEO_CORES=1` available for testing) with NEON conversion to packed
   B,G,R,A and QNX Screen overlay at Z-order `1000000` above the stock UI.
   Compressed access units arrive over IPC; decode, colour conversion, and
   Screen posting run on the daemon's video worker thread while the app's
@@ -113,7 +112,7 @@ transfer as `.new` and `mv`.
 | `AA_MIC_FILE=<path>` | Stream raw 16 kHz mono S16LE PCM from a file for bench testing. |
 | `AA_MIC_FILE_LOOP=1` | Loop the file source instead of silence after EOF. |
 | `AA_MIC_DEVICE=preferred\|card,dev` | ALSA capture device override; default card 0/dev 0. |
-| `AA_VIDEO_CORES=1\|2` | Force H.264 decode core count (default: 2 for Android Auto, 1 for CarPlay). |
+| `AA_VIDEO_CORES=1` | Restrict H.264 decode to one core (default two; can reduce CPU but may stutter on complex frames). |
 | `AA_VERBOSE=1` | Enable verbose app/video logging (alias for `OPENENTUNE_VERBOSE=1`). |
 | `OPENENTUNE_VERBOSE=1` | Enable verbose diagnostics across OpenEntune apps/utilities (off by default). |
 | `OPENENTUNE_LOG_FILE=<path>` | Append logs to `<path>` instead of stdout/stderr (`-` disables). |
