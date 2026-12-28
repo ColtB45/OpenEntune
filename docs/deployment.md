@@ -90,6 +90,7 @@ openentuned
 aa-app
 cp-app
 touch_diag
+entune-bootslot
 ssh/start_ssh.sh
 ssh/dropbearmulti
 ssh/authorized_keys   (if built with AUTHORIZED_KEYS)
@@ -266,6 +267,8 @@ Create `/fs/sd0/p6/openentune/` (and `openentune/ssh/`) if needed, then copy
 /fs/sd0/p6/openentune/boot.sh
 /fs/sd0/p6/openentune/aa-app
 /fs/sd0/p6/openentune/cp-app
+/fs/sd0/p6/openentune/touch_diag
+/fs/sd0/p6/openentune/entune-bootslot
 /fs/sd0/p6/openentune/ssh/start_ssh.sh
 /fs/sd0/p6/openentune/ssh/dropbearmulti
 /fs/sd0/p6/openentune/ssh/authorized_keys
@@ -388,9 +391,10 @@ This resets matching accessory USB devices and returns; see
 
 ### Audio/touch/display recovery checklist
 
-* Touch not working: check `aa-app` log for takeover/restore and pno errors;
-  run `touch_diag --restore`; verify no stale `0x7f03` entries were poisoned by
-  key use (use `0x7f02` for keys, `0x7f03` for touch).
+* Touch not working: set `OPENENTUNE_LOG_LEVEL=info` (or `verbose`) and check
+  the `openentuned`/`aa-app` log for takeover/restore and pno errors; run
+  `touch_diag --restore`; verify no stale `0x7f03` entries were poisoned by
+  key use (use `0x7f02` for keys, `0x7f03` for projection touch).
 * No audio: default AA playback must be card 1/dev 1; check log for
   `AA_AUDIO_DEVICE` overrides and ALSA open errors.  Card 0/dev 1 is RX-only
   mic/reference and cannot clock playback.

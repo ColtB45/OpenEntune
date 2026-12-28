@@ -157,9 +157,12 @@ shows touch events only.
 * Touch interception is fan-out, not consumption: registering a listener
   does not stop the stock UI.  `--takeover` works by temporarily
   unregistering the other subscribers and restoring them afterwards.
-* Use node `0x7f02` for `touch_diag`; `aa-app` uses `0x7f03` for touch.  A
-  node used for keys must not be reused for touch (`0x7f03` has been observed
-  to fault inside `_sys_RcvMsg` when poisoned by stale entries).
+* Standalone `touch_diag` defaults to node `0x7f02`; `openentuned` owns
+  `0x7f03` for projection touch and `0x7f02` for physical keys and launches
+  the selector `touch_diag` on `0x7f04` with `-k`.  `entune-menu` uses
+  `0x7f05`, and Sound.exe microphone capture uses `0x7f10`.  A node used for
+  keys must not be reused for touch (`0x7f03` has been observed to fault
+  inside `_sys_RcvMsg` when poisoned by stale entries).
 * Do **not** attempt to read knob rotation or steering-wheel buttons; those
   are not published on ACUA.
 

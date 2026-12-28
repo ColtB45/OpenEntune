@@ -8,3 +8,8 @@ Working Android Auto head-unit app (`aa-app`) for the verified Entune 2.0 target
 * Documentation: [docs/android-auto.md](../../docs/android-auto.md)
 
 Only Entune 2.0 is verified; other Entune generations are unsupported.
+
+Logging defaults to warning/error on stdout/stderr; `OPENENTUNE_LOG_LEVEL=info`
+or `verbose` and `OPENENTUNE_LOG_FILE=<path>` opt in to more detail.  See
+[docs/android-auto.md](../../docs/android-auto.md) for runtime switches,
+video decode cores, Parked Mode, and recovery notes.

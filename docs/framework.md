@@ -1,8 +1,8 @@
 # OpenEntune framework and platform model
 
 OpenEntune separates **platform services** (target-specific, reusable) from
-**apps** (protocol/feature-specific).  The goal is to let Android Auto, future
-CarPlay support, a backup-camera app, and other custom apps share one set of
+**apps** (protocol/feature-specific).  The goal is to let Android Auto, CarPlay, a future
+backup-camera app, and other custom apps share one set of
 display/audio/input/storage/network services instead of each talking to QNX and
 Entune internals directly.
 
@@ -48,7 +48,7 @@ The contract header `framework/include/openentune/Platform.hpp` exposes:
 | `InputSource` | ACUA touch (`0x80000040`/`0x210`, pno `0x7f03`) with takeover/restore, and additive physical keys (`0x80000041`/`0x211`, pno `0x7f02`). |
 | `FileSystem` | Stable access to persistent `/fs/sd0/p6/openentune` and staging `/map`, respecting storage policy. |
 | `Network` | Optional diagnostic SSH bridge (`start_ssh.sh`) on `10.1.1.47`. |
-| `Logger` | Tagged logging at error/warn/info/debug levels. |
+| `Logger` | Tagged logging with warning/error default, optional info/verbose levels (`OPENENTUNE_LOG_LEVEL`). |
 
 `Platform::info()` reports the target identity, OS, CPU, display geometry, and
 default playback device so apps can adapt without hard-coding a unit.
@@ -116,14 +116,15 @@ The current deployment package is:
   aa-app                Android Auto projection app
   cp-app                CarPlay projection client (GPLv3; wired bring-up)
   touch_diag            selector-launched panel diagnostic
+  entune-bootslot       persistent boot-slot selector
   ssh/start_ssh.sh
   ssh/dropbearmulti
   ssh/authorized_keys
 ```
 
 The hooked `/prog1/secondary.ifs` `start.sh` runs
-`/fs/sd0/p6/openentune/boot.sh &` when present.  `boot.sh` starts SSH and
-`openentuned`.  The daemon connects projection apps to its AF_UNIX socket and
+`/fs/sd0/p6/openentune/boot.sh &` when present.  `boot.sh` starts/seeds the
+QNX random source, then starts SSH and `openentuned`.  The daemon connects projection apps to its AF_UNIX socket and
 launches `aa-app` when an Android phone is selected and `cp-app` when an Apple
 device or CarPlay selector entry is selected.
 
@@ -149,7 +150,8 @@ A new app should:
    target ABI rules (ARMv7-A softfp, static `libstdc++`/`libgcc`, QNX 6.5 libc).
 5. Add a packaging step and document its runtime switches, hardware
    requirements, and limitations.  Keep Entune 2.0-only claims honest; other
-   targets and CarPlay remain unsupported until implemented and verified.
+   targets remain unsupported, and CarPlay is supported only to the extent
+   verified in [apps/carplay/README.md](../apps/carplay/README.md).
 6. Keep platform safety rules: never `pidin fds`, never touch `/dev/i2c4`,
    never kill `vehicle.exe`/`kingdom.exe`, never store custom files on `p3`,
    and never patch both boot slots.

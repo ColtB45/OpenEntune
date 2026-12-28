@@ -72,8 +72,8 @@ external inputs each build step needs from your own unit or firmware image.
 5. For platform concepts and writing a new app:
    [docs/framework.md](docs/framework.md).
 
-Minimal build command (after installing the toolchain and supplying the two
-external target libraries):
+Minimal build command (after installing the toolchain and supplying the
+required target inputs `libscreen.so.1` and stock `secondary.ifs`):
 
 ```sh
 cd OpenEntune

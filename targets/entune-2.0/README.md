@@ -8,7 +8,7 @@ SP1 on TI DRA74x.
 | :--- | :--- |
 | `target.env` | Target identity, architecture flags, payload/staging paths, SSH/UART constants, active/fallback IFS paths. |
 | `include/screen/screen.h` | QNX Screen shim header (the QNX 6.5 sysroot has none). |
-| `acua/acua_gotfix.c`, `.h`, `acua_gotfix_table.c` | `libacua.so` GOT repair (1485 R_ARM_JUMP_SLOT entries). Regenerate the table with `scripts/gen-acua-gotfix.py <libacua.so>` if needed; `libacua.so` is not redistributed. |
+| `acua/acua_gotfix.c`, `.h`, `acua_gotfix_table.c` | `libacua.so` GOT repair (1485 R_ARM_JUMP_SLOT entries; two unused libgcc frame-registration slots remain unresolved and are logged as expected). Regenerate the table with `scripts/gen-acua-gotfix.py <libacua.so>` if needed; `libacua.so` is not redistributed. |
 | `dropbear/localoptions.h`, `qnx_compat.c` | QNX 6.5 Dropbear configuration and compatibility functions. |
 | `patches/start.sh-persistent-hook.patch` | Stock IFS `start.sh` patch installing the `/fs/sd0/p6/openentune/boot.sh` hook; applied by `scripts/build-ifs.sh`. |
 | `patches/usblauncher.lua-android-auto.patch` | Optional stock `usblauncher.lua` ignore rules for Android Auto USB IDs. |

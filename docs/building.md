@@ -189,12 +189,14 @@ applied are detected and skipped.
 
 Compiles `framework/src/*.cpp` into
 `$OPENENTUNE_BUILD/framework/libopenentune_framework.a` for building new
-platform apps against the contracts in `framework/include/openentune/`.
+platform apps against the contracts in `framework/include/openentune/`,
+using the Cortex-A15/NEON/VFPv4 flags and section GC used by the target builds.
 
 ### `scripts/build-mbedtls.sh`
 
 CMake/Ninja cross build of mbedTLS 2.28.8 with `scripts/qnx-armv7.cmake`,
-static libraries only, programs/tests off, installed into `$OPENENTUNE_PREFIX`.
+Cortex-A15/NEON/VFPv4 flags and section GC, static libraries only,
+programs/tests off, installed into `$OPENENTUNE_PREFIX`.
 Outputs `libmbedtls.a`, `libmbedx509.a`, `libmbedcrypto.a` and headers.
 
 ### `scripts/build-protobuf.sh`
@@ -203,7 +205,8 @@ Builds protobuf 3.19.6 twice:
 
 * Host `protoc` and host libraries in `$OPENENTUNE_BUILD/protobuf-host`
   (installed to `$OPENENTUNE_BUILD/host`).
-* Cross ARMv7 static libraries and headers installed into `$OPENENTUNE_PREFIX`.
+* Cross ARMv7 static libraries and headers installed into `$OPENENTUNE_PREFIX`
+  with Cortex-A15/NEON/VFPv4 flags and section GC.
 
 ### `scripts/gen-screen-stub.sh`
 
@@ -226,28 +229,31 @@ Generates `aap_protobuf` C++ sources using the host `protoc`, excludes
 aasdk's stock OpenSSL `Transport/SSLWrapper.cpp`, and builds the mbedTLS-backed
 replacement and QNX random source from `libs/aasdk-port/`.  Includes
 `libs/libusb-shim/include` for `<libusb.h>` and `libs/aasdk-port/include`
-first for `<openssl/ssl.h>`.  Outputs
+first for `<openssl/ssl.h>`, and builds with Cortex-A15/NEON/VFPv4 flags and
+section GC.  Outputs
 `$OPENENTUNE_BUILD/aasdk-arm/libaasdk.a`.
 
 ### `scripts/build-aa-app.sh`
 
 Builds `aa-app` from `apps/android-auto/src/` and the shared platform IPC
-client (`framework/src/PlatformClient.cpp`) with Cortex-A15/NEON flags, links
-static `libstdc++`/`libgcc`, aasdk, libusb shim, mbedTLS, and protobuf.
+client (`framework/src/PlatformClient.cpp`) with Cortex-A15/NEON/VFPv4 flags
+and section GC, links static `libstdc++`/`libgcc`, aasdk, libusb shim,
+mbedTLS, and protobuf.
 Outputs `$OPENENTUNE_BUILD/aa-app/aa-app` and `aa-app.stripped`.
 
 ### `scripts/fetch-cp-deps.sh` / `scripts/build-cp-deps.sh`
 
 Fetches and cross-builds the extra dependencies of `cp-app`: Monocypher 4.0.2
 (Ed25519/X25519, BSD-2-Clause or CC0-1.0) and lwIP 2.2.1 (IPv6/TCP/UDP over
-CDC-NCM, BSD-3-Clause).  Outputs `$OPENENTUNE_BUILD/cp-deps/libmonocypher.a`
-and `liblwip.a`.
+CDC-NCM, BSD-3-Clause) with Cortex-A15/NEON/VFPv4 flags and section GC.
+Outputs `$OPENENTUNE_BUILD/cp-deps/libmonocypher.a` and `liblwip.a`.
 
 ### `scripts/build-cp-app.sh`
 
 Builds `cp-app` from `apps/carplay/src/` and the shared platform IPC client
-(`framework/src/PlatformClient.cpp`) with Cortex-A15/NEON flags, links static
-`libstdc++`/`libgcc`, mbedTLS, Monocypher, lwIP and raw QNX `usbdi`.
+(`framework/src/PlatformClient.cpp`) with Cortex-A15/NEON/VFPv4 flags and
+section GC, links static `libstdc++`/`libgcc`, mbedTLS, Monocypher, lwIP and
+raw QNX `usbdi`.
 `cp-app` is a separate GPLv3 component (see `apps/carplay/README.md`).  It
 contains the wired CarPlay protocol core (crypto/bplist/lockdown/iAP2/AirPlay,
 NCM/lwIP, media and touch adaptation), the raw `io-usb` transport
@@ -269,8 +275,9 @@ echo test.  Test binaries stay under `$OPENENTUNE_BUILD/host-tests/`.
 Builds `openentuned` from `targets/entune-2.0/platform/`: ACUA touch/keys, QNX
 Screen/libavc video pipeline, ALSA playback, Sound.exe/ALSA microphone
 capture, APPS selector, USB phone arbitration, and the AF_UNIX platform server.
-Links static `libstdc++`/`libgcc`, libavc, the libscreen link stub, QNX
-`libasound.so.2`, the libusb shim, and the ACUA GOT fixer.  Outputs
+Uses Cortex-A15/NEON/VFPv4 flags and section GC.  Links static
+`libstdc++`/`libgcc`, libavc, the libscreen link stub, QNX `libasound.so.2`,
+the libusb shim, and the ACUA GOT fixer.  Outputs
 `$OPENENTUNE_BUILD/platform/openentuned` and `openentuned.stripped`.
 
 ### `scripts/build-dropbear.sh`

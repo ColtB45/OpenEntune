@@ -33,14 +33,14 @@ are shared services owned by the `openentuned` platform daemon
 * Double APPS opens the daemon selector (Android Auto, CarPlay, Touch
   Diagnostic, Parked Mode, System Info, Reboot Unit).  System Info shows the
   unit identity/firmware data; Reboot Unit has a confirmation screen and then
-  restarts the head unit via `/proc/boot/shutdown`.  CarPlay currently launches `cp-app`'s platform
-  shell until the protocol stack is implemented.  Single or double APPS
-  dismisses the menu; HOME dismisses the menu and then performs its normal
-  native/projected focus action.  Selecting Touch Diagnostic launches
-  `touch_diag` on pno `0x7f04` (with keys enabled so key presses are shown)
-  and restores projection touch afterwards; double HOME or double APPS stops
-  it.  The selector window is destroyed on hide and recreated on show so the
-  panel reliably clears it.
+  restarts the head unit via `/proc/boot/shutdown`.  CarPlay launches the
+  wired `cp-app` projection client.  Single or double APPS dismisses the menu;
+  HOME dismisses the menu and then performs its normal native/projected focus
+  action.  Selecting Touch Diagnostic launches `touch_diag` on pno `0x7f04`
+  with `-k` (touch overlay only; `openentuned` keeps the physical key listener
+  on `0x7f02`) and restores projection touch afterwards; double HOME or double
+  APPS stops it.  The selector window is destroyed on hide and recreated on
+  show so the panel reliably clears it.
 * **GAL negotiation:** `aa-app` always requests GAL protocol 6.0.  Modern
   phones negotiate 6.x and use the modern/PDK-6 path; if a phone rejects 6.0,
   fails before auth, or does not answer the version request within 3 seconds,
@@ -152,5 +152,9 @@ compact when using the serial console.
 * Bench cannot validate real microphone/ECNR/AEC quality or the stock
   microphone/DCM reference path without the actual vehicle hardware.
 * Knob rotation and steering-wheel buttons are not part of this app.
+* Boot-time auto-connect has been verified with Pixel 5; a Pixel 8 Pro
+  observed in testing did not re-enumerate after a head-unit reboot with the
+  phone attached, though it worked when plugged in after boot.  This is still
+  under investigation.
 * Firmware updates may remove the boot hook; see
   [deployment.md](deployment.md#firmware-updates).

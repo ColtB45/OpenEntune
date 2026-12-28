@@ -21,11 +21,12 @@ unsupported.
 * Screen exposes no touch input device on this target (`device_count=0`).
   Touch comes from ACUA, not Screen.
 * Video is decoded in software; there is no usable hardware H.264 decoder on
-  the unit.  `targets/entune-2.0/platform/screen_video.cpp` uses two buffers,
-  lazy initialization on the
-  first video packet, `SCREEN_APPLICATION_CONTEXT`, and
-  `screen_post_window`.  It requests `max_unacked=2` and sends `ack: 1` per
-  frame/message.
+  the unit.  `targets/entune-2.0/platform/screen_video.cpp` uses AOSP libavc
+  (two Cortex-A15 cores by default; `AA_VIDEO_CORES=1` is an opt-in tradeoff
+  that lowers CPU but can stutter on complex frames), NEON fixed-point
+  YUV→BGRA conversion, two Screen buffers, lazy initialization on the first
+  video packet, `SCREEN_APPLICATION_CONTEXT`, and `screen_post_window`.  It
+  requests `max_unacked=2` and sends `ack: 1` per frame/message.
 
 ## ACUA touch and physical buttons
 
@@ -36,7 +37,10 @@ over the ACUA Switch Manager bus.  Never touch `/dev/i2c4` directly.
 no section headers, and its PLT is left unresolved after `dlopen()` on QNX 6.5,
 OpenEntune repairs its GOT with `targets/entune-2.0/acua/acua_gotfix.c` and the
 generated 1485-entry slot table (`acua_gotfix_table.c`) before calling into it.
-`/fs/sd0/libcpp.so.4` must be loaded `RTLD_GLOBAL` first.
+`/fs/sd0/libcpp.so.4` must be loaded `RTLD_GLOBAL` first.  The fixer reports two
+unresolved slots (`__register_frame_info`/`__deregister_frame_info`), which are
+GCC frame-registration hooks not exported by the static-libgcc runtime and are
+not used by the touch path; they are left unpatched by design.
 
 ### Bootstrap sequence
 
@@ -303,6 +307,10 @@ and returns `EAGAIN` during that window, which previously made the first
   bench, along with the APPS selector entry and HOME native/projected focus
   toggle, while audio/microphone hardware and Android Auto regression remain
   to be checked in a full car/amp setup.
+* Android Auto boot-time auto-connect is verified with Pixel 5; a Pixel 8 Pro
+  observed in testing did not re-enumerate after a head-unit reboot with the
+  phone attached, though it worked when plugged in after boot.  Still under
+  investigation.
 * Firmware update slot swapping is intentionally not reverse-engineered.
   Future stock updates may drop the `/prog1` boot hook until it is re-applied
   to the new stock image.

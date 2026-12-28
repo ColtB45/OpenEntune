@@ -2,6 +2,9 @@
 
 From-scratch build, packaging, and boot-image helpers.  Full usage and
 prerequisites are documented in [docs/building.md](../docs/building.md).
+Target builds use `-mcpu=cortex-a15 -mtune=cortex-a15 -mfpu=neon-vfpv4
+-mfloat-abi=softfp` and section GC (`-ffunction-sections -fdata-sections`
+with `--gc-sections`) where applicable.
 
 | Script | Purpose |
 | :--- | :--- |
