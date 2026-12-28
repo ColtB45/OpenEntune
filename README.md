@@ -11,23 +11,28 @@ QNX Screen video decode/presentation, ALSA playback, Sound.exe microphone
 capture, and USB phone arbitration.  The first app is **Android Auto**
 (`aa-app`, native ARMv7 C++ over USB/AOAP using aasdk, mbedTLS, protobuf, and
 the shared platform services).  **CarPlay** (`cp-app`, separate GPLv3
-component) is under wired bring-up: on an iPhone XS (iOS 18.7.13) the raw USB
-`0x52` switch, CDC-NCM/lwIP link, lockdown pairing/TLS, MFi iAP2
+component) is wired and bench-verified on an iPhone XS (iOS 18.7.13): the raw
+USB `0x52` switch, CDC-NCM/lwIP link, lockdown pairing/TLS, MFi iAP2
 authentication, AirPlay video and aligned 800x480 touch work, including
 unplug/replug recovery, APPS selector and HOME native/projected focus toggle.
-Audio/microphone verification (bench lacks amp/mic) and Android Auto
-regression in a full car setup remain.  A backup-camera app remains a
-placeholder only.
+Real amplifier/speaker and microphone/ECNR hardware validation, iOS 19+ testing,
+and broader Android Auto boot-time auto-connect testing remain.  A
+backup-camera app remains a placeholder only.
 
 ## Support status
 
 | Target / feature | Status |
 | :--- | :--- |
 | **Entune 2.0** — Panasonic 13.5CY (`13TDANNA-DA11`, Toyota `86100-35412`, CQ-XT15EAAJ) | **Verified** |
-| Android Auto app on Entune 2.0 | **Working / verified** |
+| Android Auto (`aa-app`) | **Working / verified / needs testing** |
+| Apple CarPlay (`cp-app`) | **Working / bench-verified / needs testing** |
 | Other Entune generations | **Unsupported / not implemented** |
-| Apple CarPlay (`cp-app`) | **Wired bring-up** — video/touch/pairing/unplug-replug/selector/HOME verified on bench; audio/mic + AA regression pending |
 | Backup camera app | **Not implemented** (placeholder directory only) |
+
+**Needs testing:**
+- **Android Auto:** boot-time auto-connect needs broader testing. Some phones (Pixel 8 Pro on Android 17) do not auto-connect after a unit reboot and must be unplugged/replugged.
+- **CarPlay:** all testing has been with an iPhone XS on iOS 18; iOS 19+ needs testing.
+- **Both:** real amplifier/speaker and microphone/ECNR hardware validation.
 
 Only the Entune 2.0 target is validated.  Do not assume APIs, filesystem
 layout, boot images, audio routing, or input paths from this repository apply

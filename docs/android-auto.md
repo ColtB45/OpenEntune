@@ -152,9 +152,9 @@ compact when using the serial console.
 * Bench cannot validate real microphone/ECNR/AEC quality or the stock
   microphone/DCM reference path without the actual vehicle hardware.
 * Knob rotation and steering-wheel buttons are not part of this app.
-* Boot-time auto-connect has been verified with Pixel 5; a Pixel 8 Pro
-  observed in testing did not re-enumerate after a head-unit reboot with the
-  phone attached, though it worked when plugged in after boot.  This is still
-  under investigation.
+* Boot-time auto-connect needs broader testing.  It has been verified with
+  Pixel 5, but some phones (Pixel 8 Pro on Android 17) do not auto-connect
+  after a head-unit reboot with the phone attached and must be unplugged and
+  replugged.
 * Firmware updates may remove the boot hook; see
   [deployment.md](deployment.md#firmware-updates).

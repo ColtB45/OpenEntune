@@ -302,15 +302,14 @@ and returns `EAGAIN` during that window, which previously made the first
 ## Known limitations and unresolved items
 
 * Only Entune 2.0 is verified; other Entune generations are unsupported.
-  `cp-app` is in wired bring-up: video, aligned touch, pairing/TLS, MFi iAP2
-  authentication and unplug/replug recovery are verified on an iPhone XS
-  bench, along with the APPS selector entry and HOME native/projected focus
-  toggle, while audio/microphone hardware and Android Auto regression remain
-  to be checked in a full car/amp setup.
-* Android Auto boot-time auto-connect is verified with Pixel 5; a Pixel 8 Pro
-  observed in testing did not re-enumerate after a head-unit reboot with the
-  phone attached, though it worked when plugged in after boot.  Still under
-  investigation.
+  `cp-app` is working and bench-verified on an iPhone XS (iOS 18): video,
+  aligned touch, pairing/TLS, MFi iAP2 authentication, unplug/replug recovery,
+  the APPS selector entry and HOME native/projected focus toggle all work.
+  Real amplifier/speaker and microphone/ECNR hardware validation and iOS 19+
+  testing remain.
+* Android Auto boot-time auto-connect needs broader testing.  It works with
+  Pixel 5, but some phones (Pixel 8 Pro on Android 17) do not auto-connect
+  after a head-unit reboot and must be unplugged/replugged.
 * Firmware update slot swapping is intentionally not reverse-engineered.
   Future stock updates may drop the `/prog1` boot hook until it is re-applied
   to the new stock image.

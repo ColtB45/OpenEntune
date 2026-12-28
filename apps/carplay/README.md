@@ -4,14 +4,14 @@
 OpenEntune.  It mirrors `aa-app`: it owns the phone-side protocol stack and
 talks to `openentuned` through `PlatformClient` for shared hardware services.
 
-**Status:** wired CarPlay is in bench bring-up on an iPhone XS (iOS 18.7.13).
-Verified end-to-end: raw USB `0x52` switch and config selection, CDC-NCM/lwIP,
-lockdown pairing/TLS, MFi iAP2 authentication, AirPlay video through
-`openentuned`'s Screen pipeline, aligned 800x480 touch, unplug/replug
-recovery, the APPS selector entry and HOME native/projected focus toggle.
-Audio and microphone adaptation are implemented and host-tested but await a
-bench/car with amplifier, speakers and microphone module.  Android Auto
-regression still needs a full target/car test.
+**Status:** wired CarPlay is working and bench-verified on an iPhone XS
+(iOS 18.7.13).  Verified end-to-end: raw USB `0x52` switch and config
+selection, CDC-NCM/lwIP, lockdown pairing/TLS, MFi iAP2 authentication,
+AirPlay video through `openentuned`'s Screen pipeline, aligned 800x480 touch,
+unplug/replug recovery, the APPS selector entry and HOME native/projected
+focus toggle.  Audio and microphone adaptation are implemented and
+host-tested; real amplifier/speaker and microphone/ECNR hardware validation
+and iOS 19+ testing remain.
 
 ## Architecture
 

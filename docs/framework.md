@@ -31,10 +31,11 @@ Entune internals directly.
 `aa-app`'s platform split (video/audio/mic/touch/focus through
 `PlatformClient`; USB/NCM/lockdown/iAP2/AirPlay/MFi inside the app).  The wired
 protocol core and raw USB transport are implemented; bench testing on an
-iPhone XS verified video, aligned touch, pairing/TLS, MFi iAP2 authentication,
-unplug/replug recovery, selector entry and HOME native/projected focus toggle.
-Audio/microphone hardware validation and Android Auto regression checks remain.
-A backup-camera app remains a placeholder.
+iPhone XS (iOS 18) verified video, aligned touch, pairing/TLS, MFi iAP2
+authentication, unplug/replug recovery, selector entry and HOME
+native/projected focus toggle.  Audio/microphone hardware validation and
+iOS 19+ testing remain.  Android Auto boot-time auto-connect also needs
+broader phone testing.  A backup-camera app remains a placeholder.
 
 ## Platform services
 
@@ -114,7 +115,7 @@ The current deployment package is:
   boot.sh
   openentuned           platform daemon
   aa-app                Android Auto projection app
-  cp-app                CarPlay projection client (GPLv3; wired bring-up)
+  cp-app                CarPlay projection client (GPLv3; wired bench-verified)
   touch_diag            selector-launched panel diagnostic
   entune-bootslot       persistent boot-slot selector
   ssh/start_ssh.sh
