@@ -1227,6 +1227,7 @@ class Server {
     auto nextAppPoll = std::chrono::steady_clock::now();
     while (g_running.load()) {
       processActions();
+      if (selector_.isVisible()) selector_.tick();
       if (std::chrono::steady_clock::now() >= nextAppPoll) {
         app_.poll();
         if (touchDiagActive_ != app_.touchDiagRunning()) {
@@ -1606,7 +1607,8 @@ class Server {
         return;
       }
       /* HOME dismisses the menu, then continues its normal native/projected
-       * focus behavior. */
+       * focus behavior.  Do not dismiss while a boot-slot operation runs. */
+      if (isSelectorOpen() && selector_.isBusy()) return;
       closeSelectorIfOpen();
       if (doublePress) {
         vlogf("keys: HOME double press -> requesting projected focus");
@@ -1668,6 +1670,7 @@ class Server {
     bool wasOpen = false;
     {
       std::lock_guard<std::mutex> lock(stateMutex_);
+      if (selectorOpen_ && selector_.isBusy()) return false;
       wasOpen = selectorOpen_;
       selectorOpen_ = false;
     }
@@ -1691,6 +1694,7 @@ class Server {
     bool parked = false;
     {
       std::lock_guard<std::mutex> lock(stateMutex_);
+      if (selectorOpen_ && selector_.isBusy()) return;
       open = !selectorOpen_;
       selectorOpen_ = open;
       parked = parkedMode_;

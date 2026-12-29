@@ -52,7 +52,7 @@ LDFLAGS="-Wl,--gc-sections -static-libstdc++ -static-libgcc"
 LIBS="$REPO/libs/libusb-shim/libusb.a"
 LIBS="$LIBS $PREFIX/lib/libavcdec.a $PREFIX/lib/libscreen.so"
 LIBS="$LIBS -L$QNX_TARGET/armle-v7/lib -l:libasound.so.2"
-LIBS="$LIBS -lusbdi -lsocket -lm -lstdc++fs"
+LIBS="$LIBS -lusbdi -lsocket -lnbutil -lm -lstdc++fs"
 
 mkdir -p "$OUT"
 
@@ -66,10 +66,13 @@ for f in $SRCS; do
 done
 $CC $CFLAGS -I"$REPO/targets/entune-2.0/acua" -c -o "$OUT/acua_gotfix.o" "$REPO/targets/entune-2.0/acua/acua_gotfix.c"
 $CC $CFLAGS -I"$REPO/targets/entune-2.0/acua" -c -o "$OUT/acua_gotfix_table.o" "$REPO/targets/entune-2.0/acua/acua_gotfix_table.c"
-$CC $CFLAGS -I"$REPO/targets/entune-2.0" -c -o "$OUT/system_info.o" "$REPO/targets/entune-2.0/system_info.c"
+CCOMMON="-I$REPO/targets/entune-2.0 -I$REPO/targets/entune-2.0/platform"
+for f in system_info oe_font system_status boot_slot_info maintenance_log slot_backup; do
+    $CC $CFLAGS $CCOMMON -c -o "$OUT/$f.o" "$REPO/targets/entune-2.0/$f.c"
+done
 
 echo "==> linking openentuned"
-$CXX -o "$OUT/openentuned" $OBJS "$OUT/acua_gotfix.o" "$OUT/acua_gotfix_table.o" "$OUT/system_info.o" $LDFLAGS $LIBS
+$CXX -o "$OUT/openentuned" $OBJS "$OUT/acua_gotfix.o" "$OUT/acua_gotfix_table.o" "$OUT/system_info.o" "$OUT/oe_font.o" "$OUT/system_status.o" "$OUT/boot_slot_info.o" "$OUT/maintenance_log.o" "$OUT/slot_backup.o" $LDFLAGS $LIBS
 $STRIP -o "$OUT/openentuned.stripped" "$OUT/openentuned" 2>/dev/null || cp "$OUT/openentuned" "$OUT/openentuned.stripped"
 echo "==> $OUT/openentuned"
 ls -l "$OUT/openentuned" "$OUT/openentuned.stripped"

@@ -93,8 +93,10 @@ The resulting binaries, payload tree, and hooked IFS image are written under
 
 ## Safety summary
 
-* On Entune 2.0, only `/prog1/secondary.ifs` is ever hooked.  Keep
+* On Entune 2.0, only `/prog1/secondary.ifs` is ever hooked manually.  Keep
   `/prog2/secondary.ifs` stock as the fallback and **never patch both slots**.
+  The Boot Slot Manager can explicitly restore a chosen backup to the passive
+  slot (which replaces `/prog2` when booted from `/prog1`).
 * Persistent custom files belong in `/fs/sd0/p6/openentune/`.  Do not store custom
   files on `p3`, and do not touch stock `/fs/sd0` configuration files.
 * Never run `pidin fds` on the target and never touch `/dev/i2c4`.

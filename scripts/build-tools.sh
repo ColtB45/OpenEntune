@@ -39,9 +39,11 @@ $CC -O2 -Wall -Wextra -s $ARCHFLAGS -I"$ROOT/framework/include" \
 echo "==> building touch_diag"
 $CC -O2 $ARCHFLAGS -include stddef.h \
     -I"$ROOT/framework/include" \
+    -I"$ROOT/targets/entune-2.0" \
     -I"$ROOT/targets/entune-2.0/include" \
     -I"$ROOT/targets/entune-2.0/acua" \
     "$ROOT/tools/touch_diag.c" \
+    "$ROOT/targets/entune-2.0/oe_font.c" \
     "$ROOT/targets/entune-2.0/acua/acua_gotfix.c" \
     "$ROOT/targets/entune-2.0/acua/acua_gotfix_table.c" \
     -o "$OUT/touch_diag" \
@@ -55,16 +57,26 @@ $CC -O2 -Wall -Wextra $ARCHFLAGS -include stddef.h \
     -I"$ROOT/targets/entune-2.0/acua" \
     "$ROOT/tools/entune-menu.c" \
     "$ROOT/targets/entune-2.0/system_info.c" \
+    "$ROOT/targets/entune-2.0/oe_font.c" \
+    "$ROOT/targets/entune-2.0/system_status.c" \
+    "$ROOT/targets/entune-2.0/boot_slot_info.c" \
+    "$ROOT/targets/entune-2.0/maintenance_log.c" \
+    "$ROOT/targets/entune-2.0/slot_backup.c" \
     "$ROOT/targets/entune-2.0/acua/acua_gotfix.c" \
     "$ROOT/targets/entune-2.0/acua/acua_gotfix_table.c" \
     -o "$OUT/entune-menu" \
-    -L"$PREFIX/lib" -lscreen -lsocket
+    -L"$PREFIX/lib" -lscreen -lsocket -lnbutil
 
 echo "==> building entune-bootslot"
 $CC -O2 -Wall -Wextra $ARCHFLAGS -include stddef.h \
     -I"$ROOT/framework/include" \
+    -I"$ROOT/targets/entune-2.0" \
     -I"$ROOT/targets/entune-2.0/acua" \
     "$ROOT/tools/entune-bootslot.c" \
+    "$ROOT/targets/entune-2.0/slot_maintenance.c" \
+    "$ROOT/targets/entune-2.0/slot_backup.c" \
+    "$ROOT/targets/entune-2.0/maintenance_log.c" \
+    "$ROOT/targets/entune-2.0/system_info.c" \
     "$ROOT/targets/entune-2.0/acua/acua_gotfix.c" \
     "$ROOT/targets/entune-2.0/acua/acua_gotfix_table.c" \
     -o "$OUT/entune-bootslot"

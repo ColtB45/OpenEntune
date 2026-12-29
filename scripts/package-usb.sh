@@ -11,7 +11,7 @@
 #   aa-app                Android Auto client
 #   cp-app                CarPlay client
 #   touch_diag            touch diagnostic
-#   entune-bootslot       boot-slot selector (future install/utility)
+#   entune-bootslot       boot-slot selector and logged backup/restore worker
 #   ssh/start_ssh.sh      SSH bring-up script
 #   ssh/dropbearmulti     Dropbear multi-call binary
 #   ssh/authorized_keys   (if AUTHORIZED_KEYS is supplied)

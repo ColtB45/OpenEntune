@@ -12,7 +12,7 @@ here; only the transfer tools and the touch diagnostic are maintained.
 | `b64pull.py` | Host | Pull a file from the target using `b64send`. |
 | `entune_encode.py` | Host | Encode/decode Entune `.ti` files (bitwise NOT). |
 | `touch_diag.c` | Target | Panel touch/button diagnostic with touch takeover/restore. |
-| `entune-menu.c` | Target | Stock-unit fullscreen USB menu for backup, run-from-USB, and future install. |
+| `entune-menu.c` | Target | Stock-unit fullscreen USB menu for backup, run-from-USB, live System Info, boot-slot manager, and USB-only uninstall. |
 | `../targets/entune-2.0/payload/backup.sh` | Target | Backup script used by `entune-menu` (adapted from `tools/start.sh`). |
 | `../targets/entune-2.0/payload/HfofshbSnnk.ti.sh` | Target | Launcher script encoded into the USB `HfofshbSnnk.ti`. |
 | `entune-bootslot.c` | Target | Inspect or change the persistent `/prog1`/`/prog2` boot slot. |
@@ -224,7 +224,21 @@ entune-bootslot prog1             # set next boot to /prog1 (0xaa)
 entune-bootslot prog2             # set next boot to /prog2 (0x55)
 entune-bootslot set <prog1|prog2> # explicit form
 entune-bootslot toggle            # flip persistent next-boot slot
+entune-bootslot op-toggle <usb-root> [status-file]
+entune-bootslot backup <prog1|prog2> <usb-root> [status-file]
+entune-bootslot restore <backup-slot> <target-slot> <usb-root> [status-file]
 ```
+
+The `op-toggle`, `backup`, and `restore` commands are the menu/selector
+background-worker interface.  They require a writable USB backup folder and
+write BEGIN/RESULT lines to `<usb-root>/<Platform>_<serial>/logs/maintenance.log`
+with active/next/counter, source/destination paths, size, CRC32 and error
+details.  `backup` saves `slots/<slot>/secondary.ifs` plus an `info.txt`
+manifest.  `restore` accepts either slot's backup, refuses to write the active
+slot, checks free space, stages and verifies the image on the target
+filesystem, then renames it over the passive slot.  Progress uses the same
+`RUNNING|pct|message|detail` / `DONE` / `FAIL` status-file convention as
+`backup.sh`.
 
 `status` prints `current`, `next`, boot `counter`, `rollback`,
 `install_status`, and `pending_switch`.  The set commands are idempotent: if
@@ -257,8 +271,10 @@ perform the update through the backup API.
 ## 5. Stock-unit USB menu (`entune-menu`)
 
 `entune-menu` and `openentuned`'s double-APPS selector share the same system
-identity reader (`targets/entune-2.0/system_info.c`) for their **SYSTEM INFO**
-screens.  `entune-menu` is a standalone 800x480 Screen overlay for a stock Entune 2.0
+identity reader (`targets/entune-2.0/system_info.c`), live status sampler
+(`system_status.c`), boot-slot query helper (`boot_slot_info.c`), shared 5x7
+font (`oe_font.c`), and backup manifest/log helpers for their **SYSTEM INFO**
+and **BOOT SLOT** screens.  `entune-menu` is a standalone 800x480 Screen overlay for a stock Entune 2.0
 unit.  It is meant to be launched from a FAT32 USB flash drive by the stock
 boot `start.sh`: when `/fs/U0/HfofshbSnnk.ti` exists, stock `start.sh` runs
 `decode /fs/U0/HfofshbSnnk.ti /tmp/GenericTool.sh` and executes the decoded
@@ -272,8 +288,9 @@ native touch listeners on exit or `SIGTERM`.
   progress, elapsed time, result, and output folder.  The script follows
   `Android-Auto-on-Entune-13.5CY/tools/start.sh`: it writes
   `<Platform>_<serial>/` with `ident.txt`, logs, `ramfs.cpio`,
-  `qspi_nor.dump`, `sd0.dump`, `pidin_runtime.log`, and `done`, and skips an
-  existing completed folder.  Unlike the old boot script it never runs the
+  `qspi_nor.dump`, `sd0.dump`, `pidin_runtime.log`, and `done`, plus
+  `slots/prog1/` and `slots/prog2/` (`secondary.ifs` + `info.txt`), and skips
+  an existing completed folder.  Unlike the old boot script it never runs the
   unsafe `pidin fds` probe (hardware watchdog), and it leaves shutdown to the
   menu's **SHUTDOWN UNIT** button so the user can see the result first.
   It performs `sync` + `/proc/boot/shutdown` rather than unmounting `/fs/U0`
@@ -286,12 +303,26 @@ native touch listeners on exit or `SIGTERM`.
   `/fs/U0/openentune.conf`); logs go to `/tmp/openentuned.log` and
   `/tmp/start_ssh.log`.  It refuses to launch a second copy if an
   `openentuned` process is already present.
-* **SYSTEM INFO** — reads the per-unit SPID identity fields, firmware versions
-  (`13cymain_version.dat`, `j5_version.dat`, `USRCONF` `NAV_APL_VERSION`) and
-  `uname()` values matching the `ident.txt` backup data, and displays them on
-  an 800x480 info screen with a Back button.
-* **INSTALL OPENENTUNE** — reserved placeholder; shown as coming soon until
-  installation is implemented later.
+* **SYSTEM INFO** — two pages.  **STATUS** refreshes once per second while
+  visible with per-core/overall CPU, memory used/free/total, active/next boot
+  slot and counter, and all mounted persistent writable filesystems
+  (used/free; volatile RAM/tmpfs and read-only mounts excluded).  **IDENTITY**
+  reads the per-unit SPID fields, firmware versions (`13cymain_version.dat`,
+  `j5_version.dat`, `USRCONF` `NAV_APL_VERSION`) and `uname()` values
+  matching `ident.txt`.
+* **UNINSTALL OPENENTUNE** — when `/fs/sd0/p6/openentune` exists, slot 3 is
+  the destructive action instead of the Install placeholder.  It requires the
+  USB backup/log folder, confirms the exact path, stops a running
+  `openentuned` gracefully or refuses, renames `/fs/sd0/p6/openentune` before
+  recursive deletion, and leaves `/map`, `/prog1` and `/prog2` untouched.
+  When the directory does not exist, the grey **INSTALL OPENENTUNE** "coming
+  soon" placeholder remains.
+* **BOOT SLOT** — displays ACTIVE/NEXT/COUNTER and offers TOGGLE NEXT, BACK UP
+  PROG1, BACK UP PROG2, and RESTORE PASSIVE SLOT.  All actions require a
+  writable USB backup folder, show confirmation/progress, run in the
+  background, and log BEGIN/RESULT lines to `logs/maintenance.log`.  Restore
+  lists either valid slot backup, verifies size/CRC32 and free space, stages
+  on the target filesystem, and replaces only the passive slot.
 * **REBOOT UNIT** — asks for confirmation, restores native touch/closes the
   menu, then runs `sync` + `/proc/boot/shutdown` to restart the head unit.
 * **EXIT TO STOCK UI** — restores native touch and closes the overlay.

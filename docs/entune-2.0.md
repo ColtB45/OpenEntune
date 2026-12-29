@@ -131,7 +131,7 @@ additively; the stock UI still receives the same key events.
 * **Double HOME**: tells the active app to request projected focus.
 * **Single HOME while native**: ignored.
 * **Double APPS**: opens/closes the daemon selector (Android Auto, CarPlay,
-  Touch Diagnostic, Parked Mode, System Info, Reboot Unit); double APPS while
+  Touch Diagnostic, Parked Mode, System Info, Reboot Unit, Boot Slot); double APPS while
   `touch_diag` is running
   stops it.  `touch_diag` is launched with `-k` so it does not register a
   second, unremovable key listener on pno `0x7f04`; `openentuned` keeps

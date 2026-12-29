@@ -216,7 +216,10 @@ Menu actions:
 * **BACKUP UNIT** — runs `/fs/U0/backup.sh` with the same output layout as
   `Android-Auto-on-Entune-13.5CY/tools/start.sh`:
   `/fs/U0/<Platform>_<serial>/` (`ident.txt`, logs, `ramfs.cpio`,
-  `qspi_nor.dump`, `sd0.dump`, `pidin_runtime.log`, `done`).  The menu shows
+  `qspi_nor.dump`, `sd0.dump`, `pidin_runtime.log`, `done`).  It also saves
+  both boot-slot images and manifests under `slots/prog1/` and
+  `slots/prog2/` (`secondary.ifs` + `info.txt` with size and CRC32), and
+  writes `slot_backup.log` plus maintenance log entries.  The menu shows
   staged progress and elapsed time, refuses to overwrite a folder that
   already has a non-empty `done`, and offers **SHUTDOWN UNIT** or **BACK
   TO MENU** on completion.  The script omits the unsafe `pidin fds` probe
@@ -229,25 +232,49 @@ Menu actions:
   `OPENENTUNE_CONFIG` pointing at the USB drive.  The stock UI returns until
   a phone connects; logs are `/tmp/openentuned.log` and `/tmp/start_ssh.log`.
   If an `openentuned` is already running, the menu refuses to start another.
-* **SYSTEM INFO** — displays the unit identity/firmware fields from SPID,
-  `13cymain_version.dat`, `j5_version.dat`, `USRCONF` and `uname()` (the same
-  data saved in the backup `ident.txt`), with a Back button.
-* **INSTALL OPENENTUNE** — shown as coming soon; not implemented yet.
+* **SYSTEM INFO** — two pages: **STATUS** shows live per-core and overall CPU
+  usage, memory used/free/total, active/next boot slot and counter, and all
+  mounted persistent writable filesystems with used/free space (volatile
+  tmpfs/RAM mounts and read-only mounts are omitted); **IDENTITY** shows the
+  SPID fields, firmware versions (`13cymain_version.dat`, `j5_version.dat`,
+  `USRCONF` `NAV_APL_VERSION`) and `uname()` values matching `ident.txt`.
+* **UNINSTALL OPENENTUNE** / **INSTALL OPENENTUNE** — when
+  `/fs/sd0/p6/openentune` exists, slot 3 is the destructive **UNINSTALL
+  OPENENTUNE** action.  It requires the USB backup/log folder, asks for
+  confirmation, gracefully stops a running `openentuned` (or refuses if it
+  cannot stop), renames the directory before recursive deletion, and leaves
+  `/map`, `/prog1` and `/prog2` untouched.  When the payload directory is
+  absent, the grey **INSTALL OPENENTUNE** placeholder remains.
+* **BOOT SLOT** — shows ACTIVE, NEXT and COUNTER and provides TOGGLE NEXT,
+  BACK UP PROG1/PROG2, and RESTORE PASSIVE SLOT.  Every action requires a
+  writable USB backup folder and runs in the background with progress and a
+  BEGIN/RESULT entry in `logs/maintenance.log`.  Restore accepts either
+  slot's backup, checks size/CRC32 and root free space, stages to a temporary
+  file on the same filesystem, verifies it, and replaces only the passive
+  slot.  The active slot is never written and the boot record is not changed
+  by restore.
 * **REBOOT UNIT** — asks for confirmation, restores native touch/closes the
   menu, then runs `sync` + `/proc/boot/shutdown` to restart the unit.
 * **EXIT TO STOCK UI** — restores native touch and closes the overlay.
 
-The double-APPS OpenEntune selector has the same **SYSTEM INFO** screen and a
+The double-APPS OpenEntune selector has the same two-page **SYSTEM INFO**
+screen, a **BOOT SLOT** manager with the same helper-backed actions, and a
 **REBOOT UNIT** entry (with its own confirmation screen); confirmed reboot
 puts `openentuned` through its normal shutdown path before invoking
-`/proc/boot/shutdown`.
+`/proc/boot/shutdown`.  Uninstall is intentionally USB-menu-only because
+`openentuned` runs from the payload it would remove.  Boot-slot operations
+are blocked while a maintenance worker is running; double-APPS/HOME cannot
+dismiss the selector during an operation.
 
 If the menu is interrupted abnormally, rerun it (restores the previous
 snapshot before taking over again) or run `/fs/U0/entune-menu --restore` from
 UART to put back missing native touch entries from
 `/tmp/entune_menu_touch.bak`.  Menu logs are `/tmp/entune-menu.log`,
-`/tmp/entune-backup.log`, `/tmp/entune-backup.status`, and
-`/tmp/start_ssh.log`.
+`/tmp/entune-backup.log`, `/tmp/entune-backup.status`,
+`/tmp/entune-maint.log`, `/tmp/entune-maint.status`, and
+`/tmp/start_ssh.log`.  Persistent boot-slot/uninstall begin/result entries are
+appended to `/fs/U0/<Platform>_<serial>/logs/maintenance.log` with active/next/
+counter, source/destination paths, checksums and errors for UART recovery.
 
 ## 5. Persistent installation
 
@@ -308,8 +335,12 @@ fi
 
 The stock boot flow continues unchanged when the payload is absent.
 
-**Write only to `/prog1/secondary.ifs`, the active slot.  Keep
+**Manual flashing: write only to `/prog1/secondary.ifs`, the active slot.  Keep
 `/prog2/secondary.ifs` stock as the fallback.  Never patch both slots.**
+The menu's Boot Slot Manager can explicitly restore a chosen backup to the
+passive slot; when the unit is booted from `/prog1` that replaces the
+`/prog2` fallback, so only do it with a verified backup and a clear
+confirmation.
 
 Before writing, verify:
 
@@ -419,8 +450,9 @@ Consequences:
   unit boots normally first, preserve a copy of the new stock image, and only
   then rebuild and re-apply the hook if the patch applies cleanly to that
   version.
-* Never patch both `/prog1` and `/prog2`; keep a stock fallback slot at all
-  times.
+* Never manually patch both `/prog1` and `/prog2`; keep a stock fallback slot
+  at all times.  A deliberate Boot Slot Manager restore to the passive slot
+  replaces that fallback when booted from `/prog1`, so keep a verified backup.
 * Keep the persistent payload in `/fs/sd0/p6/openentune/`; a stock update may
   leave `p6` intact or may not — keep a copy of your payload/keys on `/map` or
   your host.

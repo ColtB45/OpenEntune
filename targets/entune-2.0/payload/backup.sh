@@ -7,7 +7,9 @@
 #   /fs/U0/<Platform code>_<serial>/
 #     ident.txt, ls.log, df.log, path.log, mounts.log, syspag.log,
 #     sloginfo.log, net_usb.log, ramfs.cpio, qspi_nor.dump, sd0.dump,
-#     pidin_runtime.log, done
+#     pidin_runtime.log, done, slot_backup.log,
+#     slots/prog1/{secondary.ifs,info.txt}, slots/prog2/{secondary.ifs,info.txt},
+#     logs/maintenance.log
 #
 # Differences from start.sh:
 #   - SSH/Android Auto are not started; the menu has its own Run action.
@@ -300,6 +302,29 @@ if test -s "$NOR" ;then
 		echo ""
 	} >> "$OUT/ident.txt" 2>&1
 fi
+
+# Save both boot-slot images (and manifests) through the shared helper so
+# the Boot Slot Manager can restore either backup to the passive slot.
+status "RUNNING|28|BACKING UP BOOT SLOTS|$OUT"
+BAKSECONDS=$((BAKSECONDS + SECONDS))
+SECONDS=0
+echo Backing up boot slots...
+if test -x "$ROOT/entune-bootslot" ;then
+	echo "=== prog1 ===" > "$OUT/slot_backup.log"
+	"$ROOT/entune-bootslot" backup prog1 "$ROOT" >> "$OUT/slot_backup.log" 2>&1
+	RC1=$?
+	echo "=== prog2 ===" >> "$OUT/slot_backup.log"
+	"$ROOT/entune-bootslot" backup prog2 "$ROOT" >> "$OUT/slot_backup.log" 2>&1
+	RC2=$?
+	if test "$RC1" != "0" -o "$RC2" != "0" ;then
+		echo "WARNING: boot-slot backup failed (status $RC1/$RC2)" >> "$OUT/ident.txt" 2>&1
+		FAILED=1
+	fi
+else
+	echo "WARNING: entune-bootslot not found; boot-slot images not saved" >> "$OUT/ident.txt" 2>&1
+fi
+echo Backing up boot slots took $SECONDS seconds... >> "$OUT/slot_backup.log" 2>&1
+echo Backing up boot slots took $SECONDS seconds...
 
 # Dumping eMMC
 status "RUNNING|32|DUMPING EMMC - ABOUT 15 MINUTES|$OUT"

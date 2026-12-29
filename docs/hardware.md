@@ -59,7 +59,7 @@ On the unit, keep command output compact and avoid commands that never return
 | Path | Medium | Purpose and policy |
 | :--- | :--- | :--- |
 | `/prog1/secondary.ifs` | Boot slot 1 | **Active boot image.**  OpenEntune hooks this image to run the persistent payload if present. |
-| `/prog2/secondary.ifs` | Boot slot 2 | **Stock fallback.**  Leave stock; never patch both slots. |
+| `/prog2/secondary.ifs` | Boot slot 2 | **Stock fallback.**  Leave stock manually; the Boot Slot Manager can restore a chosen backup to the passive slot with explicit confirmation. |
 | `/fs/sd0/p3`–`p5`, `p7` | Internal eMMC QNX6 | Stock system data.  Treat as read-only; do not store custom files on `p3`. |
 | `/fs/sd0/p6` | Internal eMMC QNX6 | Writable persistent partition.  OpenEntune payload lives in `/fs/sd0/p6/openentune/`. |
 | `/fs/sd0` stock files | Internal eMMC QNX6 | `USRCONF`, `start.sh`, `SPID_*`, `libacua.so`, etc.  Do not modify unauthorized stock files. |

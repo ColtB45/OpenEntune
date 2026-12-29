@@ -27,6 +27,8 @@
 #include <unistd.h>
 
 #include "acua_gotfix.h"
+#include "maintenance_log.h"
+#include "slot_maintenance.h"
 #include "openentune/Logging.h"
 
 #define BOOT_DATA_ID 100u
@@ -115,7 +117,13 @@ static void usage(FILE *out, const char *argv0)
             "  prog1           set next boot to /prog1 (0xaa)\n"
             "  prog2           set next boot to /prog2 (0x55)\n"
             "  set <prog1|prog2>  set next boot explicitly\n"
-            "  toggle          toggle persistent next-boot slot\n",
+            "  toggle          toggle persistent next-boot slot\n"
+            "  op-toggle <usb-root> [status-file]\n"
+            "                  logged toggle for the menus (requires USB drive)\n"
+            "  backup <prog1|prog2> <usb-root> [status-file]\n"
+            "                  back up one slot image to the USB backup folder\n"
+            "  restore <backup-slot> <target-slot> <usb-root> [status-file]\n"
+            "                  restore a slot backup to the passive slot\n",
             argv0);
 }
 
@@ -490,6 +498,96 @@ static int cmd_toggle(const struct boot_ops *ops)
     return 1;
 }
 
+/* Read active/next/counter for operation logs.  Missing pieces are returned
+ * as "unknown" so backup/restore can still run without libacua. */
+static void read_log_state(const struct boot_ops *ops, int have_ops,
+                           char *active, size_t activesz,
+                           char *next, size_t nextsz,
+                           unsigned *counter, int *have_counter)
+{
+    unsigned char buf[BOOT_DATA_SIZE];
+    unsigned char current = 0;
+
+    snprintf(active, activesz, "unknown");
+    snprintf(next, nextsz, "unknown");
+    *counter = 0;
+    *have_counter = 0;
+    if (read_current_side(&current) == 0) {
+        if (current == SIDE_PROG1 || current == SIDE_PROG2)
+            snprintf(active, activesz, "%s", side_name(current));
+    }
+    if (have_ops && read_boot_record(ops, buf) == 0) {
+        if (buf[OFF_BOOT_SIDE] == SIDE_PROG1 ||
+            buf[OFF_BOOT_SIDE] == SIDE_PROG2)
+            snprintf(next, nextsz, "%s", side_name(buf[OFF_BOOT_SIDE]));
+        *counter = buf[OFF_ERR_RESET_CNT];
+        *have_counter = 1;
+    }
+}
+
+static int cmd_op_toggle(const struct boot_ops *ops, const char *usb_root,
+                         const char *status_path)
+{
+    unsigned char buf[BOOT_DATA_SIZE];
+    unsigned char current = 0;
+    char folder[256], active[16], next[16], target[8], logline[600];
+    unsigned counter;
+
+    if (oe_backup_folder_ready(usb_root, folder, sizeof(folder)) != 0) {
+        oe_op_status_write(status_path, "FAIL", 0, "USB DRIVE REQUIRED",
+                           "INSERT A WRITABLE USB DRIVE");
+        return 1;
+    }
+    if (read_boot_record(ops, buf) != 0) {
+        oe_op_status_write(status_path, "FAIL", 0, "BOOT RECORD READ FAILED",
+                           "");
+        return 1;
+    }
+    if (buf[OFF_BOOT_SIDE] != SIDE_PROG1 &&
+        buf[OFF_BOOT_SIDE] != SIDE_PROG2) {
+        oe_op_status_write(status_path, "FAIL", 0, "INVALID NEXT BOOT SLOT",
+                           "");
+        return 1;
+    }
+    snprintf(next, sizeof(next), "%s", side_name(buf[OFF_BOOT_SIDE]));
+    snprintf(target, sizeof(target), "%s", strcmp(next, "prog1") == 0
+                                                     ? "prog2" : "prog1");
+    if (read_current_side(&current) == 0 &&
+        (current == SIDE_PROG1 || current == SIDE_PROG2)) {
+        snprintf(active, sizeof(active), "%s", side_name(current));
+    } else {
+        snprintf(active, sizeof(active), "unknown");
+    }
+    counter = buf[OFF_ERR_RESET_CNT];
+    snprintf(logline, sizeof(logline),
+             "MAINT BEGIN op=toggle active=%s next=%s counter=%u target=%s cmd=entune-bootslot op-toggle %s",
+             active, next, counter, target, usb_root);
+    if (oe_log_operation(usb_root, "%s", logline) != 0) {
+        oe_op_status_write(status_path, "FAIL", 0, "USB LOG WRITE FAILED",
+                           folder);
+        return 1;
+    }
+    buf[OFF_BOOT_SIDE] = strcmp(target, "prog1") == 0 ? SIDE_PROG1 : SIDE_PROG2;
+    buf[OFF_ERR_RESET_CNT] = 0;
+    buf[OFF_ROLLBACK_FLAG] = 1;
+    if (write_boot_record(ops, buf) != 0) {
+        snprintf(logline, sizeof(logline),
+                 "MAINT RESULT op=toggle status=FAIL active=%s next=%s counter=%u target=%s error=QSPI WRITE FAILED",
+                 active, next, counter, target);
+        oe_log_operation(usb_root, "%s", logline);
+        oe_op_status_write(status_path, "FAIL", 50, "BOOT RECORD WRITE FAILED",
+                           target);
+        return 1;
+    }
+    snprintf(logline, sizeof(logline),
+             "MAINT RESULT op=toggle status=OK active=%s next=%s counter=0 target=%s",
+             active, target, target);
+    oe_log_operation(usb_root, "%s", logline);
+    oe_op_status_write(status_path, "DONE", 100, "NEXT BOOT SLOT UPDATED",
+                       target);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     openentune_log_init(0);
@@ -512,6 +610,76 @@ int main(int argc, char **argv)
         return argc < 2 ? 2 : 0;
     }
     cmd = argv[1];
+
+    if (strcmp(cmd, "op-toggle") == 0) {
+        const char *status_path;
+        if (argc != 3 && argc != 4) {
+            fprintf(stderr,
+                    "entune-bootslot: op-toggle requires <usb-root> [status-file]\n");
+            return 2;
+        }
+        status_path = argc == 4 ? argv[3] : NULL;
+        if (boot_ops_open(&ops) != 0) {
+            oe_op_status_write(status_path, "FAIL", 0,
+                               "BOOT RECORD OPEN FAILED", "");
+            return 1;
+        }
+        return cmd_op_toggle(&ops, argv[2], status_path);
+    }
+
+    if (strcmp(cmd, "backup") == 0) {
+        const char *slot, *usb_root, *status_path;
+        char active[16], next[16];
+        unsigned counter = 0;
+        int have_counter = 0, have_ops;
+        if (argc != 4 && argc != 5) {
+            fprintf(stderr,
+                    "entune-bootslot: backup requires <prog1|prog2> <usb-root> [status-file]\n");
+            return 2;
+        }
+        slot = argv[2];
+        usb_root = argv[3];
+        status_path = argc == 5 ? argv[4] : NULL;
+        if (strcmp(slot, "prog1") != 0 && strcmp(slot, "prog2") != 0) {
+            fprintf(stderr, "entune-bootslot: backup slot must be prog1 or prog2\n");
+            return 2;
+        }
+        have_ops = (boot_ops_open(&ops) == 0);
+        read_log_state(&ops, have_ops, active, sizeof(active), next,
+                       sizeof(next), &counter, &have_counter);
+        return oe_slot_backup_run(slot, usb_root, status_path, active, next,
+                                  counter, have_counter);
+    }
+
+    if (strcmp(cmd, "restore") == 0) {
+        const char *backup_slot, *target_slot, *usb_root, *status_path;
+        char active[16], next[16];
+        unsigned counter = 0;
+        int have_counter = 0, have_ops;
+        if (argc != 5 && argc != 6) {
+            fprintf(stderr,
+                    "entune-bootslot: restore requires <backup-slot> <target-slot> <usb-root> [status-file]\n");
+            return 2;
+        }
+        backup_slot = argv[2];
+        target_slot = argv[3];
+        usb_root = argv[4];
+        status_path = argc == 6 ? argv[5] : NULL;
+        if ((strcmp(backup_slot, "prog1") != 0 &&
+             strcmp(backup_slot, "prog2") != 0) ||
+            (strcmp(target_slot, "prog1") != 0 &&
+             strcmp(target_slot, "prog2") != 0)) {
+            fprintf(stderr,
+                    "entune-bootslot: restore slots must be prog1 or prog2\n");
+            return 2;
+        }
+        have_ops = (boot_ops_open(&ops) == 0);
+        read_log_state(&ops, have_ops, active, sizeof(active), next,
+                       sizeof(next), &counter, &have_counter);
+        return oe_slot_restore_run(backup_slot, target_slot, usb_root,
+                                   status_path, active, next, counter,
+                                   have_counter);
+    }
 
     if (strcmp(cmd, "prog1") == 0 || strcmp(cmd, "prog2") == 0) {
         /* handled after bootstrap; still validate argument count */

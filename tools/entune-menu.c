@@ -47,6 +47,11 @@
 
 #include "acua_gotfix.h"
 #include "system_info.h"
+#include "system_status.h"
+#include "boot_slot_info.h"
+#include "maintenance_log.h"
+#include "slot_backup.h"
+#include "oe_font.h"
 #include "openentune/Logging.h"
 
 #define OFF_GETPNO      0x6a584u
@@ -78,6 +83,9 @@
 #define BACKUP_LOG      "/tmp/entune-backup.log"
 #define OPENENTUNE_LOG  "/tmp/openentuned.log"
 #define START_SSH_LOG   "/tmp/start_ssh.log"
+#define MAINT_STATUS    "/tmp/entune-maint.status"
+#define MAINT_LOG       "/tmp/entune-maint.log"
+#define STORAGE_ROWS    8
 
 /* ---- logging --------------------------------------------------------- */
 
@@ -573,65 +581,6 @@ static int acua_init(int want, int restore_only)
 
 /* ---- Screen / UI ---------------------------------------------------- */
 
-static const char FONT_CHARS[] =
-    " !#%()*+,-./0123456789:=?ABCDEFGHIJKLMNOPQRSTUVWXYZ[]_";
-static const unsigned char FONT_DATA[][5] = {
-    {0x00,0x00,0x00,0x00,0x00}, /*   */
-    {0x00,0x00,0x5F,0x00,0x00}, /* ! */
-    {0x14,0x7F,0x14,0x7F,0x14}, /* # */
-    {0x23,0x13,0x08,0x64,0x62}, /* % */
-    {0x00,0x1C,0x22,0x41,0x00}, /* ( */
-    {0x00,0x41,0x22,0x1C,0x00}, /* ) */
-    {0x14,0x08,0x3E,0x08,0x14}, /* * */
-    {0x08,0x08,0x3E,0x08,0x08}, /* + */
-    {0x00,0x50,0x30,0x00,0x00}, /* , */
-    {0x08,0x08,0x08,0x08,0x08}, /* - */
-    {0x00,0x60,0x60,0x00,0x00}, /* . */
-    {0x20,0x10,0x08,0x04,0x02}, /* / */
-    {0x3E,0x51,0x49,0x45,0x3E}, /* 0 */
-    {0x00,0x42,0x7F,0x40,0x00}, /* 1 */
-    {0x42,0x61,0x51,0x49,0x46}, /* 2 */
-    {0x21,0x41,0x45,0x4B,0x31}, /* 3 */
-    {0x18,0x14,0x12,0x7F,0x10}, /* 4 */
-    {0x27,0x45,0x45,0x45,0x39}, /* 5 */
-    {0x3C,0x4A,0x49,0x49,0x30}, /* 6 */
-    {0x01,0x71,0x09,0x05,0x03}, /* 7 */
-    {0x36,0x49,0x49,0x49,0x36}, /* 8 */
-    {0x06,0x49,0x49,0x29,0x1E}, /* 9 */
-    {0x00,0x36,0x36,0x00,0x00}, /* : */
-    {0x14,0x14,0x14,0x14,0x14}, /* = */
-    {0x02,0x01,0x51,0x09,0x06}, /* ? */
-    {0x7E,0x11,0x11,0x11,0x7E}, /* A */
-    {0x7F,0x49,0x49,0x49,0x36}, /* B */
-    {0x3E,0x41,0x41,0x41,0x22}, /* C */
-    {0x7F,0x41,0x41,0x22,0x1C}, /* D */
-    {0x7F,0x49,0x49,0x49,0x41}, /* E */
-    {0x7F,0x09,0x09,0x09,0x01}, /* F */
-    {0x3E,0x41,0x49,0x49,0x7A}, /* G */
-    {0x7F,0x08,0x08,0x08,0x7F}, /* H */
-    {0x00,0x41,0x7F,0x41,0x00}, /* I */
-    {0x20,0x40,0x41,0x3F,0x01}, /* J */
-    {0x7F,0x08,0x14,0x22,0x41}, /* K */
-    {0x7F,0x40,0x40,0x40,0x40}, /* L */
-    {0x7F,0x02,0x0C,0x02,0x7F}, /* M */
-    {0x7F,0x04,0x08,0x10,0x7F}, /* N */
-    {0x3E,0x41,0x41,0x41,0x3E}, /* O */
-    {0x7F,0x09,0x09,0x09,0x06}, /* P */
-    {0x3E,0x41,0x51,0x21,0x5E}, /* Q */
-    {0x7F,0x09,0x19,0x29,0x46}, /* R */
-    {0x46,0x49,0x49,0x49,0x31}, /* S */
-    {0x01,0x01,0x7F,0x01,0x01}, /* T */
-    {0x3F,0x40,0x40,0x40,0x3F}, /* U */
-    {0x1F,0x20,0x40,0x20,0x1F}, /* V */
-    {0x7F,0x20,0x18,0x20,0x7F}, /* W */
-    {0x63,0x14,0x08,0x14,0x63}, /* X */
-    {0x07,0x08,0x70,0x08,0x07}, /* Y */
-    {0x61,0x51,0x49,0x45,0x43}, /* Z */
-    {0x00,0x7F,0x41,0x41,0x00}, /* [ */
-    {0x00,0x41,0x41,0x7F,0x00}, /* ] */
-    {0x40,0x40,0x40,0x40,0x40}, /* _ */
-};
-
 typedef struct {
     unsigned char *pixels;
     int stride;
@@ -669,27 +618,23 @@ static void fill_rect(canvas_t *cv, int x, int y, int w, int h,
 
 static int text_width(const char *s, int sc)
 {
-    return (int)strlen(s) * 6 * sc;
+    return (int)strlen(s) * OE_FONT_ADVANCE * sc;
 }
 
 static void draw_text(canvas_t *cv, int x, int y, int sc, const char *s,
                       unsigned int color)
 {
     for (; *s; s++) {
-        char c = *s;
-        const char *f;
-        int idx, col, row;
-        if (c >= 'a' && c <= 'z') c = (char)(c - 'a' + 'A');
-        f = strchr(FONT_CHARS, c);
-        idx = f ? (int)(f - FONT_CHARS) : 0;
+        const unsigned char *g = oe_font_glyph(*s, 1);
+        int col, row;
         for (col = 0; col < 5; col++) {
-            unsigned char bits = FONT_DATA[idx][col];
-            for (row = 0; row < 7; row++) {
+            unsigned char bits = g[col];
+            for (row = 0; row < OE_FONT_HEIGHT; row++) {
                 if (bits & (1 << row))
                     fill_rect(cv, x + col * sc, y + row * sc, sc, sc, color);
             }
         }
-        x += 6 * sc;
+        x += OE_FONT_ADVANCE * sc;
     }
 }
 
@@ -768,7 +713,13 @@ enum {
     SCR_BACKUP,
     SCR_BACKUP_RESULT,
     SCR_SYSTEM_INFO,
-    SCR_MESSAGE
+    SCR_MESSAGE,
+    SCR_CONFIRM_BOOT,
+    SCR_CONFIRM_UNINSTALL,
+    SCR_BOOT_MANAGER,
+    SCR_BOOT_RESTORE_SELECT,
+    SCR_MAINT_PROGRESS,
+    SCR_MAINT_RESULT
 };
 
 enum {
@@ -779,12 +730,26 @@ enum {
     BTN_MAIN_INSTALL = 103,
     BTN_MAIN_REBOOT = 104,
     BTN_MAIN_EXIT = 105,
+    BTN_MAIN_BOOT = 106,
     BTN_CONFIRM_START = 200,
     BTN_CONFIRM_CANCEL = 201,
     BTN_MSG_OK = 300,
     BTN_RESULT_BACK = 400,
     BTN_RESULT_SHUTDOWN = 401,
-    BTN_INFO_BACK = 500
+    BTN_INFO_BACK = 500,
+    BTN_INFO_STATUS = 501,
+    BTN_INFO_IDENTITY = 502,
+    BTN_INFO_STORE_PREV = 503,
+    BTN_INFO_STORE_NEXT = 504,
+    BTN_BOOT_TOGGLE = 600,
+    BTN_BOOT_BACKUP1 = 601,
+    BTN_BOOT_BACKUP2 = 602,
+    BTN_BOOT_RESTORE = 603,
+    BTN_BOOT_BACK = 604,
+    BTN_BOOT_RBACK = 605,
+    BTN_BOOT_BRESTORE1 = 606,
+    BTN_BOOT_BRESTORE2 = 607,
+    BTN_MAINT_RESULT_OK = 700
 };
 
 static void draw_button(canvas_t *cv, int x, int y, int w, int h,
@@ -843,6 +808,39 @@ static int g_reboot_requested;
 static int g_cleaned;
 static int g_exit_code;
 static struct oe_system_info g_sysinfo;
+static int g_have_p6_payload;
+
+/* System Info live page */
+static int g_info_page; /* 0 = status, 1 = identity */
+static int g_storage_page;
+static struct oe_cpu_state g_cpu_state;
+static int g_cpu_open;
+static struct oe_cpu_sample g_cpu_sample;
+static struct oe_mem_sample g_mem_sample;
+static struct oe_storage_sample g_storage_sample;
+static long g_last_live_ms;
+
+/* Boot slot / maintenance */
+static char g_helper[320];
+static struct oe_boot_slot_info g_boot_info;
+static int g_boot_loaded;
+static int g_confirm_kind; /* 1 toggle, 2 backup, 3 restore, 4 uninstall */
+static int g_confirm_slot; /* 1 or 2 */
+static int g_confirm_return = SCR_MAIN;
+static char g_cf_title[96], g_cf_sub[128], g_cf_l1[320], g_cf_l2[400];
+static char g_cf_l3[320], g_cf_l4[320], g_cf_start[24];
+static unsigned int g_cf_accent;
+static int g_maint_child = -1;
+static int g_maint_op; /* 1 toggle, 2 backup, 3 restore, 4 uninstall */
+static long g_maint_start_ms;
+static int g_maint_pct;
+static char g_maint_msg[160];
+static char g_maint_detail[256];
+static char g_maint_state[16];
+static char g_maint_result_state[16];
+static char g_maint_result_msg[160];
+static char g_maint_result_detail[256];
+static char g_maint_result_op[16];
 
 /* ---- SPID identity (for backup destination display) ------------- */
 
@@ -858,68 +856,9 @@ static int file_exists(const char *path)
     return stat(path, &st) == 0;
 }
 
-static int read_spid_field(const char *path, long off, int len,
-                           char *out, size_t outsz)
-{
-    FILE *f = fopen(path, "rb");
-    unsigned char raw[64];
-    int n, i;
-    if (!f) return -1;
-    if (fseek(f, off, SEEK_SET) != 0 || len > (int)sizeof(raw)) {
-        fclose(f);
-        return -1;
-    }
-    n = (int)fread(raw, 1, (size_t)len, f);
-    fclose(f);
-    if (n <= 0) return -1;
-    for (i = 0; i < n; i++) {
-        if (raw[i] < 32 || raw[i] >= 127) break;
-        if ((size_t)i + 1 >= outsz) break;
-        out[i] = (char)raw[i];
-    }
-    out[i] = '\0';
-    return 0;
-}
-
-static void safe_name(const char *in, char *out, size_t outsz)
-{
-    size_t j = 0;
-    for (; *in && j + 1 < outsz; in++) {
-        char c = *in;
-        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
-            (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-')
-            out[j++] = c;
-    }
-    out[j] = '\0';
-}
-
 static int compute_backup_out(char *out, size_t outsz)
 {
-    const char *srid = NULL;
-    char mainp[256], serp[256];
-    char dist[32], plat[32], serial[32], psafe[64], ssafe[64];
-
-    if (file_exists("/fs/sd0/p3/sys/srid/SPID_0120"))
-        srid = "/fs/sd0/p3/sys/srid";
-    else if (file_exists("/fs/backup/SPID_0120"))
-        srid = "/fs/backup";
-    else
-        srid = "/fs/sd0/p3/sys/srid";
-
-    snprintf(mainp, sizeof(mainp), "%s/SPID_0120", srid);
-    snprintf(serp, sizeof(serp), "%s/SPID_0092", srid);
-    dist[0] = plat[0] = serial[0] = '\0';
-    read_spid_field(mainp, 24, 11, dist, sizeof(dist));
-    read_spid_field(mainp, 193, 13, plat, sizeof(plat));
-    read_spid_field(serp, 24, 16, serial, sizeof(serial));
-    if (!plat[0] || !strcmp(plat, "BAD")) strcpy(plat, "UNKNOWN");
-    if (!serial[0] || !strcmp(serial, "BAD")) strcpy(serial, "UNKNOWN");
-    safe_name(plat, psafe, sizeof(psafe));
-    safe_name(serial, ssafe, sizeof(ssafe));
-    if (!psafe[0]) strcpy(psafe, "UNKNOWN");
-    if (!ssafe[0]) strcpy(ssafe, "UNKNOWN");
-    snprintf(out, outsz, "%s/%s_%s", g_root, psafe, ssafe);
-    return 0;
+    return oe_backup_folder(g_root, out, outsz);
 }
 
 /* ---- backup status handling ----------------------------------------- */
@@ -1030,6 +969,603 @@ static int find_process(const char *needle)
     }
     pclose(f);
     return found;
+}
+
+static int is_dir_path(const char *path)
+{
+    struct stat st;
+    return stat(path, &st) == 0 && S_ISDIR(st.st_mode);
+}
+
+static void refresh_p6_payload(void)
+{
+    g_have_p6_payload = is_dir_path("/fs/sd0/p6/openentune");
+}
+
+static int resolve_helper(void)
+{
+    if (g_helper[0] && access(g_helper, X_OK) == 0) return 0;
+    if (oe_find_bootslot_helper(g_root, g_helper, sizeof(g_helper)) == 0)
+        return 0;
+    g_helper[0] = '\0';
+    return -1;
+}
+
+static int reload_boot_info(void)
+{
+    memset(&g_boot_info, 0, sizeof(g_boot_info));
+    g_boot_loaded = 0;
+    if (resolve_helper() != 0) return -1;
+    if (oe_boot_slot_query(g_helper, &g_boot_info) == 0)
+        g_boot_loaded = 1;
+    return g_boot_loaded ? 0 : -1;
+}
+
+static void live_close(void)
+{
+    if (g_cpu_open) oe_cpu_state_close(&g_cpu_state);
+    g_cpu_open = 0;
+}
+
+static void live_enter(void)
+{
+    int i;
+    live_close();
+    memset(&g_cpu_sample, 0, sizeof(g_cpu_sample));
+    for (i = 0; i < OE_MAX_CPUS; i++) g_cpu_sample.core[i] = -1;
+    memset(&g_mem_sample, 0, sizeof(g_mem_sample));
+    memset(&g_storage_sample, 0, sizeof(g_storage_sample));
+    g_storage_page = 0;
+    g_cpu_open = (oe_cpu_state_init(&g_cpu_state) == 0);
+    g_cpu_sample.ncpu = g_cpu_open ? g_cpu_state.ncpu : 1;
+    if (g_cpu_sample.ncpu < 1) g_cpu_sample.ncpu = 1;
+    oe_read_memory(&g_mem_sample);
+    oe_read_storage(&g_storage_sample);
+    g_last_live_ms = now_ms();
+}
+
+static int live_tick(long now)
+{
+    int i;
+    if (now - g_last_live_ms < 1000) return 0;
+    if (g_cpu_open) {
+        struct oe_cpu_sample s;
+        if (oe_cpu_sample(&g_cpu_state, &s) == 0) g_cpu_sample = s;
+    } else {
+        memset(&g_cpu_sample, 0, sizeof(g_cpu_sample));
+        for (i = 0; i < OE_MAX_CPUS; i++) g_cpu_sample.core[i] = -1;
+    }
+    oe_read_memory(&g_mem_sample);
+    oe_read_storage(&g_storage_sample);
+    if (g_storage_page * STORAGE_ROWS >= g_storage_sample.count)
+        g_storage_page = 0;
+    g_last_live_ms = now;
+    return 1;
+}
+
+static void maint_status_write(const char *state, int pct, const char *msg,
+                               const char *detail)
+{
+    char tmp[128];
+    FILE *f;
+    if (pct < 0) pct = 0;
+    if (pct > 100) pct = 100;
+    snprintf(tmp, sizeof(tmp), "%s.tmp", MAINT_STATUS);
+    f = fopen(tmp, "w");
+    if (!f) return;
+    fprintf(f, "%s|%d|%s|%s\n", state ? state : "RUNNING", pct,
+            msg ? msg : "", detail ? detail : "");
+    fflush(f);
+    fclose(f);
+    rename(tmp, MAINT_STATUS);
+}
+
+static int read_status_path(const char *path, char *state, size_t statesz,
+                            int *pct, char *msg, size_t msgsz,
+                            char *out, size_t outsz)
+{
+    FILE *f = fopen(path, "r");
+    char line[512];
+    int ok = -1;
+    if (!f) return -1;
+    if (fgets(line, sizeof(line), f))
+        ok = split_status(line, state, statesz, pct, msg, msgsz, out, outsz);
+    fclose(f);
+    return ok;
+}
+
+static int usb_ready_or_message(int return_screen)
+{
+    if (oe_backup_folder_ready(g_root, g_backup_out,
+                               sizeof(g_backup_out)) == 0)
+        return 1;
+    set_message("USB DRIVE REQUIRED",
+                "INSERT A WRITABLE USB FLASH DRIVE.",
+                "BOOT SLOT AND UNINSTALL CHANGES REQUIRE THE BACKUP FOLDER.",
+                return_screen);
+    return 0;
+}
+
+static pid_t find_process_pid(const char *needle)
+{
+    FILE *f = popen("pidin ar 2>/dev/null", "r");
+    char line[512];
+    pid_t found = -1;
+    if (!f) return -1;
+    while (fgets(line, sizeof(line), f)) {
+        char *end = NULL;
+        long pid;
+        if (!strstr(line, needle)) continue;
+        pid = strtol(line, &end, 10);
+        if (end != line && pid > 0) {
+            found = (pid_t)pid;
+            break;
+        }
+    }
+    pclose(f);
+    return found;
+}
+
+static int process_alive(pid_t pid)
+{
+    if (pid <= 0) return 0;
+    if (kill(pid, 0) == 0) return 1;
+    return errno == EPERM;
+}
+
+static void count_tree(const char *path, unsigned long *entries,
+                       unsigned long *bytes)
+{
+    struct stat st;
+    DIR *d;
+    struct dirent *de;
+    if (lstat(path, &st) != 0) return;
+    (*entries)++;
+    if (S_ISDIR(st.st_mode)) {
+        d = opendir(path);
+        if (!d) return;
+        while ((de = readdir(d)) != NULL) {
+            char child[640];
+            if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, ".."))
+                continue;
+            if (snprintf(child, sizeof(child), "%s/%s", path, de->d_name) >=
+                (int)sizeof(child))
+                continue;
+            count_tree(child, entries, bytes);
+        }
+        closedir(d);
+    } else if (S_ISREG(st.st_mode)) {
+        (*bytes) += (unsigned long)st.st_size;
+    }
+}
+
+static int delete_tree(const char *path, unsigned long total,
+                       unsigned long *done, const char *status_path,
+                       char *err, size_t errsz, long *last_update)
+{
+    struct stat st;
+    if (lstat(path, &st) != 0) {
+        snprintf(err, errsz, "CANNOT STAT REMOVAL PATH");
+        return -1;
+    }
+    if (S_ISDIR(st.st_mode)) {
+        DIR *d = opendir(path);
+        struct dirent *de;
+        if (!d) {
+            snprintf(err, errsz, "CANNOT OPEN DIRECTORY");
+            return -1;
+        }
+        while ((de = readdir(d)) != NULL) {
+            char child[640];
+            if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, ".."))
+                continue;
+            if (snprintf(child, sizeof(child), "%s/%s", path, de->d_name) >=
+                (int)sizeof(child)) {
+                closedir(d);
+                snprintf(err, errsz, "PATH TOO LONG");
+                return -1;
+            }
+            if (delete_tree(child, total, done, status_path, err, errsz,
+                            last_update) != 0) {
+                closedir(d);
+                return -1;
+            }
+        }
+        closedir(d);
+        if (rmdir(path) != 0) {
+            snprintf(err, errsz, "REMOVE DIRECTORY FAILED");
+            return -1;
+        }
+    } else {
+        if (unlink(path) != 0) {
+            snprintf(err, errsz, "REMOVE FILE FAILED");
+            return -1;
+        }
+    }
+    (*done)++;
+    {
+        long now = now_ms();
+        if (total == 0 || *done == total || now - *last_update >= 250) {
+            int pct = total ? (int)((*done * 100UL) / total) : 99;
+            maint_status_write("RUNNING", pct < 99 ? pct : 99,
+                               "REMOVING OPENENTUNE FILES",
+                               "/FS/SD0/P6/OPENENTUNE");
+            *last_update = now;
+        }
+    }
+    return 0;
+}
+
+static void log_counter_buf(unsigned counter, int have, char *out,
+                            size_t outsz)
+{
+    if (have) snprintf(out, outsz, "%u", counter);
+    else snprintf(out, outsz, "unknown");
+}
+
+/* Runs in the forked uninstall worker. */
+static void uninstall_worker(void)
+{
+    const char *src = "/fs/sd0/p6/openentune";
+    const char *tmp = "/fs/sd0/p6/openentune.removing";
+    char folder[256], active[16] = "unknown", next[16] = "unknown";
+    char countbuf[32] = "unknown", logline[1024], err[128];
+    unsigned long entries = 0, bytes = 0, done = 0;
+    long last_update = 0;
+    int have_boot = 0;
+    pid_t pid;
+
+    setsid();
+    if (oe_backup_folder_ready(g_root, folder, sizeof(folder)) != 0) {
+        maint_status_write("FAIL", 0, "USB DRIVE REQUIRED",
+                           "INSERT A WRITABLE USB DRIVE");
+        _exit(1);
+    }
+    {
+        struct oe_boot_slot_info bi;
+        if (resolve_helper() == 0 &&
+            oe_boot_slot_query(g_helper, &bi) == 0) {
+            if (bi.active_known)
+                snprintf(active, sizeof(active), "%s", bi.active);
+            if (bi.next_known)
+                snprintf(next, sizeof(next), "%s", bi.next);
+            log_counter_buf(bi.counter, 1, countbuf, sizeof(countbuf));
+            have_boot = 1;
+        }
+    }
+    (void)have_boot;
+    snprintf(logline, sizeof(logline),
+             "MAINT BEGIN op=uninstall active=%s next=%s counter=%s path=%s cmd=uninstall-openentune",
+             active, next, countbuf, src);
+    if (oe_log_operation(g_root, "%s", logline) != 0) {
+        maint_status_write("FAIL", 0, "USB LOG WRITE FAILED", folder);
+        _exit(1);
+    }
+
+#define UNINSTALL_FAIL(msg_)                                                   \
+    do {                                                                       \
+        snprintf(err, sizeof(err), "%s", msg_);                                \
+        snprintf(logline, sizeof(logline),                                     \
+                 "MAINT RESULT op=uninstall status=FAIL active=%s next=%s counter=%s path=%s error=%s", \
+                 active, next, countbuf, src, err);                            \
+        oe_log_operation(g_root, "%s", logline);                               \
+        maint_status_write("FAIL", 30, err, src);                              \
+        _exit(1);                                                              \
+    } while (0)
+
+    if (!is_dir_path(src)) UNINSTALL_FAIL("NOT INSTALLED");
+    pid = find_process_pid("openentuned");
+    if (pid > 0) {
+        int i;
+        maint_status_write("RUNNING", 3, "STOPPING OPENENTUNED", "PLEASE WAIT");
+        kill(pid, SIGTERM);
+        for (i = 0; i < 50; i++) {
+            if (!process_alive(pid)) break;
+            usleep(100000);
+        }
+        if (process_alive(pid)) UNINSTALL_FAIL("STOP OPENENTUNED FIRST");
+    }
+    maint_status_write("RUNNING", 5, "PREPARING REMOVAL", src);
+    unlink(tmp);
+    if (rename(src, tmp) != 0) UNINSTALL_FAIL("RENAME PAYLOAD FAILED");
+    count_tree(tmp, &entries, &bytes);
+    if (delete_tree(tmp, entries, &done, MAINT_STATUS, err, sizeof(err),
+                    &last_update) != 0)
+        UNINSTALL_FAIL("REMOVE FILES FAILED");
+    if (is_dir_path(tmp) || is_dir_path(src))
+        UNINSTALL_FAIL("PAYLOAD DIRECTORY STILL PRESENT");
+    snprintf(logline, sizeof(logline),
+             "MAINT RESULT op=uninstall status=OK active=%s next=%s counter=%s path=%s removed_entries=%lu removed_bytes=%lu remains=/map,/prog1,/prog2,boot-hook",
+             active, next, countbuf, src, entries, bytes);
+    oe_log_operation(g_root, "%s", logline);
+    maint_status_write("DONE", 100, "OPENENTUNE UNINSTALLED",
+                       "/FS/SD0/P6/OPENENTUNE REMOVED");
+    _exit(0);
+#undef UNINSTALL_FAIL
+}
+
+static int spawn_maint_helper(char *const argv[], const char *logpath)
+{
+    pid_t pid = fork();
+    if (pid < 0) return -1;
+    if (pid == 0) {
+        int fd;
+        setsid();
+        fd = open(logpath, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        if (fd >= 0) {
+            dup2(fd, STDOUT_FILENO);
+            dup2(fd, STDERR_FILENO);
+            if (fd > 2) close(fd);
+        }
+        fd = open("/dev/null", O_RDONLY);
+        if (fd >= 0) {
+            dup2(fd, STDIN_FILENO);
+            if (fd > 2) close(fd);
+        }
+        execv(argv[0], argv);
+        _exit(127);
+    }
+    return (int)pid;
+}
+
+static void open_boot_manager(void)
+{
+    reload_boot_info();
+    g_screen = SCR_BOOT_MANAGER;
+}
+
+static void open_confirm_boot(int kind, int slot)
+{
+    char src[400], info[400], dest[64];
+    int passive_slot;
+
+    g_confirm_kind = kind;
+    g_confirm_slot = slot;
+    g_confirm_return = SCR_BOOT_MANAGER;
+    g_cf_l1[0] = g_cf_l2[0] = g_cf_l3[0] = g_cf_l4[0] = '\0';
+    if (kind == 1) {
+        const char *next = g_boot_info.next_known ? g_boot_info.next : NULL;
+        const char *target = next ? (!strcmp(next, "prog1") ? "prog2" : "prog1")
+                                  : NULL;
+        if (!target) {
+            set_message("BOOT SLOT UNAVAILABLE", "NEXT BOOT SLOT IS UNKNOWN.",
+                        "CHECK THE BOOT RECORD BEFORE CHANGING IT.",
+                        SCR_BOOT_MANAGER);
+            return;
+        }
+        snprintf(g_cf_title, sizeof(g_cf_title), "TOGGLE NEXT BOOT SLOT?");
+        snprintf(g_cf_sub, sizeof(g_cf_sub), "REBOOT LATER TO USE THE NEW SLOT");
+        g_cf_accent = rgb(90, 68, 18);
+        snprintf(g_cf_start, sizeof(g_cf_start), "TOGGLE");
+        snprintf(g_cf_l1, sizeof(g_cf_l1), "CURRENT NEXT: %s",
+                 g_boot_info.next_known ? g_boot_info.next : "UNKNOWN");
+        snprintf(g_cf_l2, sizeof(g_cf_l2), "NEW NEXT: %s", target);
+        if (!strcmp(target, "prog2"))
+            snprintf(g_cf_l3, sizeof(g_cf_l3),
+                     "PROG2 MAY BE STOCK AND NOT RUN OPENENTUNE.");
+        else
+            snprintf(g_cf_l3, sizeof(g_cf_l3),
+                     "PROG1 BOOTS OPENENTUNE WHEN ITS HOOK IS PRESENT.");
+        snprintf(g_cf_l4, sizeof(g_cf_l4),
+                 "QSPI COMMIT TAKES A FEW SECONDS.");
+        g_screen = SCR_CONFIRM_BOOT;
+        return;
+    }
+    if (kind == 2) {
+        if (oe_slot_backup_paths(g_root, slot == 1 ? "prog1" : "prog2",
+                                 src, sizeof(src), info, sizeof(info)) != 0) {
+            set_message("USB DRIVE REQUIRED", "CANNOT RESOLVE BACKUP FOLDER.",
+                        "INSERT A WRITABLE USB DRIVE.", SCR_BOOT_MANAGER);
+            return;
+        }
+        snprintf(g_cf_title, sizeof(g_cf_title), "BACK UP %s SLOT?",
+                 slot == 1 ? "PROG1" : "PROG2");
+        snprintf(g_cf_sub, sizeof(g_cf_sub),
+                 "WRITES TO THE USB BACKUP FOLDER");
+        g_cf_accent = rgb(28, 68, 112);
+        snprintf(g_cf_start, sizeof(g_cf_start), "BACK UP");
+        snprintf(g_cf_l1, sizeof(g_cf_l1), "SOURCE: /PROG%d/SECONDARY.IFS",
+                 slot);
+        snprintf(g_cf_l2, sizeof(g_cf_l2), "DEST: %s", src);
+        snprintf(g_cf_l3, sizeof(g_cf_l3),
+                 "COPY IS CHECKSUMMED BEFORE BACKUP FINISHES.");
+        snprintf(g_cf_l4, sizeof(g_cf_l4),
+                 "DO NOT UNPLUG USB DURING COPY.");
+        g_screen = SCR_CONFIRM_BOOT;
+        return;
+    }
+    if (kind == 3) {
+        const char *active = g_boot_info.active_known ? g_boot_info.active : NULL;
+        if (!active) {
+            set_message("ACTIVE SLOT UNKNOWN",
+                        "CANNOT DETERMINE WHICH SLOT IS PASSIVE.",
+                        "NO PASSIVE SLOT WRITE WILL BE ATTEMPTED.",
+                        SCR_BOOT_MANAGER);
+            return;
+        }
+        passive_slot = strcmp(active, "prog1") == 0 ? 2 : 1;
+        if (oe_slot_backup_paths(g_root, slot == 1 ? "prog1" : "prog2",
+                                 src, sizeof(src), info, sizeof(info)) != 0) {
+            set_message("USB DRIVE REQUIRED", "CANNOT RESOLVE BACKUP FOLDER.",
+                        "INSERT A WRITABLE USB DRIVE.", SCR_BOOT_MANAGER);
+            return;
+        }
+        snprintf(dest, sizeof(dest), "/PROG%d/SECONDARY.IFS", passive_slot);
+        snprintf(g_cf_title, sizeof(g_cf_title), "RESTORE %s BACKUP?",
+                 slot == 1 ? "PROG1" : "PROG2");
+        snprintf(g_cf_sub, sizeof(g_cf_sub),
+                 "OVERWRITES THE PASSIVE BOOT SLOT");
+        g_cf_accent = rgb(90, 68, 18);
+        snprintf(g_cf_start, sizeof(g_cf_start), "RESTORE");
+        snprintf(g_cf_l1, sizeof(g_cf_l1), "SOURCE: %s", src);
+        snprintf(g_cf_l2, sizeof(g_cf_l2), "DEST: %s", dest);
+        snprintf(g_cf_l3, sizeof(g_cf_l3),
+                 "CHECKSUM IS VERIFIED BEFORE REPLACING PASSIVE.");
+        snprintf(g_cf_l4, sizeof(g_cf_l4),
+                 "DO NOT POWER OFF DURING RESTORE.");
+        g_confirm_slot = slot;
+        g_screen = SCR_CONFIRM_BOOT;
+        return;
+    }
+}
+
+static void open_uninstall_confirm(void)
+{
+    g_confirm_kind = 4;
+    g_confirm_return = SCR_MAIN;
+    snprintf(g_cf_title, sizeof(g_cf_title), "UNINSTALL OPENENTUNE?");
+    snprintf(g_cf_sub, sizeof(g_cf_sub), "REMOVES THE PERSISTENT PAYLOAD");
+    g_cf_accent = rgb(100, 36, 36);
+    snprintf(g_cf_start, sizeof(g_cf_start), "UNINSTALL");
+    snprintf(g_cf_l1, sizeof(g_cf_l1), "REMOVES /FS/SD0/P6/OPENENTUNE");
+    snprintf(g_cf_l2, sizeof(g_cf_l2),
+             "LEAVES /MAP, /PROG1 AND /PROG2 UNTOUCHED.");
+    snprintf(g_cf_l3, sizeof(g_cf_l3),
+             "BOOT HOOK REMAINS BUT BECOMES INERT.");
+    snprintf(g_cf_l4, sizeof(g_cf_l4), "THIS CANNOT BE UNDONE.");
+    g_screen = SCR_CONFIRM_UNINSTALL;
+}
+
+static void start_boot_action(void)
+{
+    char *argv[8];
+    char slotbuf[8], targetbuf[8];
+    int pid;
+
+    if (!usb_ready_or_message(SCR_BOOT_MANAGER)) return;
+    if (resolve_helper() != 0) {
+        set_message("HELPER NOT FOUND",
+                    "ENTUNE-BOOTSLOT WAS NOT FOUND.",
+                    "INSTALL THE PAYLOAD OR RUN FROM A COMPLETE USB DRIVE.",
+                    SCR_BOOT_MANAGER);
+        return;
+    }
+    unlink(MAINT_STATUS);
+    snprintf(g_maint_msg, sizeof(g_maint_msg), "STARTING OPERATION...");
+    g_maint_detail[0] = '\0';
+    g_maint_pct = 0;
+    g_maint_state[0] = '\0';
+    g_maint_start_ms = now_ms();
+    g_maint_op = g_confirm_kind;
+    if (g_confirm_kind == 1) {
+        snprintf(g_maint_result_op, sizeof(g_maint_result_op), "toggle");
+        argv[0] = g_helper; argv[1] = "op-toggle"; argv[2] = g_root;
+        argv[3] = MAINT_STATUS; argv[4] = NULL;
+    } else if (g_confirm_kind == 2) {
+        snprintf(g_maint_result_op, sizeof(g_maint_result_op), "backup");
+        snprintf(slotbuf, sizeof(slotbuf), "prog%d", g_confirm_slot);
+        argv[0] = g_helper; argv[1] = "backup"; argv[2] = slotbuf;
+        argv[3] = g_root; argv[4] = MAINT_STATUS; argv[5] = NULL;
+    } else {
+        const char *active = g_boot_info.active_known ? g_boot_info.active : "";
+        snprintf(g_maint_result_op, sizeof(g_maint_result_op), "restore");
+        snprintf(slotbuf, sizeof(slotbuf), "prog%d", g_confirm_slot);
+        snprintf(targetbuf, sizeof(targetbuf), "%s",
+                 !strcmp(active, "prog1") ? "prog2" : "prog1");
+        argv[0] = g_helper; argv[1] = "restore"; argv[2] = slotbuf;
+        argv[3] = targetbuf; argv[4] = g_root; argv[5] = MAINT_STATUS;
+        argv[6] = NULL;
+    }
+    pid = spawn_maint_helper(argv, MAINT_LOG);
+    if (pid < 0) {
+        snprintf(g_maint_result_state, sizeof(g_maint_result_state), "FAIL");
+        snprintf(g_maint_result_msg, sizeof(g_maint_result_msg),
+                 "COULD NOT START MAINTENANCE HELPER");
+        g_maint_result_detail[0] = '\0';
+        g_screen = SCR_MAINT_RESULT;
+        return;
+    }
+    g_maint_child = pid;
+    g_screen = SCR_MAINT_PROGRESS;
+}
+
+static void start_uninstall(void)
+{
+    pid_t pid;
+    if (!usb_ready_or_message(SCR_MAIN)) return;
+    unlink(MAINT_STATUS);
+    snprintf(g_maint_msg, sizeof(g_maint_msg), "STARTING UNINSTALL...");
+    g_maint_detail[0] = '\0';
+    g_maint_pct = 0;
+    g_maint_state[0] = '\0';
+    g_maint_start_ms = now_ms();
+    g_maint_op = 4;
+    snprintf(g_maint_result_op, sizeof(g_maint_result_op), "uninstall");
+    pid = fork();
+    if (pid < 0) {
+        snprintf(g_maint_result_state, sizeof(g_maint_result_state), "FAIL");
+        snprintf(g_maint_result_msg, sizeof(g_maint_result_msg),
+                 "COULD NOT START UNINSTALL WORKER");
+        g_maint_result_detail[0] = '\0';
+        g_screen = SCR_MAINT_RESULT;
+        return;
+    }
+    if (pid == 0) {
+        int fd = open(MAINT_LOG, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        if (fd >= 0) {
+            dup2(fd, STDOUT_FILENO);
+            dup2(fd, STDERR_FILENO);
+            if (fd > 2) close(fd);
+        }
+        fd = open("/dev/null", O_RDONLY);
+        if (fd >= 0) {
+            dup2(fd, STDIN_FILENO);
+            if (fd > 2) close(fd);
+        }
+        uninstall_worker();
+        _exit(1);
+    }
+    g_maint_child = (int)pid;
+    g_screen = SCR_MAINT_PROGRESS;
+}
+
+static void poll_maint_progress(void)
+{
+    char state[16], msg[160], out[256];
+    int pct;
+    if (read_status_path(MAINT_STATUS, state, sizeof(state), &pct, msg,
+                         sizeof(msg), out, sizeof(out)) == 0) {
+        snprintf(g_maint_state, sizeof(g_maint_state), "%s", state);
+        snprintf(g_maint_msg, sizeof(g_maint_msg), "%s", msg);
+        snprintf(g_maint_detail, sizeof(g_maint_detail), "%s", out);
+        g_maint_pct = pct;
+    }
+}
+
+static void finish_maint_child(int status)
+{
+    char state[16], msg[160], out[256];
+    int pct = 0, okexit = WIFEXITED(status) && WEXITSTATUS(status) == 0;
+
+    g_maint_child = -1;
+    if (read_status_path(MAINT_STATUS, state, sizeof(state), &pct, msg,
+                         sizeof(msg), out, sizeof(out)) != 0) {
+        state[0] = '\0';
+        msg[0] = '\0';
+        out[0] = '\0';
+    }
+    if (!strcmp(state, "DONE") && okexit) {
+        snprintf(g_maint_result_state, sizeof(g_maint_result_state), "DONE");
+        snprintf(g_maint_result_msg, sizeof(g_maint_result_msg), "%s", msg);
+    } else {
+        snprintf(g_maint_result_state, sizeof(g_maint_result_state), "FAIL");
+        if (msg[0] && strcmp(state, "RUNNING") != 0)
+            snprintf(g_maint_result_msg, sizeof(g_maint_result_msg), "%s",
+                     msg);
+        else if (WIFEXITED(status))
+            snprintf(g_maint_result_msg, sizeof(g_maint_result_msg),
+                     "OPERATION FAILED (EXIT %d)", WEXITSTATUS(status));
+        else
+            snprintf(g_maint_result_msg, sizeof(g_maint_result_msg),
+                     "OPERATION STOPPED UNEXPECTEDLY");
+    }
+    snprintf(g_maint_result_detail, sizeof(g_maint_result_detail), "%s",
+             out[0] ? out : g_maint_detail);
+    if (g_maint_op >= 1 && g_maint_op <= 3) reload_boot_info();
+    if (g_maint_op == 4) refresh_p6_payload();
+    say("maintenance %s finished: %s (%s)", g_maint_result_op,
+        g_maint_result_state, g_maint_result_msg);
+    g_screen = SCR_MAINT_RESULT;
 }
 
 static int spawn_script_bg(const char *script, const char *logpath)
@@ -1248,6 +1784,28 @@ static void finish_backup_child(int status)
     g_screen = SCR_BACKUP_RESULT;
 }
 
+static void enter_system_info(void)
+{
+    oe_read_system_info(&g_sysinfo);
+    g_info_page = 0;
+    live_enter();
+    reload_boot_info();
+    g_screen = SCR_SYSTEM_INFO;
+}
+
+static void open_restore_select(void)
+{
+    if (!g_boot_info.active_known) reload_boot_info();
+    if (!g_boot_info.active_known) {
+        set_message("ACTIVE SLOT UNKNOWN",
+                    "CANNOT DETERMINE WHICH SLOT IS PASSIVE.",
+                    "NO PASSIVE SLOT WRITE WILL BE ATTEMPTED.",
+                    SCR_BOOT_MANAGER);
+        return;
+    }
+    g_screen = SCR_BOOT_RESTORE_SELECT;
+}
+
 static void activate_button(int btn)
 {
     if (btn == BTN_MAIN_BACKUP) {
@@ -1290,14 +1848,21 @@ static void activate_button(int btn)
         return;
     }
     if (btn == BTN_MAIN_SYSTEM) {
-        oe_read_system_info(&g_sysinfo);
-        g_screen = SCR_SYSTEM_INFO;
+        enter_system_info();
         return;
     }
     if (btn == BTN_MAIN_INSTALL) {
-        set_message("COMING SOON",
-                    "INSTALLING OPENENTUNE IS NOT IMPLEMENTED YET.",
-                    "USE BACKUP OR RUN-FROM-USB FOR NOW.", SCR_MAIN);
+        if (!g_have_p6_payload) {
+            set_message("COMING SOON",
+                        "INSTALLING OPENENTUNE IS NOT IMPLEMENTED YET.",
+                        "USE BACKUP OR RUN-FROM-USB FOR NOW.", SCR_MAIN);
+            return;
+        }
+        open_uninstall_confirm();
+        return;
+    }
+    if (btn == BTN_MAIN_BOOT) {
+        open_boot_manager();
         return;
     }
     if (btn == BTN_MAIN_REBOOT) {
@@ -1309,7 +1874,10 @@ static void activate_button(int btn)
         return;
     }
     if (btn == BTN_CONFIRM_CANCEL) {
-        g_screen = SCR_MAIN;
+        if (g_screen == SCR_CONFIRM_BOOT || g_screen == SCR_CONFIRM_UNINSTALL)
+            g_screen = g_confirm_return;
+        else
+            g_screen = SCR_MAIN;
         return;
     }
     if (btn == BTN_CONFIRM_START) {
@@ -1318,11 +1886,72 @@ static void activate_button(int btn)
         else if (g_screen == SCR_CONFIRM_REBOOT) {
             g_reboot_requested = 1;
             g_stop = 1;
-        }
+        } else if (g_screen == SCR_CONFIRM_UNINSTALL) start_uninstall();
+        else if (g_screen == SCR_CONFIRM_BOOT) start_boot_action();
         return;
     }
     if (btn == BTN_INFO_BACK) {
+        live_close();
         g_screen = SCR_MAIN;
+        return;
+    }
+    if (btn == BTN_INFO_STATUS) {
+        if (g_info_page != 0) {
+            g_info_page = 0;
+            live_enter();
+            reload_boot_info();
+        }
+        return;
+    }
+    if (btn == BTN_INFO_IDENTITY) {
+        if (g_info_page != 1) {
+            g_info_page = 1;
+            live_close();
+        }
+        return;
+    }
+    if (btn == BTN_INFO_STORE_PREV) {
+        if (g_storage_page > 0) g_storage_page--;
+        return;
+    }
+    if (btn == BTN_INFO_STORE_NEXT) {
+        int maxpage = (g_storage_sample.count - 1) / STORAGE_ROWS;
+        if (g_storage_page < maxpage) g_storage_page++;
+        return;
+    }
+    if (btn == BTN_BOOT_TOGGLE) {
+        open_confirm_boot(1, 0);
+        return;
+    }
+    if (btn == BTN_BOOT_BACKUP1) {
+        open_confirm_boot(2, 1);
+        return;
+    }
+    if (btn == BTN_BOOT_BACKUP2) {
+        open_confirm_boot(2, 2);
+        return;
+    }
+    if (btn == BTN_BOOT_RESTORE) {
+        open_restore_select();
+        return;
+    }
+    if (btn == BTN_BOOT_BACK || btn == BTN_BOOT_RBACK) {
+        g_screen = SCR_BOOT_MANAGER;
+        return;
+    }
+    if (btn == BTN_BOOT_BRESTORE1 || btn == BTN_BOOT_BRESTORE2) {
+        int slot = (btn == BTN_BOOT_BRESTORE1) ? 1 : 2;
+        struct oe_slot_backup_info bi;
+        if (oe_slot_backup_read_info(g_root, slot == 1 ? "prog1" : "prog2",
+                                     &bi) != 0) {
+            set_message("BACKUP NOT AVAILABLE",
+                        slot == 1 ? "NO VALID PROG1 BACKUP ON USB."
+                                  : "NO VALID PROG2 BACKUP ON USB.",
+                        "CREATE A SLOT BACKUP FROM THE BOOT SLOT MENU.",
+                        SCR_BOOT_RESTORE_SELECT);
+            return;
+        }
+        open_confirm_boot(3, slot);
         return;
     }
     if (btn == BTN_MSG_OK) {
@@ -1336,6 +1965,13 @@ static void activate_button(int btn)
     if (btn == BTN_RESULT_SHUTDOWN) {
         g_shutdown_requested = 1;
         g_stop = 1;
+        return;
+    }
+    if (btn == BTN_MAINT_RESULT_OK) {
+        if (g_maint_op >= 1 && g_maint_op <= 3)
+            g_screen = SCR_BOOT_MANAGER;
+        else
+            g_screen = SCR_MAIN;
         return;
     }
 }
@@ -1354,24 +1990,26 @@ static void grid_cell_rect(int slot, int *x, int *y, int *w, int *h)
 
 static void draw_main(canvas_t *cv)
 {
-    static const char *titles[6] = {
+    static const char *titles[7] = {
         "BACKUP\nUNIT",
         "RUN\nOPENENTUNE\nFROM USB",
         "SYSTEM\nINFO",
-        "INSTALL\nOPENENTUNE",
+        NULL,
         "REBOOT\nUNIT",
-        "EXIT TO\nSTOCK UI"
+        "EXIT TO\nSTOCK UI",
+        "BOOT\nSLOT"
     };
     char footer[200];
     int i;
-    int avail[6];
+    int avail[7];
 
     avail[0] = g_have_backup_script;
     avail[1] = g_have_openentuned;
     avail[2] = 1;
-    avail[3] = 0;
+    avail[3] = g_have_p6_payload;
     avail[4] = 1;
     avail[5] = 1;
+    avail[6] = 1;
 
     fill_rect(cv, 0, 0, SCR_W, SCR_H, rgb(9, 13, 20));
     draw_header(cv, "OPENENTUNE USB", "ENTUNE 2.0 STOCK UNIT MENU",
@@ -1380,16 +2018,20 @@ static void draw_main(canvas_t *cv)
     for (i = 0; i < GRID_SLOTS; i++) {
         int x, y, w, h;
         grid_cell_rect(i, &x, &y, &w, &h);
-        if (i >= 6) {
-            /* Unallocated cells reserved for future expansion. */
+        if (i >= 7) {
             fill_rect(cv, x, y, w, h, rgb(29, 37, 48));
             fill_rect(cv, x + 2, y + 2, w - 4, h - 4, rgb(13, 18, 25));
             continue;
         }
         int pressed = (g_pressed == BTN_MAIN_BACKUP + i);
         unsigned int bg, edge, fg;
+        const char *label = (i == 3)
+                                ? (g_have_p6_payload
+                                       ? "UNINSTALL\nOPENENTUNE"
+                                       : "INSTALL\nOPENENTUNE")
+                                : titles[i];
         if (avail[i]) {
-            if (i == 4) {
+            if (i == 4 || (i == 3 && g_have_p6_payload)) {
                 bg = pressed ? rgb(132, 48, 48) : rgb(56, 25, 25);
                 edge = pressed ? rgb(225, 130, 120) : rgb(138, 60, 60);
             } else {
@@ -1405,7 +2047,7 @@ static void draw_main(canvas_t *cv)
         fill_rect(cv, x, y, w, h, edge);
         fill_rect(cv, x + 2, y + 2, w - 4, h - 4, bg);
         draw_lines_centered(cv, x + 8, y + 8, w - 16, h - 16, 2,
-                            titles[i], fg);
+                            label, fg);
     }
 
     snprintf(footer, sizeof(footer), "USB: %s  -  TOUCH TAKEOVER ACTIVE",
@@ -1418,6 +2060,20 @@ static void draw_confirm(canvas_t *cv)
     char l1[160], l2[160], l3[160], l4[160];
     const char *title, *sub, *start_label;
     unsigned int accent;
+
+    if (g_screen == SCR_CONFIRM_BOOT || g_screen == SCR_CONFIRM_UNINSTALL) {
+        fill_rect(cv, 0, 0, SCR_W, SCR_H, rgb(9, 13, 20));
+        draw_header(cv, g_cf_title, g_cf_sub, g_cf_accent);
+        draw_text_clipped(cv, 48, 126, 2, 704, g_cf_l1, rgb(230, 238, 248));
+        draw_text_clipped(cv, 48, 156, 2, 704, g_cf_l2, rgb(175, 205, 230));
+        draw_text_clipped(cv, 48, 198, 2, 704, g_cf_l3, rgb(175, 205, 230));
+        draw_text_clipped(cv, 48, 228, 2, 704, g_cf_l4, rgb(175, 205, 230));
+        draw_button(cv, 40, 370, 340, 68, "CANCEL", 3, 1,
+                    g_pressed == BTN_CONFIRM_CANCEL);
+        draw_button(cv, 420, 370, 340, 68, g_cf_start, 3, 1,
+                    g_pressed == BTN_CONFIRM_START);
+        return;
+    }
 
     if (g_screen == SCR_CONFIRM_BACKUP) {
         char done[320];
@@ -1475,32 +2131,319 @@ static void draw_confirm(canvas_t *cv)
                 g_pressed == BTN_CONFIRM_START);
 }
 
+static void draw_usage_bar(canvas_t *cv, int x, int y, int w, int h,
+                           int pct, unsigned int fill)
+{
+    if (pct < 0) pct = 0;
+    if (pct > 100) pct = 100;
+    fill_rect(cv, x, y, w, h, rgb(42, 55, 72));
+    fill_rect(cv, x + 2, y + 2, w - 4, h - 4, rgb(18, 28, 40));
+    if (pct > 0)
+        fill_rect(cv, x + 2, y + 2, ((w - 4) * pct) / 100, h - 4, fill);
+}
+
+static void draw_info_tabs(canvas_t *cv)
+{
+    draw_button(cv, 24, 392, 176, 52, "BACK", 2, 1,
+                g_pressed == BTN_INFO_BACK);
+    draw_button(cv, 212, 392, 266, 52, "STATUS", 2, 1,
+                g_pressed == BTN_INFO_STATUS);
+    draw_button(cv, 490, 392, 286, 52, "IDENTITY", 2, 1,
+                g_pressed == BTN_INFO_IDENTITY);
+}
+
 static void draw_system_info(canvas_t *cv)
 {
-    char lines[10][256];
-    int i, y = 102;
+    if (g_info_page == 1) {
+        char lines[10][256];
+        int i, y = 102;
 
-    snprintf(lines[0], sizeof(lines[0]), "DIST: %s", g_sysinfo.dist);
-    snprintf(lines[1], sizeof(lines[1]), "PART: %s", g_sysinfo.part);
-    snprintf(lines[2], sizeof(lines[2]), "MODEL: %s", g_sysinfo.model);
-    snprintf(lines[3], sizeof(lines[3]), "PLATFORM: %s", g_sysinfo.platform);
-    snprintf(lines[4], sizeof(lines[4]), "VEHICLE: %s", g_sysinfo.vehicle);
-    snprintf(lines[5], sizeof(lines[5]), "SERIAL: %s", g_sysinfo.serial);
-    snprintf(lines[6], sizeof(lines[6]), "MAIN FW: %s", g_sysinfo.main_fw);
-    snprintf(lines[7], sizeof(lines[7]), "J5 FW: %s", g_sysinfo.j5_fw);
-    snprintf(lines[8], sizeof(lines[8]), "NAV FW: %s", g_sysinfo.nav_fw);
-    snprintf(lines[9], sizeof(lines[9]), "OS: %s %s %s",
-             g_sysinfo.os_sys, g_sysinfo.os_release, g_sysinfo.os_version);
+        snprintf(lines[0], sizeof(lines[0]), "DIST: %s", g_sysinfo.dist);
+        snprintf(lines[1], sizeof(lines[1]), "PART: %s", g_sysinfo.part);
+        snprintf(lines[2], sizeof(lines[2]), "MODEL: %s", g_sysinfo.model);
+        snprintf(lines[3], sizeof(lines[3]), "PLATFORM: %s",
+                 g_sysinfo.platform);
+        snprintf(lines[4], sizeof(lines[4]), "VEHICLE: %s", g_sysinfo.vehicle);
+        snprintf(lines[5], sizeof(lines[5]), "SERIAL: %s", g_sysinfo.serial);
+        snprintf(lines[6], sizeof(lines[6]), "MAIN FW: %s", g_sysinfo.main_fw);
+        snprintf(lines[7], sizeof(lines[7]), "J5 FW: %s", g_sysinfo.j5_fw);
+        snprintf(lines[8], sizeof(lines[8]), "NAV FW: %s", g_sysinfo.nav_fw);
+        snprintf(lines[9], sizeof(lines[9]), "OS: %s %s %s",
+                 g_sysinfo.os_sys, g_sysinfo.os_release,
+                 g_sysinfo.os_version);
+
+        fill_rect(cv, 0, 0, SCR_W, SCR_H, rgb(9, 13, 20));
+        draw_header(cv, "SYSTEM INFO", "UNIT IDENTITY AND FIRMWARE",
+                    rgb(28, 68, 112));
+        for (i = 0; i < 10; i++) {
+            draw_text_clipped(cv, 36, y, 2, 728, lines[i],
+                              rgb(230, 239, 250));
+            y += 25;
+        }
+        draw_info_tabs(cv);
+        return;
+    }
+
+    {
+        char buf[128], used[24], total[24], freeb[24];
+        int i, y, row;
+        int pct = 0;
+        int xleft = 28, barx = 150, barw = 218;
+
+        fill_rect(cv, 0, 0, SCR_W, SCR_H, rgb(9, 13, 20));
+        draw_header(cv, "SYSTEM INFO", "LIVE SYSTEM STATUS",
+                    rgb(28, 68, 112));
+
+        y = 108;
+        for (i = 0; i < 2; i++) {
+            if (g_cpu_sample.valid && i < g_cpu_sample.ncpu &&
+                g_cpu_sample.core[i] >= 0) {
+                pct = g_cpu_sample.core[i];
+                snprintf(buf, sizeof(buf), "CPU%d %d%%", i, pct);
+            } else {
+                pct = 0;
+                snprintf(buf, sizeof(buf), "CPU%d --", i);
+            }
+            draw_text(cv, xleft, y, 2, buf, rgb(230, 239, 250));
+            draw_usage_bar(cv, barx, y + 1, barw, 14, pct, rgb(54, 158, 104));
+            y += 25;
+            if (g_cpu_sample.ncpu <= 1) break;
+        }
+        if (g_cpu_sample.valid) {
+            pct = g_cpu_sample.overall;
+            snprintf(buf, sizeof(buf), "OVERALL %d%%", pct);
+        } else {
+            pct = 0;
+            snprintf(buf, sizeof(buf), "OVERALL --");
+        }
+        draw_text(cv, xleft, y + 2, 2, buf, rgb(210, 228, 247));
+        draw_usage_bar(cv, barx, y + 3, barw, 14, pct, rgb(64, 128, 196));
+
+        y = 194;
+        if (g_mem_sample.valid) {
+            oe_format_size(g_mem_sample.used_bytes, used, sizeof(used));
+            oe_format_size(g_mem_sample.total_bytes, total, sizeof(total));
+            oe_format_size(g_mem_sample.free_bytes, freeb, sizeof(freeb));
+            pct = g_mem_sample.total_bytes
+                      ? (int)((g_mem_sample.used_bytes * 100ULL) /
+                              g_mem_sample.total_bytes)
+                      : 0;
+            snprintf(buf, sizeof(buf), "MEM %s/%s", used, total);
+            draw_text_clipped(cv, xleft, y, 2, 330, buf, rgb(230, 239, 250));
+            draw_usage_bar(cv, barx, y + 22, barw, 14, pct, rgb(164, 126, 48));
+            snprintf(buf, sizeof(buf), "FREE %s", freeb);
+            draw_text(cv, xleft, y + 42, 2, buf, rgb(178, 208, 235));
+        } else {
+            draw_text(cv, xleft, y, 2, "MEM UNAVAILABLE", rgb(190, 200, 214));
+        }
+
+        y = 276;
+        if (g_boot_loaded && g_boot_info.active_known) {
+            snprintf(buf, sizeof(buf), "ACTIVE SLOT: %s", g_boot_info.active);
+            draw_text(cv, xleft, y, 2, buf, rgb(230, 239, 250));
+            snprintf(buf, sizeof(buf), "NEXT SLOT: %s",
+                     g_boot_info.next_known ? g_boot_info.next : "UNKNOWN");
+            draw_text(cv, xleft, y + 24, 2, buf, rgb(178, 208, 235));
+            snprintf(buf, sizeof(buf), "COUNTER: %u", g_boot_info.counter);
+            draw_text(cv, xleft, y + 48, 2, buf, rgb(178, 208, 235));
+        } else {
+            draw_text(cv, xleft, y, 2, "ACTIVE SLOT: UNKNOWN",
+                      rgb(230, 190, 120));
+            draw_text(cv, xleft, y + 24, 2, "NEXT SLOT: UNKNOWN",
+                      rgb(178, 208, 235));
+        }
+
+        draw_text(cv, 384, 106, 2, "STORAGE USED/FREE", rgb(190, 220, 240));
+        if (g_storage_sample.count > STORAGE_ROWS) {
+            int prev_pressed = g_pressed == BTN_INFO_STORE_PREV;
+            int next_pressed = g_pressed == BTN_INFO_STORE_NEXT;
+            draw_button(cv, 708, 102, 30, 24, "<", 2, 1, prev_pressed);
+            draw_button(cv, 742, 102, 30, 24, ">", 2, 1, next_pressed);
+        }
+        if (g_storage_sample.count <= 0) {
+            draw_text(cv, 384, 136, 2, "UNAVAILABLE", rgb(190, 200, 214));
+        } else {
+            int start = g_storage_page * STORAGE_ROWS;
+            y = 136;
+            for (row = 0; row < STORAGE_ROWS; row++) {
+                struct oe_storage_entry *e;
+                char us[24], fs[24];
+                i = start + row;
+                if (i >= g_storage_sample.count) break;
+                e = &g_storage_sample.entries[i];
+                oe_format_size(e->used_bytes, us, sizeof(us));
+                oe_format_size(e->free_bytes, fs, sizeof(fs));
+                snprintf(buf, sizeof(buf), "%s %s/%s", e->label, us, fs);
+                if ((int)strlen(buf) > 31) buf[31] = '\0';
+                draw_text(cv, 384, y, 2, buf, rgb(220, 233, 248));
+                y += 22;
+            }
+        }
+        draw_info_tabs(cv);
+    }
+}
+
+static int backup_available(int slot)
+{
+    struct oe_slot_backup_info bi;
+    return oe_slot_backup_read_info(g_root, slot == 1 ? "prog1" : "prog2",
+                                    &bi) == 0;
+}
+
+static void draw_boot_manager(canvas_t *cv)
+{
+    char buf[160];
 
     fill_rect(cv, 0, 0, SCR_W, SCR_H, rgb(9, 13, 20));
-    draw_header(cv, "SYSTEM INFO", "UNIT IDENTITY AND FIRMWARE",
+    draw_header(cv, "BOOT SLOT MANAGER", "ACTIVE, NEXT AND BOOT COUNTER",
                 rgb(28, 68, 112));
-    for (i = 0; i < 10; i++) {
-        draw_text_clipped(cv, 36, y, 2, 728, lines[i], rgb(230, 239, 250));
-        y += 25;
+    if (g_boot_loaded && g_boot_info.next_known) {
+        snprintf(buf, sizeof(buf), "ACTIVE: %s",
+                 g_boot_info.active_known ? g_boot_info.active : "UNKNOWN");
+        draw_text(cv, 36, 112, 2, buf, rgb(230, 239, 250));
+        snprintf(buf, sizeof(buf), "NEXT: %s%s", g_boot_info.next,
+                 g_boot_info.pending ? "  (PENDING REBOOT)" : "");
+        draw_text_clipped(cv, 36, 140, 2, 728, buf, rgb(210, 228, 247));
+        snprintf(buf, sizeof(buf), "COUNTER: %u", g_boot_info.counter);
+        draw_text(cv, 36, 168, 2, buf, rgb(178, 208, 235));
+    } else {
+        draw_text(cv, 36, 112, 2, "BOOT RECORD UNAVAILABLE",
+                  rgb(230, 190, 120));
+        draw_text(cv, 36, 140, 2, "CHECK HELPER AND BOOT RECORD.",
+                  rgb(178, 208, 235));
     }
-    draw_button(cv, 240, 368, 320, 60, "BACK", 3, 1,
-                g_pressed == BTN_INFO_BACK);
+    draw_text_clipped(cv, 36, 194, 1, 728,
+                      "USB DRIVE REQUIRED FOR ALL CHANGES",
+                      rgb(150, 168, 188));
+
+    draw_button(cv, 24, 222, 240, 58, "TOGGLE NEXT", 2, 1,
+                g_pressed == BTN_BOOT_TOGGLE);
+    draw_button(cv, 280, 222, 240, 58, "BACK UP PROG1", 2, 1,
+                g_pressed == BTN_BOOT_BACKUP1);
+    draw_button(cv, 536, 222, 240, 58, "BACK UP PROG2", 2, 1,
+                g_pressed == BTN_BOOT_BACKUP2);
+    draw_button(cv, 24, 296, 380, 58, "RESTORE PASSIVE SLOT", 2, 1,
+                g_pressed == BTN_BOOT_RESTORE);
+    draw_button(cv, 420, 296, 356, 58, "BACK", 2, 1,
+                g_pressed == BTN_BOOT_BACK);
+}
+
+static void draw_restore_select(canvas_t *cv)
+{
+    char buf[160];
+    int p1 = backup_available(1);
+    int p2 = backup_available(2);
+
+    fill_rect(cv, 0, 0, SCR_W, SCR_H, rgb(9, 13, 20));
+    draw_header(cv, "RESTORE PASSIVE SLOT", "CHOOSE A SLOT BACKUP",
+                rgb(90, 68, 18));
+    snprintf(buf, sizeof(buf), "ACTIVE: %s   PASSIVE: %s",
+             g_boot_info.active_known ? g_boot_info.active : "UNKNOWN",
+             g_boot_info.active_known
+                 ? (strcmp(g_boot_info.active, "prog1") == 0 ? "prog2"
+                                                              : "prog1")
+                 : "UNKNOWN");
+    draw_text_clipped(cv, 36, 112, 2, 728, buf, rgb(230, 239, 250));
+    draw_text(cv, 36, 144, 2, "OVERWRITES ONLY THE PASSIVE SLOT.",
+              rgb(178, 208, 235));
+
+    draw_text(cv, 50, 188, 2, p1 ? "PROG1 BACKUP: AVAILABLE"
+                                 : "PROG1 BACKUP: NOT FOUND",
+              p1 ? rgb(160, 225, 180) : rgb(180, 160, 140));
+    draw_text(cv, 420, 188, 2, p2 ? "PROG2 BACKUP: AVAILABLE"
+                                  : "PROG2 BACKUP: NOT FOUND",
+              p2 ? rgb(160, 225, 180) : rgb(180, 160, 140));
+    draw_button(cv, 36, 228, 348, 74, "PROG1 BACKUP", 2, p1,
+                g_pressed == BTN_BOOT_BRESTORE1);
+    draw_button(cv, 416, 228, 348, 74, "PROG2 BACKUP", 2, p2,
+                g_pressed == BTN_BOOT_BRESTORE2);
+    draw_button(cv, 240, 380, 320, 60, "BACK", 2, 1,
+                g_pressed == BTN_BOOT_RBACK);
+}
+
+static void draw_maint_progress(canvas_t *cv)
+{
+    const char *title = "MAINTENANCE";
+    const char *sub = "DO NOT POWER OFF OR UNPLUG USB";
+    char pctbuf[16];
+    int pct = g_maint_pct;
+    int barw;
+
+    if (g_maint_op == 1) title = "UPDATE NEXT BOOT SLOT";
+    else if (g_maint_op == 2) title = "BACK UP BOOT SLOT";
+    else if (g_maint_op == 3) title = "RESTORE PASSIVE SLOT";
+    else if (g_maint_op == 4) title = "UNINSTALL OPENENTUNE";
+    if (g_maint_op == 1) sub = "WAIT FOR QSPI COMMIT - DO NOT POWER OFF";
+
+    if (pct < 0) pct = 0;
+    if (pct > 100) pct = 100;
+    fill_rect(cv, 0, 0, SCR_W, SCR_H, rgb(9, 13, 20));
+    draw_header(cv, title, sub, rgb(78, 62, 20));
+    draw_text_clipped(cv, 48, 106, 2, 704,
+                      g_maint_msg[0] ? g_maint_msg : "STARTING...",
+                      rgb(235, 242, 250));
+    snprintf(pctbuf, sizeof(pctbuf), "%d%%", pct);
+    draw_text_centered(cv, 0, 148, SCR_W, 4, pctbuf, rgb(250, 252, 255));
+    fill_rect(cv, 50, 202, 700, 34, rgb(42, 55, 72));
+    fill_rect(cv, 52, 204, 696, 30, rgb(18, 28, 40));
+    barw = (696 * pct) / 100;
+    if (barw > 0) fill_rect(cv, 52, 204, barw, 30, rgb(54, 158, 104));
+    draw_text_clipped(cv, 48, 254, 2, 704,
+                      g_maint_detail[0] ? g_maint_detail : g_backup_out,
+                      rgb(178, 208, 235));
+    draw_text_clipped(cv, 48, 344, 2, 704,
+                      "OPERATION RUNS IN THE BACKGROUND.",
+                      rgb(165, 182, 200));
+    draw_text_clipped(cv, 48, 372, 2, 704,
+                      "PLEASE KEEP POWER AND USB CONNECTED.",
+                      rgb(238, 190, 96));
+    draw_text_clipped(cv, 48, 414, 2, 704,
+                      "RESULT IS LOGGED IN THE USB BACKUP FOLDER.",
+                      rgb(150, 168, 188));
+}
+
+static void draw_maint_result(canvas_t *cv)
+{
+    const char *title = "OPERATION FAILED";
+    unsigned int accent = rgb(112, 34, 34);
+    char detail[360];
+
+    if (!strcmp(g_maint_result_state, "DONE")) {
+        if (!strcmp(g_maint_result_op, "uninstall"))
+            title = "UNINSTALL COMPLETE";
+        else if (!strcmp(g_maint_result_op, "toggle"))
+            title = "NEXT BOOT SLOT UPDATED";
+        else if (!strcmp(g_maint_result_op, "backup"))
+            title = "SLOT BACKUP COMPLETE";
+        else
+            title = "PASSIVE SLOT RESTORED";
+        accent = rgb(22, 92, 60);
+    }
+    fill_rect(cv, 0, 0, SCR_W, SCR_H, rgb(9, 13, 20));
+    draw_header(cv, title, "OPENENTUNE MAINTENANCE", accent);
+    draw_text_clipped(cv, 48, 120, 2, 704, g_maint_result_msg,
+                      rgb(238, 244, 252));
+    if (g_maint_result_detail[0]) {
+        snprintf(detail, sizeof(detail), "%s", g_maint_result_detail);
+        draw_text_clipped(cv, 48, 160, 1, 704, detail,
+                          rgb(180, 198, 218));
+    }
+    draw_text_clipped(cv, 48, 208, 2, 704,
+                      "OPERATION LOG:",
+                      rgb(150, 178, 204));
+    draw_text_clipped(cv, 48, 234, 1, 704,
+                      "<USB_BACKUP_FOLDER>/LOGS/MAINTENANCE.LOG",
+                      rgb(210, 229, 247));
+    if (!strcmp(g_maint_result_state, "DONE"))
+        draw_text_clipped(cv, 48, 282, 2, 704,
+                          "DETAILS RECORDED FOR UART RECOVERY.",
+                          rgb(150, 215, 170));
+    else
+        draw_text_clipped(cv, 48, 282, 2, 704,
+                          "CHECK OPERATION LOG AND STATUS.",
+                          rgb(240, 150, 150));
+    draw_button(cv, 240, 380, 320, 64, "OK", 3, 1,
+                g_pressed == BTN_MAINT_RESULT_OK);
 }
 
 static void draw_backup(canvas_t *cv)
@@ -1629,11 +2572,17 @@ static void render_ui(void)
 
     if (g_screen == SCR_MAIN) draw_main(&cv);
     else if (g_screen == SCR_CONFIRM_BACKUP || g_screen == SCR_CONFIRM_RUN ||
-             g_screen == SCR_CONFIRM_REBOOT)
+             g_screen == SCR_CONFIRM_REBOOT ||
+             g_screen == SCR_CONFIRM_BOOT ||
+             g_screen == SCR_CONFIRM_UNINSTALL)
         draw_confirm(&cv);
     else if (g_screen == SCR_BACKUP) draw_backup(&cv);
     else if (g_screen == SCR_BACKUP_RESULT) draw_result(&cv);
     else if (g_screen == SCR_SYSTEM_INFO) draw_system_info(&cv);
+    else if (g_screen == SCR_BOOT_MANAGER) draw_boot_manager(&cv);
+    else if (g_screen == SCR_BOOT_RESTORE_SELECT) draw_restore_select(&cv);
+    else if (g_screen == SCR_MAINT_PROGRESS) draw_maint_progress(&cv);
+    else if (g_screen == SCR_MAINT_RESULT) draw_maint_result(&cv);
     else draw_message(&cv);
 
     screen_post_window(g_win, g_bufs[g_curbuf], 1, rect, 0);
@@ -1735,6 +2684,7 @@ static void destroy_screen(void)
 static void cleanup_all(void)
 {
     if (g_cleaned) return;
+    live_close();
     stop_backup_child();
     acua_cleanup();
     destroy_screen();
@@ -1747,7 +2697,7 @@ static int ui_hit(int x, int y)
 {
     if (g_screen == SCR_MAIN) {
         int i;
-        for (i = 0; i < 6; i++) {
+        for (i = 0; i < 7; i++) {
             int bx, by, bw, bh;
             grid_cell_rect(i, &bx, &by, &bw, &bh);
             if (x >= bx && x < bx + bw && y >= by && y < by + bh)
@@ -1756,7 +2706,8 @@ static int ui_hit(int x, int y)
         return BTN_NONE;
     }
     if (g_screen == SCR_CONFIRM_BACKUP || g_screen == SCR_CONFIRM_RUN ||
-        g_screen == SCR_CONFIRM_REBOOT) {
+        g_screen == SCR_CONFIRM_REBOOT || g_screen == SCR_CONFIRM_BOOT ||
+        g_screen == SCR_CONFIRM_UNINSTALL) {
         if (x >= 40 && x < 380 && y >= 370 && y < 438)
             return BTN_CONFIRM_CANCEL;
         if (x >= 420 && x < 760 && y >= 370 && y < 438)
@@ -1764,8 +2715,39 @@ static int ui_hit(int x, int y)
         return BTN_NONE;
     }
     if (g_screen == SCR_SYSTEM_INFO) {
-        if (x >= 240 && x < 560 && y >= 368 && y < 428)
+        if (x >= 24 && x < 200 && y >= 392 && y < 444)
             return BTN_INFO_BACK;
+        if (x >= 212 && x < 478 && y >= 392 && y < 444)
+            return BTN_INFO_STATUS;
+        if (x >= 490 && x < 776 && y >= 392 && y < 444)
+            return BTN_INFO_IDENTITY;
+        if (g_info_page == 0 && g_storage_sample.count > STORAGE_ROWS &&
+            y >= 102 && y < 126) {
+            if (x >= 708 && x < 738) return BTN_INFO_STORE_PREV;
+            if (x >= 742 && x < 772) return BTN_INFO_STORE_NEXT;
+        }
+        return BTN_NONE;
+    }
+    if (g_screen == SCR_BOOT_MANAGER) {
+        if (x >= 24 && x < 264 && y >= 222 && y < 280)
+            return BTN_BOOT_TOGGLE;
+        if (x >= 280 && x < 520 && y >= 222 && y < 280)
+            return BTN_BOOT_BACKUP1;
+        if (x >= 536 && x < 776 && y >= 222 && y < 280)
+            return BTN_BOOT_BACKUP2;
+        if (x >= 24 && x < 404 && y >= 296 && y < 354)
+            return BTN_BOOT_RESTORE;
+        if (x >= 420 && x < 776 && y >= 296 && y < 354)
+            return BTN_BOOT_BACK;
+        return BTN_NONE;
+    }
+    if (g_screen == SCR_BOOT_RESTORE_SELECT) {
+        if (x >= 36 && x < 384 && y >= 228 && y < 302)
+            return BTN_BOOT_BRESTORE1;
+        if (x >= 416 && x < 764 && y >= 228 && y < 302)
+            return BTN_BOOT_BRESTORE2;
+        if (x >= 240 && x < 560 && y >= 380 && y < 440)
+            return BTN_BOOT_RBACK;
         return BTN_NONE;
     }
     if (g_screen == SCR_MESSAGE) {
@@ -1778,6 +2760,11 @@ static int ui_hit(int x, int y)
             return BTN_RESULT_BACK;
         if (x >= 420 && x < 760 && y >= 370 && y < 438)
             return BTN_RESULT_SHUTDOWN;
+        return BTN_NONE;
+    }
+    if (g_screen == SCR_MAINT_RESULT) {
+        if (x >= 240 && x < 560 && y >= 380 && y < 444)
+            return BTN_MAINT_RESULT_OK;
         return BTN_NONE;
     }
     return BTN_NONE;
@@ -1924,6 +2911,10 @@ int main(int argc, char **argv)
         g_have_backup_script, g_have_openentuned, g_have_aa_app,
         g_have_cp_app, g_have_touch_diag, g_have_start_ssh);
     oe_read_system_info(&g_sysinfo);
+    refresh_p6_payload();
+    resolve_helper();
+    say("p6 payload=%d bootslot helper=%s", g_have_p6_payload,
+        g_helper[0] ? g_helper : "not found");
     say("system: %s %s main=%s j5=%s nav=%s",
         g_sysinfo.os_sys, g_sysinfo.os_release, g_sysinfo.main_fw,
         g_sysinfo.j5_fw, g_sysinfo.nav_fw);
@@ -1955,6 +2946,30 @@ int main(int argc, char **argv)
         }
 
         now = now_ms();
+        if (g_screen == SCR_SYSTEM_INFO && g_info_page == 0) {
+            if (live_tick(now)) dirty = 1;
+        }
+        if (g_screen == SCR_MAINT_PROGRESS && g_maint_child > 0) {
+            if (now - last_status_poll >= 200) {
+                int oldpct = g_maint_pct;
+                char oldmsg[160];
+                snprintf(oldmsg, sizeof(oldmsg), "%s", g_maint_msg);
+                poll_maint_progress();
+                if (oldpct != g_maint_pct ||
+                    strcmp(oldmsg, g_maint_msg) != 0)
+                    dirty = 1;
+                last_status_poll = now;
+            }
+            {
+                int status;
+                pid_t r = waitpid(g_maint_child, &status, WNOHANG);
+                if (r == g_maint_child) {
+                    finish_maint_child(status);
+                    dirty = 1;
+                    g_pressed = BTN_NONE;
+                }
+            }
+        }
         if (g_screen == SCR_BACKUP && g_backup_child > 0) {
             if (now - last_status_poll >= 200) {
                 int oldpct = g_backup_shown_pct;
