@@ -14,7 +14,6 @@
 #   entune-bootslot       boot-slot selector and logged backup/restore worker
 #   ssh/start_ssh.sh      SSH bring-up script
 #   ssh/dropbearmulti     Dropbear multi-call binary
-#   ssh/authorized_keys   (if AUTHORIZED_KEYS is supplied)
 #
 # Inputs:
 #   $OPENENTUNE_BUILD/platform/openentuned.stripped
@@ -24,7 +23,6 @@
 #   $OPENENTUNE_BUILD/tools/entune-menu.stripped
 #   $OPENENTUNE_BUILD/tools/entune-bootslot.stripped
 #   $OPENENTUNE_BUILD/dropbear/dropbearmulti
-#   AUTHORIZED_KEYS=/path/to/authorized_keys (optional)
 #
 # Output:
 #   $OPENENTUNE_BUILD/usb-stick/
@@ -80,24 +78,20 @@ cp "$TOUCH_DIAG" "$OUT/touch_diag"
 cp "$BOOTSLOT" "$OUT/entune-bootslot"
 cp "$ROOT/targets/entune-2.0/payload/start_ssh.sh" "$OUT/ssh/start_ssh.sh"
 cp "$DROPBEAR" "$OUT/ssh/dropbearmulti"
+cp "$ROOT/LICENSE" "$OUT/LICENSE"
+cp "$ROOT/NOTICE.md" "$OUT/NOTICE.md"
+mkdir -p "$OUT/licenses"
+cp "$ROOT"/licenses/* "$OUT/licenses/"
 
 chmod 755 "$OUT/backup.sh" "$OUT/entune-menu" "$OUT/openentuned" \
     "$OUT/aa-app" "$OUT/cp-app" "$OUT/touch_diag" \
     "$OUT/entune-bootslot" "$OUT/ssh/start_ssh.sh" \
     "$OUT/ssh/dropbearmulti"
 
-if [ -n "${AUTHORIZED_KEYS:-}" ]; then
-    if [ ! -f "$AUTHORIZED_KEYS" ]; then
-        echo "ERROR: AUTHORIZED_KEYS not found: $AUTHORIZED_KEYS" >&2
-        exit 1
-    fi
-    cp "$AUTHORIZED_KEYS" "$OUT/ssh/authorized_keys"
-    chmod 600 "$OUT/ssh/authorized_keys"
-else
-    echo "NOTE: AUTHORIZED_KEYS not set; copy your public key to"
-    echo "      /fs/U0/ssh/authorized_keys on the USB drive for SSH access."
+if find "$OUT" -name authorized_keys -print | grep -q .; then
+    echo "ERROR: authorized_keys must not be bundled; SSH uses passwordless root mode" >&2
+    exit 1
 fi
-
 (cd "$OUT" && tar -czf "$TARBALL" .)
 
 echo "==> USB stick tree: $OUT"

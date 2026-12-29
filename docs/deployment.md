@@ -28,29 +28,25 @@ boot payload script `targets/entune-2.0/payload/start_ssh.sh`.  When started:
 * It ensures `/dev/urandom` exists and is seeded/readable
   (`/fs/sd0/random -p -t`, waiting for the device to return bytes) and
   starts `devc-pty` if needed.
-* It copies authorized keys from next to `start_ssh.sh` first, then
-  `/fs/sd0/p6/openentune/ssh/authorized_keys`, `/map/ssh/authorized_keys`, or
-  `/fs/U0/ssh/authorized_keys`, to `/tmp/root/.ssh/authorized_keys` (0700
-  dir, 0600 file).
 * It persists the Ed25519 host key at
   `/map/ssh/dropbear_ed25519_host_key` when `/map/ssh` exists, so the host
   fingerprint is stable across reboots.
-* It starts Dropbear in root key-only mode:
+* It starts Dropbear in passwordless root mode:
 
   ```sh
-  /tmp/dropbear -s -g -p 22 -r "$HOST_KEY"
+  /tmp/dropbear -B -p 22 -r "$HOST_KEY"
   ```
 
-Log in from the host with a standard OpenSSH client using your private key:
+Log in from the host with a standard OpenSSH client (no key file is bundled
+or required):
 
 ```sh
-ssh -p 22 -i ~/.ssh/your_key root@10.1.1.47
+ssh -p 22 root@10.1.1.47
 ```
 
-Passphrase/password login is disabled by `-s -g`.  A `-B` (blank password)
-fallback is supported by the patched Dropbear source if you need recovery
-console access and have physical UART access, but it is commented out in
-`start_ssh.sh` and should not be left enabled on a daily-driven unit.
+No `authorized_keys` file is installed or copied.  This passwordless root SSH
+service is intended only for trusted/isolated networks; do not expose it to
+untrusted networks.
 
 `start_ssh.sh` also stops the noisy `dumper` process (`slay -f dumper`).  On
 the stock unit, `dumper` is the Panasonic crash handler that can trigger a
@@ -93,7 +89,6 @@ touch_diag
 entune-bootslot
 ssh/start_ssh.sh
 ssh/dropbearmulti
-ssh/authorized_keys   (if built with AUTHORIZED_KEYS)
 ```
 
 ### Transferring files
@@ -143,15 +138,14 @@ scripts prefer `/fs/sd0/p6/openentune/`, then fall back to `/map`:
   `OPENENTUNE_AA_APP`, `OPENENTUNE_CP_APP`, and `OPENENTUNE_TOUCH_DIAG`).
 * `boot.sh` looks for `/fs/sd0/p6/openentune/ssh/start_ssh.sh`, then
   `/map/ssh/start_ssh.sh`.
-* `start_ssh.sh` prefers `dropbearmulti`/`authorized_keys` next to the script
-  itself, then falls back to `/fs/sd0/p6/openentune/ssh`,
+* `start_ssh.sh` prefers `dropbearmulti` next to the script itself, then
+  falls back to `/fs/sd0/p6/openentune/ssh`,
   `/fs/sd0/p6/openentune`, `/map/ssh`, `/map`, `/fs/U0/ssh`, or `/fs/U0`.
 
 So you can test the entire payload on `/map` without modifying the boot image:
 
 1. Stage `payload/map/.` to `/map/` (via SSH `scp -O` or UART).
-2. Ensure `/map/ssh/authorized_keys` contains your public key and
-   `/map/ssh/start_ssh.sh` and `/map boot.sh` are executable.
+2. Ensure `/map/ssh/start_ssh.sh` and `/map/boot.sh` are executable.
 3. Start it over UART:
 
    ```sh
@@ -167,10 +161,10 @@ persistent hook simply returns to the stock boot flow.
 
 ## 4. Stock-unit USB menu and backup (`HfofshbSnnk.ti`)
 
-This path runs entirely from a FAT32 USB flash drive and does **not** install
-anything on internal storage.  It works on a stock `/prog2` unit or a
-`/prog1` unit without the persistent hook and is independent of the
-`/fs/sd0/p6/openentune/` payload.
+This path runs from a FAT32 USB flash drive and can either run OpenEntune
+directly from USB or install/update the persistent payload and hooked boot
+image through **MANAGE INSTALLATION**.  It works on a stock `/prog2` unit or
+a `/prog1` unit without the persistent hook.
 
 Build the USB tree:
 
@@ -179,7 +173,6 @@ source scripts/env.sh
 scripts/gen-screen-stub.sh "$OPENENTUNE_LIBSCREEN"   # once
 scripts/build-tools.sh
 DROPBEAR=$OPENENTUNE_BUILD/dropbear/dropbearmulti \
-    AUTHORIZED_KEYS=/path/to/authorized_keys \
     scripts/package-usb.sh
 ```
 
@@ -200,7 +193,9 @@ touch_diag
 entune-bootslot
 ssh/start_ssh.sh
 ssh/dropbearmulti
-ssh/authorized_keys        # if AUTHORIZED_KEYS was supplied
+LICENSE
+NOTICE.md
+licenses/
 ```
 
 Insert the drive into the head unit and boot it.  Stock `start.sh` waits
@@ -243,7 +238,7 @@ Menu actions:
   Actions are **INSTALL / UPDATE** and **UNINSTALL**.
   - **INSTALL / UPDATE** requires a complete USB payload.  If `prog1` is
     already hooked, it installs/updates only the p6 payload (preserving
-    `carplay/`, existing config and SSH keys when the USB does not supply
+    `carplay/` and existing config when the USB does not supply
     replacements) and sets next boot to `prog1`.  If `prog1` is not hooked, it
     requires `prog1` and `prog2` to be identical; when active on `prog1` it
     switches next boot to `prog2` and reboots so install can be restarted from
@@ -256,7 +251,7 @@ Menu actions:
     least the current `/prog1/secondary.ifs` size.  Success offers a confirmed
     **REBOOT UNIT** button.
   - **UNINSTALL** is enabled when `prog1` is hooked or p6 payload exists.  It
-    removes `/fs/sd0/p6/openentune` (including config, SSH keys and CarPlay
+    removes `/fs/sd0/p6/openentune` (including config and CarPlay
     pairing state), and when `prog1` is hooked restores stock `prog1` from an
     unhooked `prog2`.  It aborts without changes if no stock `prog2` image is
     available.  The boot record is left unchanged.  Both install/update and
@@ -311,7 +306,7 @@ Persistent installation has two independent pieces:
 
 Create `/fs/sd0/p6/openentune/` (and `openentune/ssh/`) if needed, then copy
 `payload/openentune/` there.  Keep the same permissions (`755` for scripts and
-`dropbearmulti`, `600` for `authorized_keys`).  The files are:
+`dropbearmulti`).  The files are:
 
 ```
 /fs/sd0/p6/openentune/boot.sh
@@ -321,7 +316,6 @@ Create `/fs/sd0/p6/openentune/` (and `openentune/ssh/`) if needed, then copy
 /fs/sd0/p6/openentune/entune-bootslot
 /fs/sd0/p6/openentune/ssh/start_ssh.sh
 /fs/sd0/p6/openentune/ssh/dropbearmulti
-/fs/sd0/p6/openentune/ssh/authorized_keys
 ```
 
 `boot.sh` starts (or checks) `/fs/sd0/random -p -t` and waits until

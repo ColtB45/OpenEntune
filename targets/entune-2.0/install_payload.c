@@ -22,7 +22,6 @@ static const char *kRequired[] = {
 };
 
 static const char *kOptional[] = {
-    "ssh/authorized_keys",
     "openentune.conf"
 };
 
@@ -271,8 +270,8 @@ int oe_payload_source_missing(const char *src_root, char *missing,
 
 static const char *payload_kind(const char *rel)
 {
-    return !strcmp(rel, "ssh/authorized_keys") ? "keys"
-                                               : "config";
+    (void)rel;
+    return "config";
 }
 
 int oe_install_payload(const char *src_root, const char *dest_dir,
@@ -386,8 +385,7 @@ int oe_install_payload(const char *src_root, const char *dest_dir,
 
     for (i = 0; i < OPTIONAL_COUNT; i++) {
         char s[512], d[768], oldf[768];
-        mode_t mode = !strcmp(kOptional[i], "ssh/authorized_keys") ? 0600
-                                                                   : 0644;
+        mode_t mode = 0644;
         snprintf(s, sizeof(s), "%s/%s", src_root, kOptional[i]);
         snprintf(d, sizeof(d), "%s/%s", staging, kOptional[i]);
         snprintf(oldf, sizeof(oldf), "%s/%s", dest_dir, kOptional[i]);

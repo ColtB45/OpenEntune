@@ -329,8 +329,8 @@ native touch listeners on exit or `SIGTERM`.
   matching `ident.txt`.
 * **MANAGE INSTALLATION** — page showing p6 payload, `prog1`/`prog2` hook
   state, boot slots and USB payload status.  **INSTALL / UPDATE** installs or
-  atomically updates the p6 payload (preserving `carplay/`, existing config
-  and SSH keys when USB lacks replacements), builds hooked `prog1` from the
+  atomically updates the p6 payload (preserving `carplay/` and existing config
+  when USB lacks a replacement), builds hooked `prog1` from the
   unit's stock image when needed (generic uncompressed IFS walker, comment
   trimming, checksum recompute, passive-slot safe policy, root free space
   based on `prog1` size), and sets next boot appropriately.  **UNINSTALL**
@@ -355,7 +355,6 @@ source scripts/env.sh
 scripts/gen-screen-stub.sh "$OPENENTUNE_LIBSCREEN"   # once
 scripts/build-tools.sh
 DROPBEAR=$OPENENTUNE_BUILD/dropbear/dropbearmulti \
-    AUTHORIZED_KEYS=/path/to/authorized_keys \
     scripts/package-usb.sh
 ```
 
@@ -363,9 +362,9 @@ DROPBEAR=$OPENENTUNE_BUILD/dropbear/dropbearmulti \
 `openentune-entune-2.0-usb.tar.gz`).  Copy its contents to the root of a
 FAT32 USB drive; the tree contains `HfofshbSnnk.ti`, `USB-README.txt`,
 `entune-menu`, `backup.sh`, `openentuned`, `aa-app`, `cp-app`, `touch_diag`,
-`entune-bootslot`, `ssh/start_ssh.sh`, `ssh/dropbearmulti`, and
-`ssh/authorized_keys` when supplied.  Keep executable bits (`755`) on the
-scripts/binaries where the FAT mount honours them.
+`entune-bootslot`, `ssh/start_ssh.sh`, `ssh/dropbearmulti`, `LICENSE`,
+`NOTICE.md`, and `licenses/`.  No SSH key file is included.  Keep executable
+bits (`755`) on the scripts/binaries where the FAT mount honours them.
 
 ### Runtime options
 
@@ -392,5 +391,8 @@ scripts/binaries where the FAT mount honours them.
 * Leave the USB drive connected during backup; `sd0.dump` is about 3.9 GB and
   the full dump takes roughly 15 minutes on this unit.  A failed dump leaves
   no `done` marker.
-* The menu does not install or write anything on internal storage; the
-  early `HfofshbSnnk.ti` path is completely independent of the `/prog1` hook.
+* **MANAGE INSTALLATION** can write `/fs/sd0/p6/openentune` and, when needed,
+  build and write hooked `/prog1/secondary.ifs` (or restore stock `prog1` on
+  uninstall).  Other menu actions remain USB-only and do not change internal
+  storage; the `HfofshbSnnk.ti` launcher path itself is independent of the
+  `/prog1` hook.

@@ -122,7 +122,6 @@ The current deployment package is:
   entune-bootslot       persistent boot-slot selector + slot backup/restore worker
   ssh/start_ssh.sh
   ssh/dropbearmulti
-  ssh/authorized_keys
 ```
 
 The hooked `/prog1/secondary.ifs` `start.sh` runs

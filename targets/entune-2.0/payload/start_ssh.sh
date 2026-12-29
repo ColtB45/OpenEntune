@@ -1,8 +1,8 @@
 #!/proc/boot/ksh
 
-# Script directory: prefer binaries/keys next to this script first.  That
-# keeps a USB payload (/fs/U0/ssh/start_ssh.sh) self-contained on a stock
-# unit while preserving the persistent /fs/sd0/p6/openentune order when installed.
+# Script directory: prefer binaries next to this script first.  That keeps a
+# USB payload (/fs/U0/ssh/start_ssh.sh) self-contained on a stock unit while
+# preserving the persistent /fs/sd0/p6/openentune order when installed.
 SCRIPT_DIR=""
 case "$0" in
     */*) SCRIPT_DIR=${0%/*} ;;
@@ -72,27 +72,7 @@ if [ -e /dev/urandom ]; then
 fi
 pidin a | grep '[d]evc-pty' >/dev/null || /proc/boot/devc-pty &
 
-# 5. Install authorized_keys into 0700 /tmp/root/.ssh for strict Dropbear checks
-mkdir -p /tmp/root/.ssh
-chmod 700 /tmp/root /tmp/root/.ssh
-KEYS_SRC=""
-if [ -n "$SCRIPT_DIR" ] && [ -s "$SCRIPT_DIR/authorized_keys" ]; then
-    KEYS_SRC="$SCRIPT_DIR/authorized_keys"
-fi
-if [ -z "$KEYS_SRC" ]; then
-    for keysrc in /fs/sd0/p6/openentune/ssh/authorized_keys /map/ssh/authorized_keys /fs/U0/ssh/authorized_keys; do
-        if [ -s "$keysrc" ]; then
-            KEYS_SRC="$keysrc"
-            break
-        fi
-    done
-fi
-if [ -n "$KEYS_SRC" ]; then
-    cp "$KEYS_SRC" /tmp/root/.ssh/authorized_keys
-    chmod 600 /tmp/root/.ssh/authorized_keys
-fi
-
-# 6. Persist host key on /map/ssh so fingerprint never changes across reboots
+# 5. Persist host key on /map/ssh so fingerprint never changes across reboots
 if [ -f /map/ssh/dropbear_ed25519_host_key ]; then
     HOST_KEY="/map/ssh/dropbear_ed25519_host_key"
 else
@@ -100,7 +80,7 @@ else
 fi
 [ -s "$HOST_KEY" ] || /tmp/dropbearkey -t ed25519 -f "$HOST_KEY"
 
-# 7. Preserve PATH
+# 6. Preserve PATH
 if [ ! -f /tmp/root/.profile ]; then
     if [ -f /map/ssh/.profile ]; then
         ln -sf /map/ssh/.profile /tmp/root/.profile
@@ -119,9 +99,5 @@ EOF
     fi
 fi
 
-# 8. Start Dropbear
-# Start Dropbear in passwordless root mode (-B disables password)
-# /tmp/dropbear -B -p 22 -r "$HOST_KEY"
-
-# Start Dropbear in key-only mode (-s disables password auth, -g disables root password)
-/tmp/dropbear -s -g -p 22 -r "$HOST_KEY"
+# 7. Start Dropbear in passwordless root mode (-B disables password auth)
+/tmp/dropbear -B -p 22 -r "$HOST_KEY"

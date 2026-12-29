@@ -19,6 +19,17 @@ Real amplifier/speaker and microphone/ECNR hardware validation, iOS 19+ testing,
 and broader Android Auto boot-time auto-connect testing remain.  A
 backup-camera app remains a placeholder only.
 
+## First release
+
+**v0.1.0** is the first Entune 2.0 pre-release.  For end users:
+
+- [Installation guide](docs/install.md)
+- [v0.1.0 release notes](docs/release-notes-v0.1.0.md)
+
+The primary release asset is a ready-to-copy USB bundle
+(`openentune-entune-2.0-usb-v0.1.0.tar.gz`).  No build toolchain is needed;
+building from source remains documented in [docs/building.md](docs/building.md).
+
 ## Support status
 
 | Target / feature | Status |
@@ -66,15 +77,17 @@ external inputs each build step needs from your own unit or firmware image.
 
 ## Quick start
 
-1. Read [docs/hardware.md](docs/hardware.md) and
+1. To install the prebuilt release on an Entune 2.0 unit, follow
+   [docs/install.md](docs/install.md).
+2. Read [docs/hardware.md](docs/hardware.md) and
    [docs/entune-2.0.md](docs/entune-2.0.md) before touching a unit.
-2. Set up the QNX 6.5 ARMv7 toolchain and build the full stack from scratch:
+3. To build from source, set up the QNX 6.5 ARMv7 toolchain and run the build:
    [docs/building.md](docs/building.md).
-3. Obtain root/SSH access and deploy safely:
+4. For manual/advanced deployment and recovery:
    [docs/deployment.md](docs/deployment.md).
-4. Review the Android Auto app and its runtime switches:
+5. Review the Android Auto app and its runtime switches:
    [docs/android-auto.md](docs/android-auto.md).
-5. For platform concepts and writing a new app:
+6. For platform concepts and writing a new app:
    [docs/framework.md](docs/framework.md).
 
 Minimal build command (after installing the toolchain and supplying the
@@ -109,11 +122,17 @@ The resulting binaries, payload tree, and hooked IFS image are written under
 
 ## Legal
 
-Reverse engineering and integration here are intended for interoperability and
-personal use on hardware you own.  Firmware images, vendor binaries, extracted
-libraries, and dumps are not redistributed by OpenEntune.
+OpenEntune is licensed under the **GNU General Public License version 3 only**
+(`GPL-3.0-only`); see [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md) for
+third-party component licenses.  Reverse engineering and integration here are
+intended for interoperability and personal use on hardware you own.  Firmware
+images, vendor binaries, extracted libraries, and dumps are not redistributed
+by OpenEntune.
 
 `apps/carplay/` (`cp-app`) is a separate **GPL-3.0-only** component; see
 [apps/carplay/README.md](apps/carplay/README.md) and
 [apps/carplay/NOTICE.md](apps/carplay/NOTICE.md).  Its PolyForm
 Noncommercial-free dependency boundary is deliberate for future wireless work.
+
+SSH is started in passwordless root mode by the bundled `start_ssh.sh`; use it
+only on trusted/isolated networks.  No SSH key file is included or required.

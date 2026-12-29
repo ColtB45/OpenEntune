@@ -11,7 +11,6 @@
 #   <out>/openentune/entune-bootslot        -> /fs/sd0/p6/openentune/entune-bootslot
 #   <out>/openentune/ssh/start_ssh.sh       -> /fs/sd0/p6/openentune/ssh/start_ssh.sh
 #   <out>/openentune/ssh/dropbearmulti      -> /fs/sd0/p6/openentune/ssh/dropbearmulti
-#   <out>/openentune/ssh/authorized_keys    (if AUTHORIZED_KEYS is supplied)
 #
 # The boot scripts also search /map and /map/ssh, so the same files can be
 # staged on the persistent FAT32 /map partition for recovery/testing.
@@ -23,7 +22,6 @@
 #   $OPENENTUNE_BUILD/tools/touch_diag
 #   $OPENENTUNE_BUILD/tools/entune-bootslot.stripped
 #   $OPENENTUNE_BUILD/dropbear/dropbearmulti
-#   AUTHORIZED_KEYS=/path/to/authorized_keys (optional)
 #
 # Output:
 #   $OPENENTUNE_BUILD/payload/ and openentune-entune-2.0-payload.tar.gz
@@ -98,19 +96,10 @@ chmod 755 "$OUT/openentune/boot.sh" "$OUT/openentune/openentuned" \
     "$OUT/map/cp-app" "$OUT/map/touch_diag" "$OUT/map/entune-bootslot" \
     "$OUT/map/ssh/start_ssh.sh" "$OUT/map/ssh/dropbearmulti"
 
-if [ -n "${AUTHORIZED_KEYS:-}" ]; then
-    if [ ! -f "$AUTHORIZED_KEYS" ]; then
-        echo "ERROR: AUTHORIZED_KEYS not found: $AUTHORIZED_KEYS" >&2
-        exit 1
-    fi
-    cp "$AUTHORIZED_KEYS" "$OUT/openentune/ssh/authorized_keys"
-    cp "$AUTHORIZED_KEYS" "$OUT/map/ssh/authorized_keys"
-    chmod 600 "$OUT/openentune/ssh/authorized_keys" "$OUT/map/ssh/authorized_keys"
-else
-    echo "NOTE: AUTHORIZED_KEYS not set; copy your public key to"
-    echo "      /fs/sd0/p6/openentune/ssh/authorized_keys and /map/ssh/authorized_keys"
+if find "$OUT" -name authorized_keys -print | grep -q .; then
+    echo "ERROR: authorized_keys must not be bundled; SSH uses passwordless root mode" >&2
+    exit 1
 fi
-
 (cd "$OUT" && tar -czf "$TARBALL" openentune map)
 
 echo "==> payload tree: $OUT"

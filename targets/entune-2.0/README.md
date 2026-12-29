@@ -13,7 +13,7 @@ SP1 on TI DRA74x.
 | `patches/start.sh-persistent-hook.patch` | Stock IFS `start.sh` patch installing the `/fs/sd0/p6/openentune/boot.sh` hook; applied by `scripts/build-ifs.sh`. |
 | `patches/usblauncher.lua-android-auto.patch` | Optional stock `usblauncher.lua` ignore rules for Android Auto USB IDs. |
 | `payload/boot.sh` | Starts/seeds the QNX random source, then starts SSH and `openentuned` from `/fs/sd0/p6/openentune` or `/map`.  Logs default to stdout/stderr at warning/error threshold (`OPENENTUNE_LOG_LEVEL=info|verbose`, `OPENENTUNE_LOG_FILE` opt in). |
-| `payload/start_ssh.sh` | Brings up ASIX Ethernet at `10.1.1.47`, sets up `/dev/urandom` (waiting until readable), authorized keys, host key, and starts Dropbear key-only.  Prefers files next to the script (for a self-contained `/fs/U0/ssh` payload) before the persistent paths. |
+| `payload/start_ssh.sh` | Brings up ASIX Ethernet at `10.1.1.47`, sets up `/dev/urandom` (waiting until readable), host key, and starts Dropbear in passwordless root mode (`-B`).  No `authorized_keys` file is used.  Prefers files next to the script (for a self-contained `/fs/U0/ssh` payload) before the persistent paths. |
 | `payload/backup.sh` | Backup implementation run by the USB menu; follows the known-good `start.sh` dump format, omits the unsafe `pidin fds` probe, saves both boot-slot images/manifests under `slots/`, and leaves shutdown to the menu. |
 | `payload/HfofshbSnnk.ti.sh` | Launcher source encoded into the USB `HfofshbSnnk.ti`; kills `dumper` and starts `/fs/U0/entune-menu`. |
 | `payload/USB-README.txt` | Short instructions copied to the USB flash drive root. |

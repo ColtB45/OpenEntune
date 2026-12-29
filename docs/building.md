@@ -122,10 +122,6 @@ These files come from hardware/firmware you own and are **not distributed**:
    scripts/gen-acua-gotfix.py /path/to/libacua.so
    ```
 
-4. **`authorized_keys`** — your SSH public key(s), for package/deploy.  This is
-   not a build requirement for the binaries; see
-   [deployment.md](deployment.md).
-
 Place `libscreen.so.1` at `$OPENENTUNE_BUILD/target-libs/libscreen.so.1` if
 you want to use the default `OPENENTUNE_LIBSCREEN` path.
 
@@ -137,7 +133,6 @@ From the repository root:
 source scripts/env.sh
 export OPENENTUNE_LIBSCREEN=/path/to/libscreen.so.1
 export STOCK_IFS=/path/to/stock-secondary.ifs
-export AUTHORIZED_KEYS=/path/to/authorized_keys   # optional; for payload packaging
 scripts/build-all.sh
 ```
 
@@ -322,7 +317,6 @@ openentune/             # install to /fs/sd0/p6/openentune/
   touch_diag
   ssh/start_ssh.sh
   ssh/dropbearmulti
-  ssh/authorized_keys   # if AUTHORIZED_KEYS was supplied
 map/                    # stage/copy to /map/
   boot.sh
   openentuned
@@ -331,7 +325,6 @@ map/                    # stage/copy to /map/
   touch_diag
   ssh/start_ssh.sh
   ssh/dropbearmulti
-  ssh/authorized_keys   # if AUTHORIZED_KEYS was supplied
 ```
 
 It also writes a tar.gz archive
@@ -356,14 +349,16 @@ touch_diag
 entune-bootslot
 ssh/start_ssh.sh
 ssh/dropbearmulti
-ssh/authorized_keys   # if AUTHORIZED_KEYS was supplied
+LICENSE
+NOTICE.md
+licenses/
 ```
 
 `HfofshbSnnk.ti` is generated from
 `targets/entune-2.0/payload/HfofshbSnnk.ti.sh` with
-`tools/entune_encode.py`.  This tree is independent of the persistent
-`/fs/sd0/p6/openentune/` payload and does not install anything on internal
-storage.
+`tools/entune_encode.py`.  The USB menu can run OpenEntune directly from the
+drive, or install/update the persistent `/fs/sd0/p6/openentune/` payload and
+hooked passive boot image through **MANAGE INSTALLATION**.
 
 ### `scripts/build-ifs.sh`
 
@@ -417,6 +412,5 @@ scripts/build-aa-app.sh
 scripts/build-tools.sh
 scripts/package-payload.sh
 DROPBEAR=$OPENENTUNE_BUILD/dropbear/dropbearmulti \
-    AUTHORIZED_KEYS=/path/to/authorized_keys \
     scripts/package-usb.sh
 ```

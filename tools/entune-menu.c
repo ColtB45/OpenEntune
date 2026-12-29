@@ -1757,7 +1757,7 @@ static void manage_worker(int op)
         }
         if (payload_exists) {
             snprintf(extra2, sizeof(extra2),
-                     "path=%s removes=config,ssh-keys,carplay-state", dest);
+                     "path=%s removes=config,carplay-state", dest);
             MANAGER_BEGIN("uninstall-payload", extra2);
             if (worker_stop_openentuned() != 0)
                 MANAGER_FAIL("STOP OPENENTUNED FIRST");
@@ -1965,7 +1965,7 @@ static void manage_start_install(void)
         snprintf(g_cf_l2, sizeof(g_cf_l2), "DEST: /FS/SD0/P6/OPENENTUNE");
         if (g_have_p6_payload)
             snprintf(g_cf_l3, sizeof(g_cf_l3),
-                     "REPLACES PAYLOAD; KEEPS CONFIG, KEYS AND CARPLAY.");
+                     "REPLACES PAYLOAD; KEEPS CONFIG AND CARPLAY.");
         else
             snprintf(g_cf_l3, sizeof(g_cf_l3),
                      "INSTALLS PAYLOAD TO INTERNAL P6 STORAGE.");
@@ -2049,7 +2049,7 @@ static void manage_start_uninstall(void)
     else
         snprintf(g_cf_l2, sizeof(g_cf_l2), "NO BOOT IMAGE CHANGE");
     snprintf(g_cf_l3, sizeof(g_cf_l3),
-             "REMOVES CONFIG, SSH KEYS AND CARPLAY PAIRING.");
+             "REMOVES CONFIG AND CARPLAY PAIRING.");
     snprintf(g_cf_l4, sizeof(g_cf_l4), "THIS CANNOT BE UNDONE.");
     g_screen = SCR_CONFIRM_BOOT;
 }

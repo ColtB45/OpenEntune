@@ -11,8 +11,7 @@ typedef void (*oe_install_progress_fn)(void *ctx, int pct, const char *msg,
 
 /* Return the number of missing required payload files from src_root and
  * write a space-separated list to missing.  Required files are regular
- * files, not symlinks.  Optional ssh/authorized_keys and openentune.conf may
- * be absent. */
+ * files, not symlinks.  Optional openentune.conf may be absent. */
 int oe_payload_source_missing(const char *src_root, char *missing,
                               size_t missing_sz);
 
