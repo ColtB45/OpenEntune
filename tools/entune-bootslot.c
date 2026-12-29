@@ -37,6 +37,7 @@
 #define OFF_ERR_RESET_CNT 0x31cu
 #define OFF_ROLLBACK_FLAG 0x31du
 #define OFF_INSTALL_STATUS 0x344u
+#define AUTO_COUNTER_THRESHOLD 7u
 
 #define SIDE_PROG1 0xaau
 #define SIDE_PROG2 0x55u
@@ -124,7 +125,8 @@ static void usage(FILE *out, const char *argv0)
             "                  back up one slot image to the USB backup folder\n"
             "  restore <backup-slot> <target-slot> <usb-root> [status-file]\n"
             "                  restore a slot backup to the passive slot\n"
-            "  wait-commit     wait until the QSPI backup blocks are valid/stable\n",
+            "  wait-commit     wait until the QSPI backup blocks are valid/stable\n"
+            "  auto-maintain   reset boot counter when active==next and near cycle\n",
             argv0);
 }
 
@@ -589,7 +591,7 @@ static int cmd_op_toggle(const struct boot_ops *ops, const char *usb_root,
     return 0;
 }
 
-static int cmd_wait_commit(void)
+static int wait_for_qspi_stable(int attempts)
 {
     void *qspi_map;
     const unsigned char *qspi;
@@ -603,10 +605,10 @@ static int cmd_wait_commit(void)
     if (qspi_map == MAP_FAILED || qspi_map == (void *)-1) {
         fprintf(stderr, "entune-bootslot: cannot map QSPI for commit check: %s\n",
                 strerror(errno));
-        return 1;
+        return -1;
     }
     qspi = (const unsigned char *)qspi_map;
-    for (i = 0; i < 300; i++) {
+    for (i = 0; i < attempts; i++) {
         valid = qspi_scan_state(qspi, &hash);
         if (valid) {
             if (stable > 0 && hash == last)
@@ -616,7 +618,6 @@ static int cmd_wait_commit(void)
             last = hash;
             if (stable >= 3) {
                 munmap(qspi_map, QSPI_SCAN_LEN);
-                printf("commit=ok\n");
                 return 0;
             }
         } else {
@@ -627,6 +628,69 @@ static int cmd_wait_commit(void)
     munmap(qspi_map, QSPI_SCAN_LEN);
     fprintf(stderr,
             "entune-bootslot: QSPI commit not confirmed (valid=%d)\n", valid);
+    return -1;
+}
+
+static int cmd_wait_commit(void)
+{
+    if (wait_for_qspi_stable(300) != 0) return 1;
+    printf("commit=ok\n");
+    return 0;
+}
+
+static int cmd_auto_maintain(const struct boot_ops *ops)
+{
+    unsigned char buf[BOOT_DATA_SIZE];
+    unsigned char verify[BOOT_DATA_SIZE];
+    unsigned char current = 0;
+    unsigned previous_counter;
+
+    if (read_boot_record(ops, buf) != 0) {
+        printf("result=fail reason=read-record\n");
+        return 1;
+    }
+    if (read_current_side(&current) != 0 ||
+        (current != SIDE_PROG1 && current != SIDE_PROG2)) {
+        printf("result=fail reason=read-current\n");
+        return 1;
+    }
+    if (buf[OFF_BOOT_SIDE] != current) {
+        printf("result=skip reason=next-differs active=%s next=%s\n",
+               side_name(current), side_name(buf[OFF_BOOT_SIDE]));
+        return 0;
+    }
+    if (buf[OFF_INSTALL_STATUS] != 0) {
+        printf("result=skip reason=install-status=%u active=%s\n",
+               buf[OFF_INSTALL_STATUS], side_name(current));
+        return 0;
+    }
+    previous_counter = buf[OFF_ERR_RESET_CNT];
+    if (previous_counter < AUTO_COUNTER_THRESHOLD) {
+        printf("result=skip reason=counter-low counter=%u active=%s\n",
+               previous_counter, side_name(current));
+        return 0;
+    }
+    buf[OFF_ERR_RESET_CNT] = 0;
+    buf[OFF_ROLLBACK_FLAG] = 1;
+    if (write_boot_record(ops, buf) == 0) {
+        printf("result=ok active=%s previous_counter=%u counter=0\n",
+               side_name(current), previous_counter);
+        return 0;
+    }
+    /* The logical record may already be updated even if the commit wait
+     * returned an error; confirm before reporting failure. */
+    if (read_boot_record(ops, verify) == 0 &&
+        verify[OFF_BOOT_SIDE] == current &&
+        verify[OFF_ERR_RESET_CNT] == 0 &&
+        verify[OFF_ROLLBACK_FLAG] == 1 &&
+        wait_for_qspi_stable(300) == 0) {
+        printf("result=ok active=%s previous_counter=%u counter=0 "
+               "note=confirmed-after-write-error\n",
+               side_name(current), previous_counter);
+        return 0;
+    }
+    printf("result=fail reason=commit active=%s previous_counter=%u\n",
+           side_name(current), previous_counter);
     return 1;
 }
 
@@ -730,6 +794,7 @@ int main(int argc, char **argv)
                strcmp(cmd, "next") != 0 &&
                strcmp(cmd, "toggle") != 0 &&
                strcmp(cmd, "wait-commit") != 0 &&
+               strcmp(cmd, "auto-maintain") != 0 &&
                strcmp(cmd, "set") != 0) {
         fprintf(stderr, "entune-bootslot: unknown command '%s'\n", cmd);
         usage(stderr, argv[0]);
@@ -770,6 +835,8 @@ int main(int argc, char **argv)
     if (boot_ops_open(&ops) != 0)
         return 1;
 
+    if (strcmp(cmd, "auto-maintain") == 0)
+        return cmd_auto_maintain(&ops);
     if (strcmp(cmd, "status") == 0)
         return cmd_status(&ops);
     if (strcmp(cmd, "next") == 0)

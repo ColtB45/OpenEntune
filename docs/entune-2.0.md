@@ -299,6 +299,19 @@ is seeded/readable (`dd ... count=1`) before launching `openentuned`/Dropbear.
 and returns `EAGAIN` during that window, which previously made the first
 `cp-app` mbedTLS seed fail and triggered a 2 s launch retry.
 
+When `openentuned` is launched from the persistent
+`/fs/sd0/p6/openentune/openentuned` path and stays up for 3 minutes without
+the selector being open/busy, it runs `/fs/sd0/p6/openentune/entune-bootslot
+auto-maintain` once in the background.  The helper resets the persistent boot
+counter only when `current == next`, the record is valid, no VUP install
+status is set, and the counter is at least `7` (the IPL toggles above `9`).
+The write uses the same side, `counter=0`, `rollback=1`, and a confirmed QSPI
+commit.  A pending `NEXT != ACTIVE` switch is never changed.  Results are
+logged at info level via `openentuned` (`OPENENTUNE_LOG_LEVEL=info`) and full
+helper output is in `/tmp/openentuned-bootslot.log`; failures log at error
+level once and are not retried in a loop.  Shutdown waits for an in-flight
+maintenance helper before exiting.
+
 ## Known limitations and unresolved items
 
 * Only Entune 2.0 is verified; other Entune generations are unsupported.

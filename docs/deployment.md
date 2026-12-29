@@ -274,6 +274,12 @@ Menu actions:
   menu, then runs `sync` + `/proc/boot/shutdown` to restart the unit.
 * **EXIT TO STOCK UI** — restores native touch and closes the overlay.
 
+When `openentuned` starts from the persistent p6 payload and remains
+healthy for 3 minutes, it runs `entune-bootslot auto-maintain` in the
+background.  This resets the boot counter only when `ACTIVE == NEXT`, no VUP
+install status is set, and the counter is at least `7`; it never changes a
+pending slot switch.  Output is in `/tmp/openentuned-bootslot.log`.
+
 The double-APPS OpenEntune selector has the same two-page **SYSTEM INFO**
 screen, a **BOOT SLOT** manager with the same helper-backed actions, and a
 **REBOOT UNIT** entry (with its own confirmation screen); confirmed reboot

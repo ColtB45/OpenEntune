@@ -1219,14 +1219,114 @@ class Server {
     if (!app_.init()) {
       return false;
     }
+    bootMaintStart_ = std::chrono::steady_clock::now();
     logi("platform daemon ready at %s", sockPath_.c_str());
     return true;
+  }
+
+  void setPersistentLaunch(bool persistent) { persistentLaunch_ = persistent; }
+
+  std::string readBootMaintLine() {
+    FILE *f = fopen("/tmp/openentuned-bootslot.log", "rb");
+    char line[512];
+    char best[512] = {0};
+    if (f == nullptr) return std::string();
+    while (fgets(line, sizeof(line), f) != nullptr) {
+      size_t n = strlen(line);
+      while (n > 0 && (line[n - 1] == '\n' || line[n - 1] == '\r'))
+        line[--n] = '\0';
+      if (n > 0) snprintf(best, sizeof(best), "%s", line);
+    }
+    fclose(f);
+    return std::string(best);
+  }
+
+  void finishBootMaint(int status) {
+    std::string line = readBootMaintLine();
+    bool okexit = WIFEXITED(status) && WEXITSTATUS(status) == 0;
+    if (okexit && line.compare(0, 9, "result=ok") == 0) {
+      logi("bootslot: auto-maintenance reset: %s", line.c_str());
+    } else if (okexit && line.compare(0, 11, "result=skip") == 0) {
+      logi("bootslot: auto-maintenance skipped: %s", line.c_str());
+    } else if (!line.empty()) {
+      logf("bootslot: auto-maintenance failed: %s", line.c_str());
+    } else {
+      logf("bootslot: auto-maintenance failed (status 0x%x)", status);
+    }
+  }
+
+  void startBootMaint() {
+    const char *helper = "/fs/sd0/p6/openentune/entune-bootslot";
+    char helper_path[256];
+    char arg0[256];
+    char arg1[] = "auto-maintain";
+    if (access(helper, X_OK) != 0) {
+      logi("bootslot: auto-maintenance helper missing at %s", helper);
+      return;
+    }
+    snprintf(helper_path, sizeof(helper_path), "%s", helper);
+    snprintf(arg0, sizeof(arg0), "%s", helper);
+    char *argv[] = {arg0, arg1, nullptr};
+    posix_spawn_file_actions_t fa;
+    posix_spawn_file_actions_init(&fa);
+    posix_spawn_file_actions_addopen(
+        &fa, STDOUT_FILENO, "/tmp/openentuned-bootslot.log",
+        O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    posix_spawn_file_actions_addopen(
+        &fa, STDERR_FILENO, "/tmp/openentuned-bootslot.log",
+        O_WRONLY | O_CREAT | O_APPEND, 0644);
+    posix_spawn_file_actions_addopen(&fa, STDIN_FILENO, "/dev/null",
+                                     O_RDONLY, 0);
+    pid_t pid = -1;
+    int rc = posix_spawn(&pid, helper_path, &fa, nullptr, argv, environ);
+    posix_spawn_file_actions_destroy(&fa);
+    if (rc != 0 || pid <= 0) {
+      logf("bootslot: auto-maintenance spawn failed: %d", rc);
+      return;
+    }
+    bootMaintPid_ = pid;
+    logi("bootslot: auto-maintenance started");
+  }
+
+  void pollBootMaint() {
+    if (!persistentLaunch_) return;
+    if (!bootMaintStarted_) {
+      if (selector_.isVisible() || selector_.isBusy()) return;
+      if (std::chrono::steady_clock::now() - bootMaintStart_ <
+          std::chrono::seconds(180))
+        return;
+      bootMaintStarted_ = true;
+      startBootMaint();
+      return;
+    }
+    if (bootMaintPid_ > 0) {
+      int status = 0;
+      pid_t r = waitpid(bootMaintPid_, &status, WNOHANG);
+      if (r == bootMaintPid_) {
+        finishBootMaint(status);
+        bootMaintPid_ = -1;
+      }
+    }
+  }
+
+  void reapBootMaintBlocking() {
+    if (bootMaintPid_ <= 0) return;
+    int status = 0;
+    pid_t r;
+    do {
+      r = waitpid(bootMaintPid_, &status, 0);
+    } while (r < 0 && errno == EINTR);
+    if (r == bootMaintPid_) {
+      finishBootMaint(status);
+      bootMaintPid_ = -1;
+    }
   }
 
   void run() {
     auto nextAppPoll = std::chrono::steady_clock::now();
     while (g_running.load()) {
       processActions();
+      pollBootMaint();
       if (selector_.isVisible()) selector_.tick();
       if (std::chrono::steady_clock::now() >= nextAppPoll) {
         app_.poll();
@@ -1269,6 +1369,7 @@ class Server {
   void shutdown() {
     if (shuttingDown_) return;
     shuttingDown_ = true;
+    reapBootMaintBlocking();
     if (listenFd_ >= 0) {
       close(listenFd_);
       listenFd_ = -1;
@@ -1833,6 +1934,10 @@ class Server {
   int wakePipe_[2] = {-1, -1};
   std::string sockPath_;
   bool shuttingDown_ = false;
+  bool persistentLaunch_ = false;
+  std::chrono::steady_clock::time_point bootMaintStart_;
+  bool bootMaintStarted_ = false;
+  pid_t bootMaintPid_ = -1;
 
   std::mutex stateMutex_;
   std::shared_ptr<Connection> activeConn_;
@@ -1865,14 +1970,17 @@ Server *g_server = nullptr;
 }  // namespace
 
 int main(int argc, char **argv) {
-  (void)argc;
-  (void)argv;
   openentune_log_init(0);
   signal(SIGINT, onSignal);
   signal(SIGTERM, onSignal);
   signal(SIGPIPE, SIG_IGN);
 
   Server server;
+  {
+    const char prefix[] = "/fs/sd0/p6/openentune/";
+    const char *self = (argc > 0 && argv[0] != nullptr) ? argv[0] : "";
+    server.setPersistentLaunch(strncmp(self, prefix, strlen(prefix)) == 0);
+  }
   g_server = &server;
   if (!server.init()) {
     logf("platform daemon initialization failed");

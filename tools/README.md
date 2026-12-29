@@ -228,6 +228,7 @@ entune-bootslot op-toggle <usb-root> [status-file]
 entune-bootslot backup <prog1|prog2> <usb-root> [status-file]
 entune-bootslot restore <backup-slot> <target-slot> <usb-root> [status-file]
 entune-bootslot wait-commit     # wait until QSPI backup blocks are valid/stable
+entune-bootslot auto-maintain   # guarded counter reset near IPL cycle threshold
 ```
 
 The `op-toggle`, `backup`, and `restore` commands are the menu/selector
@@ -247,6 +248,13 @@ record was already queued by an idempotent retry).  The Install/Update worker
 captures helper output and exit status, accepts a committed record even when
 the helper returned nonzero after the logical write, and confirms the QSPI
 commit before offering Reboot Unit.
+
+`auto-maintain` is the guarded boot-counter maintenance command used by
+`openentuned`.  It resets the counter (to `0`, rollback flag `1`, same active
+side) only when the record is valid, `current == next`, `install_status == 0`,
+and the counter is at least the threshold (`7`, below the IPL toggle point
+above `9`).  It confirms the QSPI commit and prints `result=ok`, `result=skip`
+or `result=fail`; it does not modify a pending slot switch.
 
 `status` prints `current`, `next`, boot `counter`, `rollback`,
 `install_status`, and `pending_switch`.  The set commands are idempotent: if
