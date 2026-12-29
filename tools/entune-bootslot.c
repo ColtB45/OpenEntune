@@ -123,7 +123,8 @@ static void usage(FILE *out, const char *argv0)
             "  backup <prog1|prog2> <usb-root> [status-file]\n"
             "                  back up one slot image to the USB backup folder\n"
             "  restore <backup-slot> <target-slot> <usb-root> [status-file]\n"
-            "                  restore a slot backup to the passive slot\n",
+            "                  restore a slot backup to the passive slot\n"
+            "  wait-commit     wait until the QSPI backup blocks are valid/stable\n",
             argv0);
 }
 
@@ -315,7 +316,7 @@ static int wait_for_qspi_commit(const unsigned char *map, uint64_t before)
     int changed = 0;
     int i;
 
-    for (i = 0; i < 150; i++) {
+    for (i = 0; i < 600; i++) {
         valid = qspi_scan_state(map, &hash);
         if (valid && hash != before) {
             changed = 1;
@@ -588,6 +589,47 @@ static int cmd_op_toggle(const struct boot_ops *ops, const char *usb_root,
     return 0;
 }
 
+static int cmd_wait_commit(void)
+{
+    void *qspi_map;
+    const unsigned char *qspi;
+    uint64_t hash = 0, last = 0;
+    int valid = 0, stable = 0;
+    int i;
+
+    qspi_map = mmap_device_memory(0, QSPI_SCAN_LEN,
+                                  PROT_READ | PROT_WRITE | PROT_NOCACHE, 0,
+                                  QSPI_SCAN_BASE);
+    if (qspi_map == MAP_FAILED || qspi_map == (void *)-1) {
+        fprintf(stderr, "entune-bootslot: cannot map QSPI for commit check: %s\n",
+                strerror(errno));
+        return 1;
+    }
+    qspi = (const unsigned char *)qspi_map;
+    for (i = 0; i < 300; i++) {
+        valid = qspi_scan_state(qspi, &hash);
+        if (valid) {
+            if (stable > 0 && hash == last)
+                stable++;
+            else
+                stable = 1;
+            last = hash;
+            if (stable >= 3) {
+                munmap(qspi_map, QSPI_SCAN_LEN);
+                printf("commit=ok\n");
+                return 0;
+            }
+        } else {
+            stable = 0;
+        }
+        usleep(100000);
+    }
+    munmap(qspi_map, QSPI_SCAN_LEN);
+    fprintf(stderr,
+            "entune-bootslot: QSPI commit not confirmed (valid=%d)\n", valid);
+    return 1;
+}
+
 int main(int argc, char **argv)
 {
     openentune_log_init(0);
@@ -687,6 +729,7 @@ int main(int argc, char **argv)
                strcmp(cmd, "current") != 0 &&
                strcmp(cmd, "next") != 0 &&
                strcmp(cmd, "toggle") != 0 &&
+               strcmp(cmd, "wait-commit") != 0 &&
                strcmp(cmd, "set") != 0) {
         fprintf(stderr, "entune-bootslot: unknown command '%s'\n", cmd);
         usage(stderr, argv[0]);
@@ -720,6 +763,9 @@ int main(int argc, char **argv)
         printf("%s\n", side_name(current));
         return 0;
     }
+
+    if (strcmp(cmd, "wait-commit") == 0)
+        return cmd_wait_commit();
 
     if (boot_ops_open(&ops) != 0)
         return 1;

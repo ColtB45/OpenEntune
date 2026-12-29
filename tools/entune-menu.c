@@ -1301,15 +1301,45 @@ static int worker_stop_openentuned(void)
     return process_alive(pid) ? -1 : 0;
 }
 
-static int worker_set_boot_slot(const char *slot)
+static int worker_read_last_line(const char *path, char *out, size_t outsz)
+{
+    FILE *f = fopen(path, "r");
+    char line[512];
+    char best[512];
+    best[0] = '\0';
+    if (!f) {
+        if (out && outsz) out[0] = '\0';
+        return -1;
+    }
+    while (fgets(line, sizeof(line), f)) {
+        size_t n = strlen(line);
+        size_t i;
+        while (n > 0 && (line[n - 1] == '\n' || line[n - 1] == '\r'))
+            line[--n] = '\0';
+        for (i = 0; i < n; i++) {
+            unsigned char c = (unsigned char)line[i];
+            if (c < 32 || c == '|') line[i] = ' ';
+        }
+        if (n > 0) snprintf(best, sizeof(best), "%s", line);
+    }
+    fclose(f);
+    if (out && outsz) snprintf(out, outsz, "%s", best);
+    return 0;
+}
+
+static int worker_run_helper_capture(char *const argv[],
+                                     const char *logpath, int *exitcode,
+                                     char *last, size_t lastsz)
 {
     pid_t pid;
     int status = 0;
-    if (resolve_helper() != 0) return -1;
+
+    if (last && lastsz) last[0] = '\0';
+    *exitcode = -1;
     pid = fork();
     if (pid < 0) return -1;
     if (pid == 0) {
-        int fd = open("/dev/null", O_WRONLY);
+        int fd = open(logpath, O_WRONLY | O_CREAT | O_TRUNC, 0644);
         if (fd >= 0) {
             dup2(fd, STDOUT_FILENO);
             dup2(fd, STDERR_FILENO);
@@ -1320,13 +1350,123 @@ static int worker_set_boot_slot(const char *slot)
             dup2(fd, STDIN_FILENO);
             if (fd > 2) close(fd);
         }
-        execl(g_helper, g_helper, "set", slot, (char *)NULL);
+        execv(argv[0], argv);
         _exit(127);
     }
     while (waitpid(pid, &status, 0) < 0) {
         if (errno != EINTR) return -1;
     }
-    return (WIFEXITED(status) && WEXITSTATUS(status) == 0) ? 0 : -1;
+    if (WIFEXITED(status))
+        *exitcode = WEXITSTATUS(status);
+    else if (WIFSIGNALED(status))
+        *exitcode = 128 + WTERMSIG(status);
+    else
+        *exitcode = 255;
+    worker_read_last_line(logpath, last, lastsz);
+    return 0;
+}
+
+static int worker_query_next_matches(const char *slot)
+{
+    struct oe_boot_slot_info bi;
+    if (oe_boot_slot_query(g_helper, &bi) != 0) return -1;
+    return (bi.next_known && !strcmp(bi.next, slot)) ? 1 : 0;
+}
+
+static int worker_wait_commit(char *last, size_t lastsz, int *exitcode)
+{
+    char *argv[4];
+    argv[0] = g_helper;
+    argv[1] = (char *)"wait-commit";
+    argv[2] = NULL;
+    return worker_run_helper_capture(argv, "/tmp/entune-bootslot.commit.log",
+                                     exitcode, last, lastsz);
+}
+
+static int worker_set_boot_slot(const char *slot, char *detail,
+                                size_t detailsz, char *err, size_t errsz)
+{
+    char last_set[200] = "";
+    char last_commit[200] = "";
+    int set_exit = -1, commit_exit = -1;
+    int set_attempts = 0, commit_attempts = 0;
+    int next_ok = -1, commit_ok = 0;
+    char *argv[5];
+
+    if (resolve_helper() != 0) {
+        if (err && errsz) snprintf(err, errsz, "HELPER NOT FOUND");
+        if (detail && detailsz) detail[0] = '\0';
+        return -1;
+    }
+    argv[0] = g_helper;
+    argv[1] = (char *)"set";
+    argv[2] = (char *)slot;
+    argv[3] = NULL;
+    for (set_attempts = 1; set_attempts <= 2; set_attempts++) {
+        if (worker_run_helper_capture(argv, "/tmp/entune-bootslot.set.log",
+                                      &set_exit, last_set,
+                                      sizeof(last_set)) != 0) {
+            set_exit = -1;
+            snprintf(last_set, sizeof(last_set), "HELPER SPAWN FAILED");
+        }
+        next_ok = worker_query_next_matches(slot);
+        if (next_ok == 1) break;
+        sleep(1);
+    }
+    if (next_ok != 1) {
+        if (err && errsz) snprintf(err, errsz, "BOOT SLOT UPDATE FAILED");
+        if (detail && detailsz)
+            snprintf(detail, detailsz,
+                     "helper_set_exit=%d set_attempts=%d record=not-%s note=%s",
+                     set_exit, set_attempts, slot, last_set);
+        return -1;
+    }
+    argv[1] = (char *)"wait-commit";
+    argv[2] = NULL;
+    for (commit_attempts = 1; commit_attempts <= 2; commit_attempts++) {
+        if (worker_wait_commit(last_commit, sizeof(last_commit),
+                               &commit_exit) != 0) {
+            commit_exit = -1;
+            snprintf(last_commit, sizeof(last_commit),
+                     "COMMIT HELPER SPAWN FAILED");
+        }
+        if (commit_exit == 0) {
+            commit_ok = 1;
+            break;
+        }
+        if (commit_attempts == 1 && commit_exit == 2 &&
+            strstr(last_commit, "unknown command") != NULL &&
+            set_exit == 0) {
+            /* Older helper without wait-commit: a successful set already
+             * waited for the QSPI commit internally. */
+            commit_ok = 1;
+            snprintf(last_commit, sizeof(last_commit),
+                     "LEGACY HELPER SET EXIT 0 ALREADY WAITED");
+            break;
+        }
+        sleep(1);
+    }
+    if (!commit_ok) {
+        if (err && errsz) snprintf(err, errsz, "QSPI COMMIT NOT CONFIRMED");
+        if (detail && detailsz)
+            snprintf(detail, detailsz,
+                     "helper_set_exit=%d set_attempts=%d record=%s commit_exit=%d commit_attempts=%d note=%s commit_note=%s",
+                     set_exit, set_attempts, slot, commit_exit, commit_attempts,
+                     last_set, last_commit);
+        return -1;
+    }
+    if (detail && detailsz) {
+        if (set_exit != 0 || set_attempts > 1 || commit_attempts > 1)
+            snprintf(detail, detailsz,
+                     "helper_set_exit=%d set_attempts=%d record=%s commit=OK commit_attempts=%d note=%s commit_note=%s",
+                     set_exit, set_attempts, slot, commit_attempts, last_set,
+                     last_commit);
+        else
+            snprintf(detail, detailsz,
+                     "helper_set_exit=0 set_attempts=1 record=%s commit=OK",
+                     slot);
+    }
+    return 0;
 }
 
 static int worker_root_space_for(const char *path)
@@ -1351,6 +1491,7 @@ static void manage_worker(int op)
     char folder[256], active[16], next[16], count[32];
     char err[200], missing[256], extra[1000], phase_op[32];
     char sha1[65], sha2[65], extra2[1200];
+    char bdetail[700], berr[200], extra_tmp[1600];
     struct worker_prog wp;
     struct oe_ifs_info i1, i2;
     int phase_begun = 0;
@@ -1415,8 +1556,17 @@ static void manage_worker(int op)
             goto fail;
         MANAGER_OK();
         MANAGER_BEGIN("install-set-next", "target=prog1");
-        if (worker_set_boot_slot("prog1") != 0)
-            MANAGER_FAIL("BOOT SLOT UPDATE FAILED");
+        maint_status_write("RUNNING", 90, "UPDATING NEXT BOOT SLOT",
+                           "WAITING FOR QSPI COMMIT");
+        if (worker_set_boot_slot("prog1", bdetail, sizeof(bdetail), berr,
+                                 sizeof(berr)) != 0) {
+            snprintf(extra_tmp, sizeof(extra_tmp), "%s %s bootslot_error=%s",
+                     extra, bdetail, berr);
+            snprintf(extra, sizeof(extra), "%s", extra_tmp);
+            MANAGER_FAIL("INSTALLED; NEXT BOOT NOT SET");
+        }
+        snprintf(extra_tmp, sizeof(extra_tmp), "%s %s", extra, bdetail);
+        snprintf(extra, sizeof(extra), "%s", extra_tmp);
         worker_get_state(active, sizeof(active), next, sizeof(next), count,
                          sizeof(count));
         MANAGER_OK();
@@ -1488,8 +1638,17 @@ static void manage_worker(int op)
         MANAGER_OK();
 
         MANAGER_BEGIN("install-set-next", "target=prog1");
-        if (worker_set_boot_slot("prog1") != 0)
-            MANAGER_FAIL("BOOT SLOT UPDATE FAILED");
+        maint_status_write("RUNNING", 92, "UPDATING NEXT BOOT SLOT",
+                           "WAITING FOR QSPI COMMIT");
+        if (worker_set_boot_slot("prog1", bdetail, sizeof(bdetail), berr,
+                                 sizeof(berr)) != 0) {
+            snprintf(extra_tmp, sizeof(extra_tmp), "%s %s bootslot_error=%s",
+                     extra, bdetail, berr);
+            snprintf(extra, sizeof(extra), "%s", extra_tmp);
+            MANAGER_FAIL("INSTALLED; NEXT BOOT NOT SET");
+        }
+        snprintf(extra_tmp, sizeof(extra_tmp), "%s %s", extra, bdetail);
+        snprintf(extra, sizeof(extra), "%s", extra_tmp);
         worker_get_state(active, sizeof(active), next, sizeof(next), count,
                          sizeof(count));
         MANAGER_OK();
@@ -1520,8 +1679,17 @@ static void manage_worker(int op)
                  "source=%s compare=%s target=prog2 stock_sha256=%s",
                  prog1, prog2, sha1);
         MANAGER_BEGIN("install-switch-slot", extra2);
-        if (worker_set_boot_slot("prog2") != 0)
+        maint_status_write("RUNNING", 60, "UPDATING NEXT BOOT SLOT",
+                           "WAITING FOR QSPI COMMIT");
+        if (worker_set_boot_slot("prog2", bdetail, sizeof(bdetail), berr,
+                                 sizeof(berr)) != 0) {
+            snprintf(extra_tmp, sizeof(extra_tmp), "%s %s bootslot_error=%s",
+                     extra, bdetail, berr);
+            snprintf(extra, sizeof(extra), "%s", extra_tmp);
             MANAGER_FAIL("BOOT SLOT UPDATE FAILED");
+        }
+        snprintf(extra_tmp, sizeof(extra_tmp), "%s %s", extra, bdetail);
+        snprintf(extra, sizeof(extra), "%s", extra_tmp);
         worker_get_state(active, sizeof(active), next, sizeof(next), count,
                          sizeof(count));
         MANAGER_OK();

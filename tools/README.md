@@ -227,6 +227,7 @@ entune-bootslot toggle            # flip persistent next-boot slot
 entune-bootslot op-toggle <usb-root> [status-file]
 entune-bootslot backup <prog1|prog2> <usb-root> [status-file]
 entune-bootslot restore <backup-slot> <target-slot> <usb-root> [status-file]
+entune-bootslot wait-commit     # wait until QSPI backup blocks are valid/stable
 ```
 
 The `op-toggle`, `backup`, and `restore` commands are the menu/selector
@@ -239,6 +240,13 @@ slot, checks free space, stages and verifies the image on the target
 filesystem, then renames it over the passive slot.  Progress uses the same
 `RUNNING|pct|message|detail` / `DONE` / `FAIL` status-file convention as
 `backup.sh`.
+
+`wait-commit` waits for the QSPI backup blocks to be valid and stable
+(used after `set` to confirm the physical flash commit, including when the
+record was already queued by an idempotent retry).  The Install/Update worker
+captures helper output and exit status, accepts a committed record even when
+the helper returned nonzero after the logical write, and confirms the QSPI
+commit before offering Reboot Unit.
 
 `status` prints `current`, `next`, boot `counter`, `rollback`,
 `install_status`, and `pending_switch`.  The set commands are idempotent: if
