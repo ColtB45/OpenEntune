@@ -296,7 +296,7 @@ Cross-builds the curated target tools from `tools/`:
 * `b64recv` — UART Base64/zlib receiver.
 * `b64send` — UART Base64/zlib sender (links `-lz`).
 * `touch_diag` — ACUA touch/button diagnostic linked against the screen stub,
-  shared 5x7 font and `targets/entune-2.0/acua/` GOT support.
+  shared 5x7 font/NEON draw helper and `targets/entune-2.0/acua/` GOT support.
 * `entune-menu` — fullscreen stock-unit USB menu (backup, run-from-USB,
   two-page System Info, boot-slot manager, USB-only uninstall) linked against
   the screen stub, shared status/font/backup modules and `libacua` GOT support.

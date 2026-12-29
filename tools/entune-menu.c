@@ -52,6 +52,7 @@
 #include "maintenance_log.h"
 #include "slot_backup.h"
 #include "oe_font.h"
+#include "oe_draw.h"
 #include "openentune/Logging.h"
 
 #define OFF_GETPNO      0x6a584u
@@ -604,16 +605,8 @@ static unsigned int rgb(int r, int g, int b)
 static void fill_rect(canvas_t *cv, int x, int y, int w, int h,
                       unsigned int color)
 {
-    int row, col;
-    if (x < 0) { w += x; x = 0; }
-    if (y < 0) { h += y; y = 0; }
-    if (x + w > SCR_W) w = SCR_W - x;
-    if (y + h > SCR_H) h = SCR_H - y;
-    if (w <= 0 || h <= 0) return;
-    for (row = y; row < y + h; row++) {
-        unsigned int *p = (unsigned int *)(cv->pixels + row * cv->stride) + x;
-        for (col = 0; col < w; col++) p[col] = color;
-    }
+    oe_fill_rect_bgra(cv->pixels, cv->stride, SCR_W, SCR_H, x, y, w, h,
+                      color);
 }
 
 static int text_width(const char *s, int sc)
@@ -1935,7 +1928,11 @@ static void activate_button(int btn)
         open_restore_select();
         return;
     }
-    if (btn == BTN_BOOT_BACK || btn == BTN_BOOT_RBACK) {
+    if (btn == BTN_BOOT_BACK) {
+        g_screen = SCR_MAIN;
+        return;
+    }
+    if (btn == BTN_BOOT_RBACK) {
         g_screen = SCR_BOOT_MANAGER;
         return;
     }

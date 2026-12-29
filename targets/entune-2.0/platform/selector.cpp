@@ -16,6 +16,7 @@
 #include <screen/screen.h>
 
 #include "maintenance_log.h"
+#include "oe_draw.h"
 #include "platform_log.h"
 
 extern char **environ;
@@ -60,15 +61,7 @@ inline uint32_t bgra(int r, int g, int b) {
 
 void fillRect(uint32_t *dst, int stridePx, int x, int y, int w, int h,
               uint32_t color) {
-  if (x < 0) { w += x; x = 0; }
-  if (y < 0) { h += y; y = 0; }
-  if (x + w > kWidth) w = kWidth - x;
-  if (y + h > kHeight) h = kHeight - y;
-  if (w <= 0 || h <= 0) return;
-  for (int row = y; row < y + h; ++row) {
-    uint32_t *p = dst + row * stridePx + x;
-    for (int col = 0; col < w; ++col) p[col] = color;
-  }
+  oe_fill_rect_bgra(dst, stridePx * 4, kWidth, kHeight, x, y, w, h, color);
 }
 
 int textWidth(const char *s, int scale) {
