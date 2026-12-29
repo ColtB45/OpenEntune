@@ -32,7 +32,7 @@ building from source remains documented in [docs/building.md](docs/building.md).
 
 ## Screenshots
 
-Screenshots from the verified Entune 2.0 unit (Panasonic 13.5CY):
+Screenshots and hardware setup from the verified Entune 2.0 unit (Panasonic 13.5CY):
 
 <table>
   <tr>
@@ -81,6 +81,16 @@ Screenshots from the verified Entune 2.0 unit (Panasonic 13.5CY):
       <strong>YouTube in Android Auto</strong>
     </td>
     <td width="50%"></td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/images/disassembled-head-unit.jpg" alt="Disassembled Entune 2.0 head unit on the test bench" width="100%"><br>
+      <strong>Disassembled head unit test bench</strong>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/images/uart-raspberry-pi.jpg" alt="UART connections between the head unit and a Raspberry Pi" width="100%"><br>
+      <strong>UART connections to the Raspberry Pi</strong>
+    </td>
   </tr>
 </table>
 
