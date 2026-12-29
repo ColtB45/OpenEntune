@@ -82,13 +82,13 @@ Screenshots and hardware setup from the verified Entune 2.0 unit (Panasonic 13.5
     </td>
     <td width="50%">
       <img src="docs/images/disassembled-head-unit.jpg" alt="Disassembled Entune 2.0 head unit on the test bench" width="100%"><br>
-      <strong>Disassembled head unit test bench</strong>
+      <strong>Bench unit</strong>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center">
       <img src="docs/images/uart-raspberry-pi.jpg" alt="UART connections between the head unit and a Raspberry Pi" width="100%"><br>
-      <strong>UART connections to the Raspberry Pi</strong></td>
+      <strong>UART connection to the Raspberry Pi</strong></td>
     <td width="50%" align="center"></td>
   </tr>
 </table>
