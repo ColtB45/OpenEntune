@@ -30,6 +30,60 @@ The primary release asset is a ready-to-copy USB bundle
 (`openentune-entune-2.0-usb-v0.1.0.tar.gz`).  No build toolchain is needed;
 building from source remains documented in [docs/building.md](docs/building.md).
 
+## Screenshots
+
+Screenshots from the verified Entune 2.0 unit (Panasonic 13.5CY):
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/images/android-auto-launcher.jpg" alt="Android Auto app launcher showing the app grid" width="100%"><br>
+      <strong>Android Auto app launcher</strong>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/images/selector-carplay-active.jpg" alt="OpenEntune APPS selector with CP-APP active" width="100%"><br>
+      <strong>APPS selector — CarPlay active</strong>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/images/carplay-home.jpg" alt="Apple CarPlay home screen" width="100%"><br>
+      <strong>Apple CarPlay home screen</strong>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/images/carplay-maps.jpg" alt="Apple CarPlay Maps" width="100%"><br>
+      <strong>Apple CarPlay Maps</strong>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/images/touch-diagnostics.jpg" alt="Touch diagnostics screen with live coordinates and touch trace" width="100%"><br>
+      <strong>Touch diagnostics</strong>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/images/system-info-live-status.jpg" alt="System Info screen showing live CPU, memory, and storage status" width="100%"><br>
+      <strong>System Info — live CPU, memory, and storage</strong>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/images/selector-android-auto-active.jpg" alt="OpenEntune APPS selector with ANDROID-AUTO active" width="100%"><br>
+      <strong>APPS selector — Android Auto active</strong>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/images/android-auto-maps.jpg" alt="Google Maps navigation in Android Auto" width="100%"><br>
+      <strong>Android Auto Google Maps</strong>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/images/android-auto-youtube.jpg" alt="YouTube home feed in Android Auto" width="100%"><br>
+      <strong>YouTube in Android Auto</strong>
+    </td>
+    <td width="50%"></td>
+  </tr>
+</table>
+
 ## Support status
 
 | Target / feature | Status |
