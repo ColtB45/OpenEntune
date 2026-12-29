@@ -311,13 +311,17 @@ native touch listeners on exit or `SIGTERM`.
   reads the per-unit SPID fields, firmware versions (`13cymain_version.dat`,
   `j5_version.dat`, `USRCONF` `NAV_APL_VERSION`) and `uname()` values
   matching `ident.txt`.
-* **UNINSTALL OPENENTUNE** — when `/fs/sd0/p6/openentune` exists, slot 3 is
-  the destructive action instead of the Install placeholder.  It requires the
-  USB backup/log folder, confirms the exact path, stops a running
-  `openentuned` gracefully or refuses, renames `/fs/sd0/p6/openentune` before
-  recursive deletion, and leaves `/map`, `/prog1` and `/prog2` untouched.
-  When the directory does not exist, the grey **INSTALL OPENENTUNE** "coming
-  soon" placeholder remains.
+* **MANAGE INSTALLATION** — page showing p6 payload, `prog1`/`prog2` hook
+  state, boot slots and USB payload status.  **INSTALL / UPDATE** installs or
+  atomically updates the p6 payload (preserving `carplay/`, existing config
+  and SSH keys when USB lacks replacements), builds hooked `prog1` from the
+  unit's stock image when needed (generic uncompressed IFS walker, comment
+  trimming, checksum recompute, passive-slot safe policy, root free space
+  based on `prog1` size), and sets next boot appropriately.  **UNINSTALL**
+  removes the payload and, when `prog1` is hooked, restores stock `prog1` from
+  unhooked `prog2`.  Both require USB backup/log presence and append
+  BEGIN/RESULT entries to `logs/maintenance.log`; successful install offers a
+  confirmed Reboot Unit button.
 * **BOOT SLOT** — displays ACTIVE/NEXT/COUNTER and offers TOGGLE NEXT, BACK UP
   PROG1, BACK UP PROG2, and RESTORE PASSIVE SLOT.  All actions require a
   writable USB backup folder, show confirmation/progress, run in the

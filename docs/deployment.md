@@ -238,13 +238,30 @@ Menu actions:
   tmpfs/RAM mounts and read-only mounts are omitted); **IDENTITY** shows the
   SPID fields, firmware versions (`13cymain_version.dat`, `j5_version.dat`,
   `USRCONF` `NAV_APL_VERSION`) and `uname()` values matching `ident.txt`.
-* **UNINSTALL OPENENTUNE** / **INSTALL OPENENTUNE** — when
-  `/fs/sd0/p6/openentune` exists, slot 3 is the destructive **UNINSTALL
-  OPENENTUNE** action.  It requires the USB backup/log folder, asks for
-  confirmation, gracefully stops a running `openentuned` (or refuses if it
-  cannot stop), renames the directory before recursive deletion, and leaves
-  `/map`, `/prog1` and `/prog2` untouched.  When the payload directory is
-  absent, the grey **INSTALL OPENENTUNE** placeholder remains.
+* **MANAGE INSTALLATION** — opens a page showing the p6 payload state,
+  `prog1`/`prog2` hook state, ACTIVE/NEXT/COUNTER, and USB payload readiness.
+  Actions are **INSTALL / UPDATE** and **UNINSTALL**.
+  - **INSTALL / UPDATE** requires a complete USB payload.  If `prog1` is
+    already hooked, it installs/updates only the p6 payload (preserving
+    `carplay/`, existing config and SSH keys when the USB does not supply
+    replacements) and sets next boot to `prog1`.  If `prog1` is not hooked, it
+    requires `prog1` and `prog2` to be identical; when active on `prog1` it
+    switches next boot to `prog2` and reboots so install can be restarted from
+    `prog2`; when active on `prog2` it builds hooked `prog1` from the unit's
+    stock image, writes it atomically, installs/updates payload, and sets next
+    boot to `prog1`.  Boot-image patching walks the QNX IFS directory to find
+    `fs/sd0/start.sh`, inserts the hook, trims comments/blank lines as needed
+    to fit, pads to the original slot size, and recomputes the IFS checksum.
+    Compressed/unsupported IFS images abort.  Free space on `/` must be at
+    least the current `/prog1/secondary.ifs` size.  Success offers a confirmed
+    **REBOOT UNIT** button.
+  - **UNINSTALL** is enabled when `prog1` is hooked or p6 payload exists.  It
+    removes `/fs/sd0/p6/openentune` (including config, SSH keys and CarPlay
+    pairing state), and when `prog1` is hooked restores stock `prog1` from an
+    unhooked `prog2`.  It aborts without changes if no stock `prog2` image is
+    available.  The boot record is left unchanged.  Both install/update and
+    uninstall require the USB backup/log folder and log BEGIN/RESULT lines to
+    `logs/maintenance.log`.
 * **BOOT SLOT** — shows ACTIVE, NEXT and COUNTER and provides TOGGLE NEXT,
   BACK UP PROG1/PROG2, and RESTORE PASSIVE SLOT.  Every action requires a
   writable USB backup folder and runs in the background with progress and a

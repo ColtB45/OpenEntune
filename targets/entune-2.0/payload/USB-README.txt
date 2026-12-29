@@ -10,14 +10,17 @@ OpenEntune Entune 2.0 USB menu
    - RUN OPENENTUNE FROM USB: starts SSH and openentuned from this drive.
    - SYSTEM INFO: live CPU, memory, persistent storage, boot slot; identity page.
    - BOOT SLOT: toggle next slot, back up either slot, restore passive slot.
-   - UNINSTALL OPENENTUNE: available only when /fs/sd0/p6/openentune exists;
-     otherwise this cell keeps the grey INSTALL OPENENTUNE placeholder.
+   - MANAGE INSTALLATION: status page with INSTALL / UPDATE and UNINSTALL.
+     INSTALL/UPDATE installs/updates the payload and can build hooked prog1
+     from the unit's stock image; UNINSTALL removes the payload and restores
+     stock prog1 from unhooked prog2. Both require this USB drive for logs.
    - REBOOT UNIT: confirms, closes the menu and restarts the unit.
    - EXIT TO STOCK UI: restores native touch and closes the menu.
 
-USB-only uninstall removes /fs/sd0/p6/openentune and leaves /map, /prog1 and
-/prog2 untouched.  Boot-slot and uninstall actions require this drive because
-their BEGIN/RESULT logs are appended to the backup folder.
+USB-only uninstall removes /fs/sd0/p6/openentune and, when prog1 is hooked,
+restores stock prog1 from an unhooked prog2; /map is untouched.  Install,
+update, uninstall and boot-slot actions require this drive because their
+BEGIN/RESULT logs are appended to the backup folder.
 
 The backup is written to <Platform>_<serial>/ on this drive, including
 slots/prog1/ and slots/prog2/ images and logs/maintenance.log. It can take

@@ -39,6 +39,7 @@
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <dirent.h>
 #include <pthread.h>
 #include <dlfcn.h>
@@ -51,6 +52,9 @@
 #include "boot_slot_info.h"
 #include "maintenance_log.h"
 #include "slot_backup.h"
+#include "oe_sha256.h"
+#include "ifs_image.h"
+#include "install_payload.h"
 #include "oe_font.h"
 #include "oe_draw.h"
 #include "openentune/Logging.h"
@@ -711,6 +715,7 @@ enum {
     SCR_CONFIRM_UNINSTALL,
     SCR_BOOT_MANAGER,
     SCR_BOOT_RESTORE_SELECT,
+    SCR_MANAGE_INSTALL,
     SCR_MAINT_PROGRESS,
     SCR_MAINT_RESULT
 };
@@ -742,7 +747,11 @@ enum {
     BTN_BOOT_RBACK = 605,
     BTN_BOOT_BRESTORE1 = 606,
     BTN_BOOT_BRESTORE2 = 607,
-    BTN_MAINT_RESULT_OK = 700
+    BTN_MAINT_RESULT_OK = 700,
+    BTN_MAINT_RESULT_REBOOT = 701,
+    BTN_MANAGE_INSTALL = 800,
+    BTN_MANAGE_UNINSTALL = 801,
+    BTN_MANAGE_BACK = 802
 };
 
 static void draw_button(canvas_t *cv, int x, int y, int w, int h,
@@ -817,14 +826,14 @@ static long g_last_live_ms;
 static char g_helper[320];
 static struct oe_boot_slot_info g_boot_info;
 static int g_boot_loaded;
-static int g_confirm_kind; /* 1 toggle, 2 backup, 3 restore, 4 uninstall */
+static int g_confirm_kind; /* 1 toggle, 2 backup, 3 restore; 5..8 manage install/uninstall */
 static int g_confirm_slot; /* 1 or 2 */
 static int g_confirm_return = SCR_MAIN;
 static char g_cf_title[96], g_cf_sub[128], g_cf_l1[320], g_cf_l2[400];
 static char g_cf_l3[320], g_cf_l4[320], g_cf_start[24];
 static unsigned int g_cf_accent;
 static int g_maint_child = -1;
-static int g_maint_op; /* 1 toggle, 2 backup, 3 restore, 4 uninstall */
+static int g_maint_op; /* 1 toggle,2 backup,3 restore,5 install-payload,6 install-full,7 switch,8 uninstall */
 static long g_maint_start_ms;
 static int g_maint_pct;
 static char g_maint_msg[160];
@@ -833,7 +842,13 @@ static char g_maint_state[16];
 static char g_maint_result_state[16];
 static char g_maint_result_msg[160];
 static char g_maint_result_detail[256];
-static char g_maint_result_op[16];
+static char g_maint_result_op[24];
+static struct oe_ifs_info g_ifs1;
+static struct oe_ifs_info g_ifs2;
+static int g_ifs1_known;
+static int g_ifs2_known;
+static int g_install_source_ok;
+static char g_install_missing[256];
 
 /* ---- SPID identity (for backup destination display) ------------- */
 
@@ -992,6 +1007,20 @@ static int reload_boot_info(void)
     if (oe_boot_slot_query(g_helper, &g_boot_info) == 0)
         g_boot_loaded = 1;
     return g_boot_loaded ? 0 : -1;
+}
+
+static void refresh_manage_state(void)
+{
+    refresh_p6_payload();
+    reload_boot_info();
+    g_ifs1_known = (oe_ifs_inspect("/prog1/secondary.ifs", &g_ifs1,
+                                    NULL, 0) == 0);
+    g_ifs2_known = (oe_ifs_inspect("/prog2/secondary.ifs", &g_ifs2,
+                                    NULL, 0) == 0);
+    g_install_missing[0] = '\0';
+    g_install_source_ok = (oe_payload_source_missing(
+                               g_root, g_install_missing,
+                               sizeof(g_install_missing)) == 0);
 }
 
 static void live_close(void)
@@ -1196,17 +1225,138 @@ static void log_counter_buf(unsigned counter, int have, char *out,
     else snprintf(out, outsz, "unknown");
 }
 
-/* Runs in the forked uninstall worker. */
-static void uninstall_worker(void)
+/* ---- manage installation worker ------------------------------------ */
+
+struct worker_prog {
+    int base;
+    int span;
+};
+
+static void worker_prog_cb(void *ctx, int pct, const char *msg,
+                           const char *detail)
 {
-    const char *src = "/fs/sd0/p6/openentune";
-    const char *tmp = "/fs/sd0/p6/openentune.removing";
-    char folder[256], active[16] = "unknown", next[16] = "unknown";
-    char countbuf[32] = "unknown", logline[1024], err[128];
+    struct worker_prog *wp = (struct worker_prog *)ctx;
+    int overall = wp->base + (pct * wp->span) / 100;
+    maint_status_write("RUNNING", overall, msg, detail);
+}
+
+static void worker_get_state(char *active, size_t asz, char *next,
+                             size_t nsz, char *count, size_t csz)
+{
+    struct oe_boot_slot_info bi;
+    snprintf(active, asz, "unknown");
+    snprintf(next, nsz, "unknown");
+    snprintf(count, csz, "unknown");
+    if (resolve_helper() == 0 && oe_boot_slot_query(g_helper, &bi) == 0) {
+        if (bi.active_known) snprintf(active, asz, "%s", bi.active);
+        if (bi.next_known) snprintf(next, nsz, "%s", bi.next);
+        log_counter_buf(bi.counter, 1, count, csz);
+    }
+}
+
+static int worker_log_begin(const char *op, const char *extra,
+                            const char *active, const char *next,
+                            const char *count)
+{
+    char line[1800];
+    snprintf(line, sizeof(line),
+             "MAINT BEGIN op=%s active=%s next=%s counter=%s %s",
+             op, active, next, count, extra ? extra : "");
+    return oe_log_operation(g_root, "%s", line);
+}
+
+static void worker_log_result(const char *op, const char *status,
+                              const char *extra, const char *active,
+                              const char *next, const char *count,
+                              const char *error)
+{
+    char line[1800];
+    snprintf(line, sizeof(line),
+             "MAINT RESULT op=%s status=%s active=%s next=%s counter=%s %s%s%s",
+             op, status, active, next, count, extra ? extra : "",
+             error && *error ? " error=" : "", error ? error : "");
+    oe_log_operation(g_root, "%s", line);
+}
+
+static void worker_early_fail(const char *op, const char *extra,
+                              const char *active, const char *next,
+                              const char *count, const char *err)
+{
+    worker_log_begin(op, extra, active, next, count);
+    worker_log_result(op, "FAIL", extra, active, next, count, err);
+    maint_status_write("FAIL", 0, err, extra ? extra : "");
+}
+
+static int worker_stop_openentuned(void)
+{
+    pid_t pid = find_process_pid("openentuned");
+    int i;
+    if (pid <= 0) return 0;
+    maint_status_write("RUNNING", 2, "STOPPING OPENENTUNED", "PLEASE WAIT");
+    kill(pid, SIGTERM);
+    for (i = 0; i < 50; i++) {
+        if (!process_alive(pid)) return 0;
+        usleep(100000);
+    }
+    return process_alive(pid) ? -1 : 0;
+}
+
+static int worker_set_boot_slot(const char *slot)
+{
+    pid_t pid;
+    int status = 0;
+    if (resolve_helper() != 0) return -1;
+    pid = fork();
+    if (pid < 0) return -1;
+    if (pid == 0) {
+        int fd = open("/dev/null", O_WRONLY);
+        if (fd >= 0) {
+            dup2(fd, STDOUT_FILENO);
+            dup2(fd, STDERR_FILENO);
+            if (fd > 2) close(fd);
+        }
+        fd = open("/dev/null", O_RDONLY);
+        if (fd >= 0) {
+            dup2(fd, STDIN_FILENO);
+            if (fd > 2) close(fd);
+        }
+        execl(g_helper, g_helper, "set", slot, (char *)NULL);
+        _exit(127);
+    }
+    while (waitpid(pid, &status, 0) < 0) {
+        if (errno != EINTR) return -1;
+    }
+    return (WIFEXITED(status) && WEXITSTATUS(status) == 0) ? 0 : -1;
+}
+
+static int worker_root_space_for(const char *path)
+{
+    struct stat st;
+    struct statvfs sv;
+    unsigned long long avail;
+    if (stat(path, &st) != 0 || st.st_size <= 0) return -1;
+    if (statvfs("/", &sv) != 0) return -1;
+    avail = (unsigned long long)sv.f_bavail *
+            (unsigned long long)(sv.f_frsize ? sv.f_frsize : sv.f_bsize);
+    return avail >= (unsigned long long)st.st_size ? 0 : -1;
+}
+
+static void manage_worker(int op)
+{
+    const char *dest = "/fs/sd0/p6/openentune";
+    const char *removing = "/fs/sd0/p6/openentune.removing";
+    const char *prog1 = "/prog1/secondary.ifs";
+    const char *prog2 = "/prog2/secondary.ifs";
+    const char *prog1_new = "/prog1/secondary.ifs.new";
+    char folder[256], active[16], next[16], count[32];
+    char err[200], missing[256], extra[1000], phase_op[32];
+    char sha1[65], sha2[65], extra2[1200];
+    struct worker_prog wp;
+    struct oe_ifs_info i1, i2;
+    int phase_begun = 0;
+    int payload_exists, hook;
     unsigned long entries = 0, bytes = 0, done = 0;
     long last_update = 0;
-    int have_boot = 0;
-    pid_t pid;
 
     setsid();
     if (oe_backup_folder_ready(g_root, folder, sizeof(folder)) != 0) {
@@ -1214,67 +1364,270 @@ static void uninstall_worker(void)
                            "INSERT A WRITABLE USB DRIVE");
         _exit(1);
     }
-    {
-        struct oe_boot_slot_info bi;
-        if (resolve_helper() == 0 &&
-            oe_boot_slot_query(g_helper, &bi) == 0) {
-            if (bi.active_known)
-                snprintf(active, sizeof(active), "%s", bi.active);
-            if (bi.next_known)
-                snprintf(next, sizeof(next), "%s", bi.next);
-            log_counter_buf(bi.counter, 1, countbuf, sizeof(countbuf));
-            have_boot = 1;
-        }
-    }
-    (void)have_boot;
-    snprintf(logline, sizeof(logline),
-             "MAINT BEGIN op=uninstall active=%s next=%s counter=%s path=%s cmd=uninstall-openentune",
-             active, next, countbuf, src);
-    if (oe_log_operation(g_root, "%s", logline) != 0) {
-        maint_status_write("FAIL", 0, "USB LOG WRITE FAILED", folder);
-        _exit(1);
-    }
+    worker_get_state(active, sizeof(active), next, sizeof(next), count,
+                     sizeof(count));
+    err[0] = '\0';
+    phase_op[0] = '\0';
+    extra[0] = '\0';
 
-#define UNINSTALL_FAIL(msg_)                                                   \
+#define MANAGER_BEGIN(opname, ex)                                              \
     do {                                                                       \
-        snprintf(err, sizeof(err), "%s", msg_);                                \
-        snprintf(logline, sizeof(logline),                                     \
-                 "MAINT RESULT op=uninstall status=FAIL active=%s next=%s counter=%s path=%s error=%s", \
-                 active, next, countbuf, src, err);                            \
-        oe_log_operation(g_root, "%s", logline);                               \
-        maint_status_write("FAIL", 30, err, src);                              \
-        _exit(1);                                                              \
+        snprintf(phase_op, sizeof(phase_op), "%s", opname);                    \
+        snprintf(extra, sizeof(extra), "%s", ex);                              \
+        if (worker_log_begin(phase_op, extra, active, next, count) != 0) {     \
+            maint_status_write("FAIL", 0, "USB LOG WRITE FAILED", folder);     \
+            _exit(1);                                                          \
+        }                                                                      \
+        phase_begun = 1;                                                       \
     } while (0)
 
-    if (!is_dir_path(src)) UNINSTALL_FAIL("NOT INSTALLED");
-    pid = find_process_pid("openentuned");
-    if (pid > 0) {
-        int i;
-        maint_status_write("RUNNING", 3, "STOPPING OPENENTUNED", "PLEASE WAIT");
-        kill(pid, SIGTERM);
-        for (i = 0; i < 50; i++) {
-            if (!process_alive(pid)) break;
-            usleep(100000);
+#define MANAGER_OK()                                                           \
+    do {                                                                       \
+        worker_log_result(phase_op, "OK", extra, active, next, count, NULL);   \
+        phase_begun = 0;                                                       \
+    } while (0)
+
+#define MANAGER_FAIL(msg_)                                                     \
+    do {                                                                       \
+        snprintf(err, sizeof(err), "%s", msg_);                                \
+        goto fail;                                                             \
+    } while (0)
+
+    if (op == 5 || op == 6) {
+        if (oe_payload_source_missing(g_root, missing, sizeof(missing)) != 0) {
+            snprintf(err, sizeof(err), "MISSING USB PAYLOAD: %s", missing);
+            worker_early_fail("install-payload", g_root, active, next, count,
+                              err);
+            _exit(1);
         }
-        if (process_alive(pid)) UNINSTALL_FAIL("STOP OPENENTUNED FIRST");
     }
-    maint_status_write("RUNNING", 5, "PREPARING REMOVAL", src);
-    unlink(tmp);
-    if (rename(src, tmp) != 0) UNINSTALL_FAIL("RENAME PAYLOAD FAILED");
-    count_tree(tmp, &entries, &bytes);
-    if (delete_tree(tmp, entries, &done, MAINT_STATUS, err, sizeof(err),
-                    &last_update) != 0)
-        UNINSTALL_FAIL("REMOVE FILES FAILED");
-    if (is_dir_path(tmp) || is_dir_path(src))
-        UNINSTALL_FAIL("PAYLOAD DIRECTORY STILL PRESENT");
-    snprintf(logline, sizeof(logline),
-             "MAINT RESULT op=uninstall status=OK active=%s next=%s counter=%s path=%s removed_entries=%lu removed_bytes=%lu remains=/map,/prog1,/prog2,boot-hook",
-             active, next, countbuf, src, entries, bytes);
-    oe_log_operation(g_root, "%s", logline);
-    maint_status_write("DONE", 100, "OPENENTUNE UNINSTALLED",
-                       "/FS/SD0/P6/OPENENTUNE REMOVED");
-    _exit(0);
-#undef UNINSTALL_FAIL
+
+    if (op == 5) {
+        snprintf(extra2, sizeof(extra2),
+                 "source=%s dest=%s mode=payload-only", g_root, dest);
+        MANAGER_BEGIN("install-payload", extra2);
+        if (worker_stop_openentuned() != 0)
+            MANAGER_FAIL("STOP OPENENTUNED FIRST");
+        wp.base = 5;
+        wp.span = 70;
+        if (oe_install_payload(g_root, dest, worker_prog_cb, &wp, err,
+                               sizeof(err)) != 0)
+            goto fail;
+        MANAGER_OK();
+        MANAGER_BEGIN("install-set-next", "target=prog1");
+        if (worker_set_boot_slot("prog1") != 0)
+            MANAGER_FAIL("BOOT SLOT UPDATE FAILED");
+        worker_get_state(active, sizeof(active), next, sizeof(next), count,
+                         sizeof(count));
+        MANAGER_OK();
+        maint_status_write("DONE", 100, "INSTALL COMPLETE",
+                           "REBOOT UNIT TO START OPENENTUNE");
+        _exit(0);
+    }
+
+    if (op == 6) {
+        if (worker_root_space_for(prog1) != 0) {
+            snprintf(err, sizeof(err), "NOT ENOUGH ROOT SPACE FOR PROG1");
+            worker_early_fail("install-image", "source=/prog2/secondary.ifs dest=/prog1/secondary.ifs",
+                              active, next, count, err);
+            _exit(1);
+        }
+        if (oe_ifs_inspect(prog1, &i1, err, sizeof(err)) != 0 ||
+            oe_ifs_inspect(prog2, &i2, err, sizeof(err)) != 0 ||
+            i1.hooked || i2.hooked) {
+            if (!err[0] || i1.hooked || i2.hooked)
+                snprintf(err, sizeof(err), "BOOT SLOT IMAGE NOT STOCK");
+            worker_early_fail("install-image", "source=/prog2/secondary.ifs dest=/prog1/secondary.ifs",
+                              active, next, count, err);
+            _exit(1);
+        }
+        if (oe_sha256_file(prog1, sha1, err, sizeof(err)) != 0 ||
+            oe_sha256_file(prog2, sha2, err, sizeof(err)) != 0) {
+            worker_early_fail("install-image", "source=/prog2/secondary.ifs dest=/prog1/secondary.ifs",
+                              active, next, count, err);
+            _exit(1);
+        }
+        if (strcmp(sha1, sha2) != 0) {
+            snprintf(err, sizeof(err), "SLOT IMAGES DIFFER");
+            worker_early_fail("install-image", "source=/prog2/secondary.ifs dest=/prog1/secondary.ifs",
+                              active, next, count, err);
+            _exit(1);
+        }
+        snprintf(extra2, sizeof(extra2),
+                 "source=%s dest=%s temp=%s stock_sha256=%s",
+                 prog2, prog1, prog1_new, sha1);
+        MANAGER_BEGIN("install-image", extra2);
+        unlink(prog1_new);
+        wp.base = 5;
+        wp.span = 45;
+        if (oe_ifs_build_hooked(prog2, prog1_new, worker_prog_cb, &wp, err,
+                                sizeof(err)) != 0)
+            goto fail;
+        if (oe_sha256_file(prog1_new, sha2, err, sizeof(err)) != 0) goto fail;
+        if (rename(prog1_new, prog1) != 0) {
+            unlink(prog1_new);
+            MANAGER_FAIL("CANNOT REPLACE PROG1 IMAGE");
+        }
+        {
+            char tmp[1200];
+            snprintf(tmp, sizeof(tmp), "%s sha256=%s", extra, sha2);
+            snprintf(extra, sizeof(extra), "%s", tmp);
+        }
+        MANAGER_OK();
+
+        snprintf(extra2, sizeof(extra2),
+                 "source=%s dest=%s mode=install-or-update", g_root, dest);
+        MANAGER_BEGIN("install-payload", extra2);
+        if (worker_stop_openentuned() != 0)
+            MANAGER_FAIL("STOP OPENENTUNED FIRST");
+        wp.base = 52;
+        wp.span = 38;
+        if (oe_install_payload(g_root, dest, worker_prog_cb, &wp, err,
+                               sizeof(err)) != 0)
+            goto fail;
+        MANAGER_OK();
+
+        MANAGER_BEGIN("install-set-next", "target=prog1");
+        if (worker_set_boot_slot("prog1") != 0)
+            MANAGER_FAIL("BOOT SLOT UPDATE FAILED");
+        worker_get_state(active, sizeof(active), next, sizeof(next), count,
+                         sizeof(count));
+        MANAGER_OK();
+        maint_status_write("DONE", 100, "INSTALL COMPLETE",
+                           "REBOOT UNIT TO START OPENENTUNE");
+        _exit(0);
+    }
+
+    if (op == 7) {
+        if (oe_ifs_inspect(prog1, &i1, err, sizeof(err)) != 0 ||
+            oe_ifs_inspect(prog2, &i2, err, sizeof(err)) != 0 ||
+            i1.hooked || i2.hooked) {
+            if (!err[0] || i1.hooked || i2.hooked)
+                snprintf(err, sizeof(err), "BOOT SLOT IMAGE NOT STOCK");
+            worker_early_fail("install-switch-slot", "target=prog2",
+                              active, next, count, err);
+            _exit(1);
+        }
+        if (oe_sha256_file(prog1, sha1, err, sizeof(err)) != 0 ||
+            oe_sha256_file(prog2, sha2, err, sizeof(err)) != 0 ||
+            strcmp(sha1, sha2) != 0) {
+            if (!err[0]) snprintf(err, sizeof(err), "SLOT IMAGES DIFFER");
+            worker_early_fail("install-switch-slot", "target=prog2",
+                              active, next, count, err);
+            _exit(1);
+        }
+        snprintf(extra2, sizeof(extra2),
+                 "source=%s compare=%s target=prog2 stock_sha256=%s",
+                 prog1, prog2, sha1);
+        MANAGER_BEGIN("install-switch-slot", extra2);
+        if (worker_set_boot_slot("prog2") != 0)
+            MANAGER_FAIL("BOOT SLOT UPDATE FAILED");
+        worker_get_state(active, sizeof(active), next, sizeof(next), count,
+                         sizeof(count));
+        MANAGER_OK();
+        maint_status_write("DONE", 100, "NEXT BOOT SET TO PROG2",
+                           "REBOOT UNIT AND RESTART INSTALL FROM USB");
+        _exit(0);
+    }
+
+    if (op == 8) {
+        if (oe_ifs_inspect(prog1, &i1, err, sizeof(err)) != 0) {
+            worker_early_fail("uninstall-hook", "path=/prog1/secondary.ifs",
+                              active, next, count, err);
+            _exit(1);
+        }
+        payload_exists = is_dir_path(dest);
+        hook = i1.hooked;
+        if (!payload_exists && !hook) {
+            worker_early_fail("uninstall-payload", "path=/fs/sd0/p6/openentune",
+                              active, next, count, "NOT INSTALLED");
+            _exit(1);
+        }
+        if (hook) {
+            if (oe_ifs_inspect(prog2, &i2, err, sizeof(err)) != 0 ||
+                i2.hooked) {
+                if (!err[0] || i2.hooked)
+                    snprintf(err, sizeof(err),
+                             "NO STOCK PROG2 IMAGE TO RESTORE");
+                worker_early_fail("uninstall-hook", "path=/prog2/secondary.ifs",
+                                  active, next, count, err);
+                _exit(1);
+            }
+            if (worker_root_space_for(prog2) != 0) {
+                worker_early_fail("uninstall-hook", "restore_stock=prog1",
+                                  active, next, count,
+                                  "NOT ENOUGH ROOT SPACE TO RESTORE PROG1");
+                _exit(1);
+            }
+            snprintf(extra2, sizeof(extra2),
+                     "source=%s dest=%s temp=%s restore_stock=prog1",
+                     prog2, prog1, prog1_new);
+            MANAGER_BEGIN("uninstall-hook", extra2);
+            unlink(prog1_new);
+            wp.base = 5;
+            wp.span = 45;
+            if (oe_ifs_copy_image(prog2, prog1_new, worker_prog_cb, &wp, err,
+                                  sizeof(err)) != 0)
+                goto fail;
+            if (oe_sha256_file(prog2, sha1, err, sizeof(err)) != 0 ||
+                oe_sha256_file(prog1_new, sha2, err, sizeof(err)) != 0)
+                goto fail;
+            if (strcmp(sha1, sha2) != 0) {
+                unlink(prog1_new);
+                MANAGER_FAIL("RESTORED IMAGE HASH MISMATCH");
+            }
+            if (rename(prog1_new, prog1) != 0) {
+                unlink(prog1_new);
+                MANAGER_FAIL("CANNOT RESTORE STOCK PROG1");
+            }
+            {
+                char tmp[1200];
+                snprintf(tmp, sizeof(tmp), "%s sha256=%s", extra, sha2);
+                snprintf(extra, sizeof(extra), "%s", tmp);
+            }
+            MANAGER_OK();
+        }
+        if (payload_exists) {
+            snprintf(extra2, sizeof(extra2),
+                     "path=%s removes=config,ssh-keys,carplay-state", dest);
+            MANAGER_BEGIN("uninstall-payload", extra2);
+            if (worker_stop_openentuned() != 0)
+                MANAGER_FAIL("STOP OPENENTUNED FIRST");
+            unlink(removing);
+            if (rename(dest, removing) != 0)
+                MANAGER_FAIL("RENAME PAYLOAD FAILED");
+            count_tree(removing, &entries, &bytes);
+            last_update = 0;
+            if (delete_tree(removing, entries, &done, MAINT_STATUS, err,
+                            sizeof(err), &last_update) != 0)
+                goto fail;
+            if (is_dir_path(removing) || is_dir_path(dest))
+                MANAGER_FAIL("PAYLOAD DIRECTORY STILL PRESENT");
+            {
+                char tmp[1200];
+                snprintf(tmp, sizeof(tmp),
+                         "%s removed_entries=%lu removed_bytes=%lu remains=/map,/prog1,/prog2",
+                         extra, entries, bytes);
+                snprintf(extra, sizeof(extra), "%s", tmp);
+            }
+            MANAGER_OK();
+        }
+        maint_status_write("DONE", 100, "UNINSTALL COMPLETE",
+                           "PAYLOAD AND/OR BOOT HOOK REMOVED");
+        _exit(0);
+    }
+
+    snprintf(err, sizeof(err), "UNKNOWN INSTALL OPERATION");
+    goto fail;
+
+fail:
+    if (phase_begun)
+        worker_log_result(phase_op, "FAIL", extra, active, next, count, err);
+    maint_status_write("FAIL", 30, err, extra[0] ? extra : dest);
+    _exit(1);
+#undef MANAGER_BEGIN
+#undef MANAGER_OK
+#undef MANAGER_FAIL
 }
 
 static int spawn_maint_helper(char *const argv[], const char *logpath)
@@ -1402,21 +1755,135 @@ static void open_confirm_boot(int kind, int slot)
     }
 }
 
-static void open_uninstall_confirm(void)
+static void open_manage_install(void)
 {
-    g_confirm_kind = 4;
-    g_confirm_return = SCR_MAIN;
+    refresh_manage_state();
+    g_screen = SCR_MANAGE_INSTALL;
+}
+
+static void manage_start_install(void)
+{
+    struct oe_ifs_info i1;
+    char err[160];
+
+    if (!usb_ready_or_message(SCR_MANAGE_INSTALL)) return;
+    refresh_manage_state();
+    if (!g_install_source_ok) {
+        set_message("USB PAYLOAD INCOMPLETE", g_install_missing,
+                    "COPY THE MISSING PAYLOAD FILES TO THE USB ROOT.",
+                    SCR_MANAGE_INSTALL);
+        return;
+    }
+    if (!g_boot_loaded || !g_boot_info.active_known) {
+        set_message("ACTIVE SLOT UNKNOWN",
+                    "CANNOT DETERMINE THE CURRENT BOOT SLOT.",
+                    "NO INSTALL CHANGE WILL BE STARTED.", SCR_MANAGE_INSTALL);
+        return;
+    }
+    if (oe_ifs_inspect("/prog1/secondary.ifs", &i1, err, sizeof(err)) != 0) {
+        set_message("PROG1 IMAGE UNREADABLE", err,
+                    "INSTALL ABORTED WITHOUT CHANGES.", SCR_MANAGE_INSTALL);
+        return;
+    }
+    g_confirm_return = SCR_MANAGE_INSTALL;
+    g_cf_l1[0] = g_cf_l2[0] = g_cf_l3[0] = g_cf_l4[0] = '\0';
+    if (i1.hooked) {
+        g_confirm_kind = 5;
+        snprintf(g_cf_title, sizeof(g_cf_title), "INSTALL / UPDATE PAYLOAD?");
+        snprintf(g_cf_sub, sizeof(g_cf_sub), "PROG1 IS ALREADY HOOKED");
+        g_cf_accent = rgb(28, 68, 112);
+        snprintf(g_cf_start, sizeof(g_cf_start), "INSTALL");
+        snprintf(g_cf_l1, sizeof(g_cf_l1), "SOURCE: %s", g_root);
+        snprintf(g_cf_l2, sizeof(g_cf_l2), "DEST: /FS/SD0/P6/OPENENTUNE");
+        if (g_have_p6_payload)
+            snprintf(g_cf_l3, sizeof(g_cf_l3),
+                     "REPLACES PAYLOAD; KEEPS CONFIG, KEYS AND CARPLAY.");
+        else
+            snprintf(g_cf_l3, sizeof(g_cf_l3),
+                     "INSTALLS PAYLOAD TO INTERNAL P6 STORAGE.");
+        snprintf(g_cf_l4, sizeof(g_cf_l4),
+                 "NEXT BOOT SLOT WILL BE SET TO PROG1.");
+        g_screen = SCR_CONFIRM_BOOT;
+        return;
+    }
+    if (!strcmp(g_boot_info.active, "prog1")) {
+        g_confirm_kind = 7;
+        snprintf(g_cf_title, sizeof(g_cf_title), "SWITCH TO PROG2?");
+        snprintf(g_cf_sub, sizeof(g_cf_sub),
+                 "REQUIRED BEFORE INSTALLING ON PROG1");
+        g_cf_accent = rgb(90, 68, 18);
+        snprintf(g_cf_start, sizeof(g_cf_start), "SWITCH TO PROG2");
+        snprintf(g_cf_l1, sizeof(g_cf_l1),
+                 "PROG1 IS ACTIVE AND NOT HOOKED.");
+        snprintf(g_cf_l2, sizeof(g_cf_l2),
+                 "BOTH SLOTS MUST BE IDENTICAL STOCK IMAGES.");
+        snprintf(g_cf_l3, sizeof(g_cf_l3),
+                 "NEXT BOOT WILL BE SET TO PROG2.");
+        snprintf(g_cf_l4, sizeof(g_cf_l4),
+                 "REBOOT, THEN RESTART INSTALL FROM USB.");
+        g_screen = SCR_CONFIRM_BOOT;
+        return;
+    }
+    g_confirm_kind = 6;
+    snprintf(g_cf_title, sizeof(g_cf_title), "INSTALL OPENENTUNE?");
+    snprintf(g_cf_sub, sizeof(g_cf_sub),
+             "BUILD HOOKED PROG1 AND INSTALL PAYLOAD");
+    g_cf_accent = rgb(19, 78, 56);
+    snprintf(g_cf_start, sizeof(g_cf_start), "INSTALL");
+    snprintf(g_cf_l1, sizeof(g_cf_l1), "SOURCE IFS: /PROG2/SECONDARY.IFS");
+    snprintf(g_cf_l2, sizeof(g_cf_l2),
+             "DEST: /PROG1/SECONDARY.IFS + P6 PAYLOAD");
+    snprintf(g_cf_l3, sizeof(g_cf_l3),
+             "REQUIRES IDENTICAL STOCK SLOTS AND FREE SPACE.");
+    snprintf(g_cf_l4, sizeof(g_cf_l4),
+             "NEXT BOOT SLOT WILL BE SET TO PROG1.");
+    g_screen = SCR_CONFIRM_BOOT;
+}
+
+static void manage_start_uninstall(void)
+{
+    int payload_exists, hook;
+
+    if (!usb_ready_or_message(SCR_MANAGE_INSTALL)) return;
+    refresh_manage_state();
+    if (!g_ifs1_known) {
+        set_message("PROG1 IMAGE UNREADABLE",
+                    "CANNOT INSPECT /PROG1/SECONDARY.IFS.",
+                    "UNINSTALL ABORTED WITHOUT CHANGES.",
+                    SCR_MANAGE_INSTALL);
+        return;
+    }
+    payload_exists = g_have_p6_payload;
+    hook = g_ifs1.hooked;
+    if (!payload_exists && !hook) {
+        set_message("NOT INSTALLED", "NOTHING TO UNINSTALL ON THIS UNIT.",
+                    "SELECT BACK TO RETURN.", SCR_MANAGE_INSTALL);
+        return;
+    }
+    if (hook && (!g_ifs2_known || g_ifs2.hooked)) {
+        set_message("NO STOCK PROG2 IMAGE",
+                    "PROG1 IS HOOKED BUT PROG2 IS NOT USABLE STOCK.",
+                    "UNINSTALL ABORTED WITHOUT CHANGES.",
+                    SCR_MANAGE_INSTALL);
+        return;
+    }
+    g_confirm_kind = 8;
+    g_confirm_return = SCR_MANAGE_INSTALL;
     snprintf(g_cf_title, sizeof(g_cf_title), "UNINSTALL OPENENTUNE?");
-    snprintf(g_cf_sub, sizeof(g_cf_sub), "REMOVES THE PERSISTENT PAYLOAD");
+    snprintf(g_cf_sub, sizeof(g_cf_sub), "REMOVE PAYLOAD AND/OR BOOT HOOK");
     g_cf_accent = rgb(100, 36, 36);
     snprintf(g_cf_start, sizeof(g_cf_start), "UNINSTALL");
-    snprintf(g_cf_l1, sizeof(g_cf_l1), "REMOVES /FS/SD0/P6/OPENENTUNE");
-    snprintf(g_cf_l2, sizeof(g_cf_l2),
-             "LEAVES /MAP, /PROG1 AND /PROG2 UNTOUCHED.");
+    snprintf(g_cf_l1, sizeof(g_cf_l1),
+             "PAYLOAD: /FS/SD0/P6/OPENENTUNE");
+    if (hook)
+        snprintf(g_cf_l2, sizeof(g_cf_l2),
+                 "RESTORE STOCK PROG1 FROM PROG2");
+    else
+        snprintf(g_cf_l2, sizeof(g_cf_l2), "NO BOOT IMAGE CHANGE");
     snprintf(g_cf_l3, sizeof(g_cf_l3),
-             "BOOT HOOK REMAINS BUT BECOMES INERT.");
+             "REMOVES CONFIG, SSH KEYS AND CARPLAY PAIRING.");
     snprintf(g_cf_l4, sizeof(g_cf_l4), "THIS CANNOT BE UNDONE.");
-    g_screen = SCR_CONFIRM_UNINSTALL;
+    g_screen = SCR_CONFIRM_BOOT;
 }
 
 static void start_boot_action(void)
@@ -1472,23 +1939,43 @@ static void start_boot_action(void)
     g_screen = SCR_MAINT_PROGRESS;
 }
 
-static void start_uninstall(void)
+static void start_manage_worker(int op)
 {
     pid_t pid;
-    if (!usb_ready_or_message(SCR_MAIN)) return;
+    const char *dest = "/fs/sd0/p6/openentune";
+
+    if (!usb_ready_or_message(SCR_MANAGE_INSTALL)) return;
     unlink(MAINT_STATUS);
-    snprintf(g_maint_msg, sizeof(g_maint_msg), "STARTING UNINSTALL...");
-    g_maint_detail[0] = '\0';
+    switch (op) {
+    case 5:
+        snprintf(g_maint_msg, sizeof(g_maint_msg), "INSTALLING PAYLOAD...");
+        snprintf(g_maint_result_op, sizeof(g_maint_result_op),
+                 "install-payload");
+        break;
+    case 6:
+        snprintf(g_maint_msg, sizeof(g_maint_msg), "INSTALLING OPENENTUNE...");
+        snprintf(g_maint_result_op, sizeof(g_maint_result_op), "install-full");
+        break;
+    case 7:
+        snprintf(g_maint_msg, sizeof(g_maint_msg), "SWITCHING TO PROG2...");
+        snprintf(g_maint_result_op, sizeof(g_maint_result_op),
+                 "install-switch");
+        break;
+    default:
+        snprintf(g_maint_msg, sizeof(g_maint_msg), "UNINSTALLING...");
+        snprintf(g_maint_result_op, sizeof(g_maint_result_op), "uninstall");
+        break;
+    }
+    snprintf(g_maint_detail, sizeof(g_maint_detail), "%s", dest);
     g_maint_pct = 0;
     g_maint_state[0] = '\0';
     g_maint_start_ms = now_ms();
-    g_maint_op = 4;
-    snprintf(g_maint_result_op, sizeof(g_maint_result_op), "uninstall");
+    g_maint_op = op;
     pid = fork();
     if (pid < 0) {
         snprintf(g_maint_result_state, sizeof(g_maint_result_state), "FAIL");
         snprintf(g_maint_result_msg, sizeof(g_maint_result_msg),
-                 "COULD NOT START UNINSTALL WORKER");
+                 "COULD NOT START MAINTENANCE WORKER");
         g_maint_result_detail[0] = '\0';
         g_screen = SCR_MAINT_RESULT;
         return;
@@ -1505,7 +1992,7 @@ static void start_uninstall(void)
             dup2(fd, STDIN_FILENO);
             if (fd > 2) close(fd);
         }
-        uninstall_worker();
+        manage_worker(op);
         _exit(1);
     }
     g_maint_child = (int)pid;
@@ -1555,7 +2042,7 @@ static void finish_maint_child(int status)
     snprintf(g_maint_result_detail, sizeof(g_maint_result_detail), "%s",
              out[0] ? out : g_maint_detail);
     if (g_maint_op >= 1 && g_maint_op <= 3) reload_boot_info();
-    if (g_maint_op == 4) refresh_p6_payload();
+    if (g_maint_op >= 5) refresh_manage_state();
     say("maintenance %s finished: %s (%s)", g_maint_result_op,
         g_maint_result_state, g_maint_result_msg);
     g_screen = SCR_MAINT_RESULT;
@@ -1845,13 +2332,7 @@ static void activate_button(int btn)
         return;
     }
     if (btn == BTN_MAIN_INSTALL) {
-        if (!g_have_p6_payload) {
-            set_message("COMING SOON",
-                        "INSTALLING OPENENTUNE IS NOT IMPLEMENTED YET.",
-                        "USE BACKUP OR RUN-FROM-USB FOR NOW.", SCR_MAIN);
-            return;
-        }
-        open_uninstall_confirm();
+        open_manage_install();
         return;
     }
     if (btn == BTN_MAIN_BOOT) {
@@ -1879,8 +2360,10 @@ static void activate_button(int btn)
         else if (g_screen == SCR_CONFIRM_REBOOT) {
             g_reboot_requested = 1;
             g_stop = 1;
-        } else if (g_screen == SCR_CONFIRM_UNINSTALL) start_uninstall();
-        else if (g_screen == SCR_CONFIRM_BOOT) start_boot_action();
+        } else if (g_screen == SCR_CONFIRM_BOOT) {
+            if (g_confirm_kind >= 5) start_manage_worker(g_confirm_kind);
+            else start_boot_action();
+        }
         return;
     }
     if (btn == BTN_INFO_BACK) {
@@ -1964,11 +2447,29 @@ static void activate_button(int btn)
         g_stop = 1;
         return;
     }
+    if (btn == BTN_MANAGE_INSTALL) {
+        manage_start_install();
+        return;
+    }
+    if (btn == BTN_MANAGE_UNINSTALL) {
+        manage_start_uninstall();
+        return;
+    }
+    if (btn == BTN_MANAGE_BACK) {
+        g_screen = SCR_MAIN;
+        return;
+    }
     if (btn == BTN_MAINT_RESULT_OK) {
         if (g_maint_op >= 1 && g_maint_op <= 3)
             g_screen = SCR_BOOT_MANAGER;
+        else if (g_maint_op >= 5)
+            open_manage_install();
         else
             g_screen = SCR_MAIN;
+        return;
+    }
+    if (btn == BTN_MAINT_RESULT_REBOOT) {
+        g_screen = SCR_CONFIRM_REBOOT;
         return;
     }
 }
@@ -1991,7 +2492,7 @@ static void draw_main(canvas_t *cv)
         "BACKUP\nUNIT",
         "RUN\nOPENENTUNE\nFROM USB",
         "SYSTEM\nINFO",
-        NULL,
+        "MANAGE\nINSTALLATION",
         "REBOOT\nUNIT",
         "EXIT TO\nSTOCK UI",
         "BOOT\nSLOT"
@@ -2003,7 +2504,7 @@ static void draw_main(canvas_t *cv)
     avail[0] = g_have_backup_script;
     avail[1] = g_have_openentuned;
     avail[2] = 1;
-    avail[3] = g_have_p6_payload;
+    avail[3] = 1;
     avail[4] = 1;
     avail[5] = 1;
     avail[6] = 1;
@@ -2022,13 +2523,9 @@ static void draw_main(canvas_t *cv)
         }
         int pressed = (g_pressed == BTN_MAIN_BACKUP + i);
         unsigned int bg, edge, fg;
-        const char *label = (i == 3)
-                                ? (g_have_p6_payload
-                                       ? "UNINSTALL\nOPENENTUNE"
-                                       : "INSTALL\nOPENENTUNE")
-                                : titles[i];
+        const char *label = titles[i];
         if (avail[i]) {
-            if (i == 4 || (i == 3 && g_have_p6_payload)) {
+            if (i == 4) {
                 bg = pressed ? rgb(132, 48, 48) : rgb(56, 25, 25);
                 edge = pressed ? rgb(225, 130, 120) : rgb(138, 60, 60);
             } else {
@@ -2287,6 +2784,58 @@ static int backup_available(int slot)
                                     &bi) == 0;
 }
 
+static void draw_manage_install(canvas_t *cv)
+{
+    char buf[256];
+    int payload = g_have_p6_payload;
+    int hook = g_ifs1_known && g_ifs1.hooked;
+    int uninstall_enabled = payload || hook;
+    const char *p1 = !g_ifs1_known ? "UNKNOWN"
+                                    : (g_ifs1.hooked ? "HOOKED" : "STOCK");
+    const char *p2 = !g_ifs2_known ? "UNKNOWN"
+                                    : (g_ifs2.hooked ? "HOOKED" : "STOCK");
+    const char *install_label = (payload || hook) ? "REINSTALL / UPDATE"
+                                                  : "INSTALL OPENENTUNE";
+
+    fill_rect(cv, 0, 0, SCR_W, SCR_H, rgb(9, 13, 20));
+    draw_header(cv, "MANAGE INSTALLATION", "PAYLOAD AND BOOT IMAGE",
+                rgb(28, 68, 112));
+
+    snprintf(buf, sizeof(buf), "P6 PAYLOAD: %s",
+             payload ? "INSTALLED" : "ABSENT");
+    draw_text(cv, 32, 106, 2, buf, rgb(230, 239, 250));
+    snprintf(buf, sizeof(buf), "PROG1: %s   PROG2: %s", p1, p2);
+    draw_text(cv, 32, 132, 2, buf, rgb(210, 228, 247));
+    if (g_boot_loaded && g_boot_info.active_known) {
+        snprintf(buf, sizeof(buf), "ACTIVE: %s  NEXT: %s  COUNTER: %u",
+                 g_boot_info.active,
+                 g_boot_info.next_known ? g_boot_info.next : "UNKNOWN",
+                 g_boot_info.counter);
+        draw_text_clipped(cv, 32, 158, 2, 736, buf, rgb(178, 208, 235));
+    } else {
+        draw_text(cv, 32, 158, 2, "ACTIVE/NEXT: UNKNOWN",
+                  rgb(230, 190, 120));
+    }
+    draw_text(cv, 32, 184, 2,
+              g_install_source_ok ? "USB PAYLOAD: READY"
+                                  : "USB PAYLOAD: INCOMPLETE",
+              g_install_source_ok ? rgb(150, 215, 170)
+                                  : rgb(240, 150, 150));
+    if (!g_install_source_ok && g_install_missing[0])
+        draw_text_clipped(cv, 32, 208, 1, 736, g_install_missing,
+                          rgb(200, 190, 170));
+    draw_text_clipped(cv, 32, 226, 1, 736,
+                      "USB DRIVE AND WRITABLE BACKUP FOLDER REQUIRED",
+                      rgb(150, 168, 188));
+
+    draw_button(cv, 24, 248, 364, 64, install_label, 2,
+                g_install_source_ok, g_pressed == BTN_MANAGE_INSTALL);
+    draw_button(cv, 412, 248, 364, 64, "UNINSTALL OPENENTUNE", 2,
+                uninstall_enabled, g_pressed == BTN_MANAGE_UNINSTALL);
+    draw_button(cv, 240, 356, 320, 60, "BACK", 2, 1,
+                g_pressed == BTN_MANAGE_BACK);
+}
+
 static void draw_boot_manager(canvas_t *cv)
 {
     char buf[160];
@@ -2404,9 +2953,16 @@ static void draw_maint_result(canvas_t *cv)
     const char *title = "OPERATION FAILED";
     unsigned int accent = rgb(112, 34, 34);
     char detail[360];
+    int done = !strcmp(g_maint_result_state, "DONE");
+    int offer_reboot = done && g_maint_op >= 5 && g_maint_op <= 7;
 
-    if (!strcmp(g_maint_result_state, "DONE")) {
-        if (!strcmp(g_maint_result_op, "uninstall"))
+    if (done) {
+        if (!strcmp(g_maint_result_op, "install-payload") ||
+            !strcmp(g_maint_result_op, "install-full"))
+            title = "INSTALL COMPLETE";
+        else if (!strcmp(g_maint_result_op, "install-switch"))
+            title = "NEXT BOOT SET TO PROG2";
+        else if (!strcmp(g_maint_result_op, "uninstall"))
             title = "UNINSTALL COMPLETE";
         else if (!strcmp(g_maint_result_op, "toggle"))
             title = "NEXT BOOT SLOT UPDATED";
@@ -2425,22 +2981,38 @@ static void draw_maint_result(canvas_t *cv)
         draw_text_clipped(cv, 48, 160, 1, 704, detail,
                           rgb(180, 198, 218));
     }
-    draw_text_clipped(cv, 48, 208, 2, 704,
-                      "OPERATION LOG:",
+    draw_text_clipped(cv, 48, 200, 2, 704, "OPERATION LOG:",
                       rgb(150, 178, 204));
-    draw_text_clipped(cv, 48, 234, 1, 704,
+    draw_text_clipped(cv, 48, 224, 1, 704,
                       "<USB_BACKUP_FOLDER>/LOGS/MAINTENANCE.LOG",
                       rgb(210, 229, 247));
-    if (!strcmp(g_maint_result_state, "DONE"))
-        draw_text_clipped(cv, 48, 282, 2, 704,
-                          "DETAILS RECORDED FOR UART RECOVERY.",
-                          rgb(150, 215, 170));
-    else
-        draw_text_clipped(cv, 48, 282, 2, 704,
+    if (done) {
+        if (g_maint_op == 5 || g_maint_op == 6)
+            draw_text_clipped(cv, 48, 270, 2, 704,
+                              "REBOOT UNIT TO START OPENENTUNE.",
+                              rgb(150, 215, 170));
+        else if (g_maint_op == 7)
+            draw_text_clipped(cv, 48, 270, 2, 704,
+                              "REBOOT, THEN RESTART USB INSTALL.",
+                              rgb(150, 215, 170));
+        else
+            draw_text_clipped(cv, 48, 270, 2, 704,
+                              "DETAILS RECORDED FOR UART RECOVERY.",
+                              rgb(150, 215, 170));
+    } else {
+        draw_text_clipped(cv, 48, 270, 2, 704,
                           "CHECK OPERATION LOG AND STATUS.",
                           rgb(240, 150, 150));
-    draw_button(cv, 240, 380, 320, 64, "OK", 3, 1,
-                g_pressed == BTN_MAINT_RESULT_OK);
+    }
+    if (offer_reboot) {
+        draw_button(cv, 24, 384, 360, 60, "BACK TO MENU", 2, 1,
+                    g_pressed == BTN_MAINT_RESULT_OK);
+        draw_button(cv, 416, 384, 360, 60, "REBOOT UNIT", 2, 1,
+                    g_pressed == BTN_MAINT_RESULT_REBOOT);
+    } else {
+        draw_button(cv, 240, 380, 320, 64, "OK", 3, 1,
+                    g_pressed == BTN_MAINT_RESULT_OK);
+    }
 }
 
 static void draw_backup(canvas_t *cv)
@@ -2578,6 +3150,7 @@ static void render_ui(void)
     else if (g_screen == SCR_SYSTEM_INFO) draw_system_info(&cv);
     else if (g_screen == SCR_BOOT_MANAGER) draw_boot_manager(&cv);
     else if (g_screen == SCR_BOOT_RESTORE_SELECT) draw_restore_select(&cv);
+    else if (g_screen == SCR_MANAGE_INSTALL) draw_manage_install(&cv);
     else if (g_screen == SCR_MAINT_PROGRESS) draw_maint_progress(&cv);
     else if (g_screen == SCR_MAINT_RESULT) draw_maint_result(&cv);
     else draw_message(&cv);
@@ -2759,7 +3332,25 @@ static int ui_hit(int x, int y)
             return BTN_RESULT_SHUTDOWN;
         return BTN_NONE;
     }
+    if (g_screen == SCR_MANAGE_INSTALL) {
+        if (x >= 24 && x < 388 && y >= 248 && y < 312)
+            return BTN_MANAGE_INSTALL;
+        if (x >= 412 && x < 776 && y >= 248 && y < 312)
+            return BTN_MANAGE_UNINSTALL;
+        if (x >= 240 && x < 560 && y >= 356 && y < 416)
+            return BTN_MANAGE_BACK;
+        return BTN_NONE;
+    }
     if (g_screen == SCR_MAINT_RESULT) {
+        int offer_reboot = (!strcmp(g_maint_result_state, "DONE") &&
+                            g_maint_op >= 5 && g_maint_op <= 7);
+        if (offer_reboot) {
+            if (x >= 24 && x < 384 && y >= 384 && y < 444)
+                return BTN_MAINT_RESULT_OK;
+            if (x >= 416 && x < 776 && y >= 384 && y < 444)
+                return BTN_MAINT_RESULT_REBOOT;
+            return BTN_NONE;
+        }
         if (x >= 240 && x < 560 && y >= 380 && y < 444)
             return BTN_MAINT_RESULT_OK;
         return BTN_NONE;

@@ -63,6 +63,9 @@ $CC -O2 -Wall -Wextra $ARCHFLAGS -include stddef.h \
     "$ROOT/targets/entune-2.0/boot_slot_info.c" \
     "$ROOT/targets/entune-2.0/maintenance_log.c" \
     "$ROOT/targets/entune-2.0/slot_backup.c" \
+    "$ROOT/targets/entune-2.0/oe_sha256.c" \
+    "$ROOT/targets/entune-2.0/ifs_image.c" \
+    "$ROOT/targets/entune-2.0/install_payload.c" \
     "$ROOT/targets/entune-2.0/acua/acua_gotfix.c" \
     "$ROOT/targets/entune-2.0/acua/acua_gotfix_table.c" \
     -o "$OUT/entune-menu" \

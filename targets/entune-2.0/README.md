@@ -25,6 +25,9 @@ SP1 on TI DRA74x.
 | `slot_backup.c`, `slot_backup.h` | Slot backup manifest (`slots/<slot>/info.txt`), path and CRC32 helpers. |
 | `maintenance_log.c`, `maintenance_log.h` | Shared backup-folder resolution/creation and append-only `logs/maintenance.log` writer. |
 | `slot_maintenance.c`, `slot_maintenance.h` | Background slot-image backup and verified passive-slot restore worker used by `entune-bootslot`. |
+| `oe_sha256.c`, `oe_sha256.h` | Shared SHA-256 file hashing for slot-image comparison and install/update logs. |
+| `ifs_image.c`, `ifs_image.h` | Read-only QNX IFS directory walker and generic hook-image patcher (uncompressed images only; comment trimming, slot padding, checksum recompute). |
+| `install_payload.c`, `install_payload.h` | Atomic p6 payload install/update with required-file validation, optional-file handling, CarPlay/config/key preservation and staged directory swap. |
 | `platform/` | `openentuned` platform daemon: ACUA input, focus/selector (including two-page System Info, Boot Slot manager, Reboot Unit), Screen/libavc video, ALSA/mic, USB arbiter (launches `aa-app`/`cp-app`), IPC server. |
 
 See [docs/entune-2.0.md](../../docs/entune-2.0.md) for verified display,
