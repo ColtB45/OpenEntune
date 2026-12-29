@@ -67,12 +67,12 @@ done
 $CC $CFLAGS -I"$REPO/targets/entune-2.0/acua" -c -o "$OUT/acua_gotfix.o" "$REPO/targets/entune-2.0/acua/acua_gotfix.c"
 $CC $CFLAGS -I"$REPO/targets/entune-2.0/acua" -c -o "$OUT/acua_gotfix_table.o" "$REPO/targets/entune-2.0/acua/acua_gotfix_table.c"
 CCOMMON="-I$REPO/targets/entune-2.0 -I$REPO/targets/entune-2.0/platform"
-for f in system_info oe_font oe_draw system_status boot_slot_info maintenance_log slot_backup; do
+for f in system_info oe_font system_status boot_slot_info maintenance_log slot_backup; do
     $CC $CFLAGS $CCOMMON -c -o "$OUT/$f.o" "$REPO/targets/entune-2.0/$f.c"
 done
 
 echo "==> linking openentuned"
-$CXX -o "$OUT/openentuned" $OBJS "$OUT/acua_gotfix.o" "$OUT/acua_gotfix_table.o" "$OUT/system_info.o" "$OUT/oe_font.o" "$OUT/oe_draw.o" "$OUT/system_status.o" "$OUT/boot_slot_info.o" "$OUT/maintenance_log.o" "$OUT/slot_backup.o" $LDFLAGS $LIBS
+$CXX -o "$OUT/openentuned" $OBJS "$OUT/acua_gotfix.o" "$OUT/acua_gotfix_table.o" "$OUT/system_info.o" "$OUT/oe_font.o" "$OUT/system_status.o" "$OUT/boot_slot_info.o" "$OUT/maintenance_log.o" "$OUT/slot_backup.o" $LDFLAGS $LIBS
 $STRIP -o "$OUT/openentuned.stripped" "$OUT/openentuned" 2>/dev/null || cp "$OUT/openentuned" "$OUT/openentuned.stripped"
 echo "==> $OUT/openentuned"
 ls -l "$OUT/openentuned" "$OUT/openentuned.stripped"

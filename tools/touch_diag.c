@@ -125,7 +125,6 @@
 
 #include "acua_gotfix.h"
 #include "oe_font.h"
-#include "oe_draw.h"
 
 #define OFF_GETPNO  0x6a584u   /* _sys_GetPno st_value (file offset) */
 
@@ -544,16 +543,36 @@ static void render_prepare(unsigned short pno)
 /* ---- background fill ------------------------------------------------
  *
  * The background is 800x480x4 = 1.5 MB and is rewritten every frame.
- * The shared oe_fill_rect_bgra helper uses a 128-bit NEON vst1.32 row fill
- * (~28% faster than a 32-bit word store on this unit), so this stays as
- * fast as the memory bound allows without screen_fill(). */
+ * A 128-bit NEON store is about 28% faster than a 32-bit word store
+ * here, and the fill is memory bound, so this is as fast as it gets
+ * without asking the driver to clear the buffer for us (screen_fill()
+ * does not clear on this unit). */
 
-static void render_bg(void)
+#include <arm_neon.h>
+
+static void fill_neon(int x0, int y0, int w, int h,
+                      unsigned r, unsigned g, unsigned b)
 {
-    unsigned word = (18u & 0xffu) | ((12u & 0xffu) << 8) |
-                    ((10u & 0xffu) << 16) | 0xff000000u;
-    oe_fill_rect_bgra(g_fb, g_stride, SCR_W, SCR_H, 0, 0, SCR_W, SCR_H,
-                      word);
+    unsigned word = (b & 0xff) | ((g & 0xff) << 8) | ((r & 0xff) << 16) |
+                    0xff000000u;
+    uint32x4_t v = vdupq_n_u32(word);
+    int x, y;
+
+    for (y = y0; y < y0 + h; y++) {
+        unsigned *p = (unsigned *)(g_fb + (size_t)y * g_stride +
+                                   (size_t)x0 * 4);
+        int n = w;
+        for (x = 0; x + 8 <= n; x += 8) {
+            vst1q_u32(p, v);
+            vst1q_u32(p + 4, v);
+            p += 8;
+        }
+        for (; x + 4 <= n; x += 4) {
+            vst1q_u32(p, v);
+            p += 4;
+        }
+        for (; x < n; x++) *p++ = word;
+    }
 }
 
 /* The panel is translucent, and blending it in place costs about 42 ms
@@ -612,6 +631,12 @@ static void panel_blit(void)
                (size_t)PANEL_X * 4,
                panel_buf + (size_t)y * PANEL_W * 4,
                (size_t)PANEL_W * 4);
+}
+
+/* Clear the whole panel to the background colour. */
+static void render_bg(void)
+{
+    fill_neon(0, 0, SCR_W, SCR_H, 10, 12, 18);
 }
 
 /* Everything except the background. */
