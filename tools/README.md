@@ -273,8 +273,9 @@ perform the update through the backup API.
 `entune-menu` and `openentuned`'s double-APPS selector share the same system
 identity reader (`targets/entune-2.0/system_info.c`), live status sampler
 (`system_status.c`), boot-slot query helper (`boot_slot_info.c`), shared 5x7
-font (`oe_font.c`), and backup manifest/log helpers for their **SYSTEM INFO**
-and **BOOT SLOT** screens.  `entune-menu` is a standalone 800x480 Screen overlay for a stock Entune 2.0
+font (`oe_font.c`), shared NEON-backed rectangle fill (`oe_draw.c`), and
+backup manifest/log helpers for their **SYSTEM INFO** and **BOOT SLOT**
+screens.  `entune-menu` is a standalone 800x480 Screen overlay for a stock Entune 2.0
 unit.  It is meant to be launched from a FAT32 USB flash drive by the stock
 boot `start.sh`: when `/fs/U0/HfofshbSnnk.ti` exists, stock `start.sh` runs
 `decode /fs/U0/HfofshbSnnk.ti /tmp/GenericTool.sh` and executes the decoded

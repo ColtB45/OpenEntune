@@ -58,6 +58,7 @@ $CC -O2 -Wall -Wextra $ARCHFLAGS -include stddef.h \
     "$ROOT/tools/entune-menu.c" \
     "$ROOT/targets/entune-2.0/system_info.c" \
     "$ROOT/targets/entune-2.0/oe_font.c" \
+    "$ROOT/targets/entune-2.0/oe_draw.c" \
     "$ROOT/targets/entune-2.0/system_status.c" \
     "$ROOT/targets/entune-2.0/boot_slot_info.c" \
     "$ROOT/targets/entune-2.0/maintenance_log.c" \

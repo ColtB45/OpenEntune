@@ -299,7 +299,8 @@ Cross-builds the curated target tools from `tools/`:
   shared 5x7 font and `targets/entune-2.0/acua/` GOT support.
 * `entune-menu` — fullscreen stock-unit USB menu (backup, run-from-USB,
   two-page System Info, boot-slot manager, USB-only uninstall) linked against
-  the screen stub, shared status/font/backup modules and `libacua` GOT support.
+  the screen stub, shared status/font/NEON-draw/backup modules and `libacua`
+  GOT support.
 * `entune-bootslot` — boot-slot selector plus logged backup/restore worker
   commands using the stock backup API and shared slot-maintenance modules.
 

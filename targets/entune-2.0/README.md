@@ -20,6 +20,7 @@ SP1 on TI DRA74x.
 | `system_info.c`, `system_info.h` | Shared SPID/version/USRCONF/uname reader used by the USB menu and the double-APPS selector System Info screen. |
 | `system_status.c`, `system_status.h` | Shared live QNX status sampler: per-core CPU idle-thread time, memory from `/proc` + syspage asinfo, persistent writable mounts via `getmntinfo`/`statvfs`. |
 | `oe_font.c`, `oe_font.h` | Shared 5x7 ASCII font (printable ASCII incl. lowercase/symbols; menus render uppercase) used by `touch_diag`, the USB menu and the selector. |
+| `oe_draw.c`, `oe_draw.h` | Shared clipped rectangle fill; wide rows use 128-bit NEON stores on ARMv7 while glyph-sized fills remain scalar. Used by the USB menu and the selector (`touch_diag` keeps its own background fill). |
 | `boot_slot_info.c`, `boot_slot_info.h` | Shared helper-path lookup and `entune-bootslot status` parser for the menus. |
 | `slot_backup.c`, `slot_backup.h` | Slot backup manifest (`slots/<slot>/info.txt`), path and CRC32 helpers. |
 | `maintenance_log.c`, `maintenance_log.h` | Shared backup-folder resolution/creation and append-only `logs/maintenance.log` writer. |
