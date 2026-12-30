@@ -95,6 +95,8 @@ static void close_extra_fds(void)
 
 #define MENU_SNAPSHOT   "/tmp/entune_menu_touch.bak"
 #define BACKUP_STATUS   "/tmp/entune-backup.status"
+#define VUPDATA_RESUME_PATH "/fs/sd0/VUPDATA_RESUME.BIN"
+#define CONFIRM_KIND_RESUME_CLEANUP 9
 #define BACKUP_LOG      "/tmp/entune-backup.log"
 #define OPENENTUNE_LOG  "/tmp/openentuned.log"
 #define START_SSH_LOG   "/tmp/start_ssh.log"
@@ -836,7 +838,7 @@ static long g_last_live_ms;
 static char g_helper[320];
 static struct oe_boot_slot_info g_boot_info;
 static int g_boot_loaded;
-static int g_confirm_kind; /* 1 toggle, 2 backup, 3 restore; 5..8 manage install/uninstall */
+static int g_confirm_kind; /* 1 toggle, 2 backup, 3 restore; 5..8 manage install/uninstall; 9 delete resume file and retry install */
 static int g_confirm_slot; /* 1 or 2 */
 static int g_confirm_return = SCR_MAIN;
 static char g_cf_title[96], g_cf_sub[128], g_cf_l1[320], g_cf_l2[400];
@@ -1492,6 +1494,28 @@ static int worker_root_space_for(const char *path)
     return avail >= (unsigned long long)st.st_size ? 0 : -1;
 }
 
+static int worker_root_space_insufficient(const char *path)
+{
+    struct stat st;
+    struct statvfs sv;
+    unsigned long long avail;
+    if (stat(path, &st) != 0 || st.st_size <= 0) return 0;
+    if (statvfs("/", &sv) != 0) return 0;
+    avail = (unsigned long long)sv.f_bavail *
+            (unsigned long long)(sv.f_frsize ? sv.f_frsize : sv.f_bsize);
+    return avail < (unsigned long long)st.st_size;
+}
+
+static int resume_cleanup_available(unsigned long long *size)
+{
+    struct stat st;
+    if (lstat(VUPDATA_RESUME_PATH, &st) != 0 || !S_ISREG(st.st_mode) ||
+        st.st_size <= 0)
+        return 0;
+    if (size) *size = (unsigned long long)st.st_size;
+    return 1;
+}
+
 static void manage_worker(int op)
 {
     const char *dest = "/fs/sd0/p6/openentune";
@@ -1589,9 +1613,32 @@ static void manage_worker(int op)
 
     if (op == 6) {
         if (worker_root_space_for(prog1) != 0) {
-            snprintf(err, sizeof(err), "NOT ENOUGH ROOT SPACE FOR PROG1");
-            worker_early_fail("install-image", "source=/prog2/secondary.ifs dest=/prog1/secondary.ifs",
-                              active, next, count, err);
+            const char *space_err = "NOT ENOUGH ROOT SPACE FOR PROG1";
+            int identical_stock = 0;
+            unsigned long long resume_size = 0;
+            /* Free space is checked first.  Only when it fails, inspect and
+             * compare the slots so the menu can offer the resume-file cleanup
+             * prompt without hashing both 168 MiB images on the normal path. */
+            if (oe_ifs_inspect(prog1, &i1, NULL, 0) == 0 &&
+                oe_ifs_inspect(prog2, &i2, NULL, 0) == 0 &&
+                !i1.hooked && !i2.hooked &&
+                oe_sha256_file(prog1, sha1, NULL, 0) == 0 &&
+                oe_sha256_file(prog2, sha2, NULL, 0) == 0 &&
+                strcmp(sha1, sha2) == 0) {
+                identical_stock = 1;
+            }
+            if (worker_root_space_insufficient(prog1) && identical_stock &&
+                resume_cleanup_available(&resume_size)) {
+                snprintf(extra2, sizeof(extra2),
+                         "source=%s dest=%s stock_sha256=%s resume_retry=1 resume_bytes=%llu",
+                         prog2, prog1, sha1, resume_size);
+                worker_early_fail("install-image", extra2, active, next,
+                                  count, space_err);
+            } else {
+                worker_early_fail("install-image",
+                                  "source=/prog2/secondary.ifs dest=/prog1/secondary.ifs",
+                                  active, next, count, space_err);
+            }
             _exit(1);
         }
         if (oe_ifs_inspect(prog1, &i1, err, sizeof(err)) != 0 ||
@@ -2195,6 +2242,42 @@ static void poll_maint_progress(void)
     }
 }
 
+static void offer_resume_cleanup(unsigned long long size)
+{
+    char sz[24];
+    oe_format_size(size, sz, sizeof(sz));
+    g_confirm_kind = CONFIRM_KIND_RESUME_CLEANUP;
+    g_confirm_return = SCR_MAINT_RESULT;
+    snprintf(g_cf_title, sizeof(g_cf_title), "DELETE RESUME FILE?");
+    snprintf(g_cf_sub, sizeof(g_cf_sub), "FREE ROOT SPACE TO CONTINUE INSTALL");
+    g_cf_accent = rgb(90, 68, 18);
+    snprintf(g_cf_start, sizeof(g_cf_start), "DELETE & INSTALL");
+    snprintf(g_cf_l1, sizeof(g_cf_l1), "NOT ENOUGH ROOT SPACE FOR PROG1.");
+    snprintf(g_cf_l2, sizeof(g_cf_l2), "PROG1 AND PROG2 ARE IDENTICAL STOCK.");
+    snprintf(g_cf_l3, sizeof(g_cf_l3), "DELETE /FS/SD0/VUPDATA_RESUME.BIN?");
+    snprintf(g_cf_l4, sizeof(g_cf_l4),
+             "FILE SIZE %s - INSTALL WILL CONTINUE.", sz);
+    g_screen = SCR_CONFIRM_BOOT;
+}
+
+static void start_resume_cleanup_retry(void)
+{
+    char note[400];
+    if (unlink(VUPDATA_RESUME_PATH) != 0) {
+        snprintf(note, sizeof(note), "CANNOT DELETE FILE (ERRNO %d)", errno);
+        set_message("DELETE FAILED", note,
+                    "INSTALL ABORTED; FREE SPACE UNCHANGED.",
+                    SCR_MANAGE_INSTALL);
+        return;
+    }
+    snprintf(note, sizeof(note),
+             "MAINT NOTE op=install-image action=delete-resume-file path=%s",
+             VUPDATA_RESUME_PATH);
+    oe_log_operation(g_root, "%s", note);
+    say("user deleted %s; retrying install", VUPDATA_RESUME_PATH);
+    start_manage_worker(6);
+}
+
 static void finish_maint_child(int status)
 {
     char state[16], msg[160], out[256];
@@ -2228,6 +2311,15 @@ static void finish_maint_child(int status)
     if (g_maint_op >= 5) refresh_manage_state();
     say("maintenance %s finished: %s (%s)", g_maint_result_op,
         g_maint_result_state, g_maint_result_msg);
+    if (!strcmp(g_maint_result_state, "FAIL") && g_maint_op == 6 &&
+        !strcmp(g_maint_result_msg, "NOT ENOUGH ROOT SPACE FOR PROG1") &&
+        strstr(g_maint_result_detail, "resume_retry=1") != NULL) {
+        unsigned long long resume_size = 0;
+        if (resume_cleanup_available(&resume_size)) {
+            offer_resume_cleanup(resume_size);
+            return;
+        }
+    }
     g_screen = SCR_MAINT_RESULT;
 }
 
@@ -2550,8 +2642,12 @@ static void activate_button(int btn)
             g_reboot_requested = 1;
             g_stop = 1;
         } else if (g_screen == SCR_CONFIRM_BOOT) {
-            if (g_confirm_kind >= 5) start_manage_worker(g_confirm_kind);
-            else start_boot_action();
+            if (g_confirm_kind == CONFIRM_KIND_RESUME_CLEANUP)
+                start_resume_cleanup_retry();
+            else if (g_confirm_kind >= 5)
+                start_manage_worker(g_confirm_kind);
+            else
+                start_boot_action();
         }
         return;
     }

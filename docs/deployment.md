@@ -256,8 +256,12 @@ Menu actions:
     `fs/sd0/start.sh`, inserts the hook, trims comments/blank lines as needed
     to fit, pads to the original slot size, and recomputes the IFS checksum.
     Compressed/unsupported IFS images abort.  Free space on `/` must be at
-    least the current `/prog1/secondary.ifs` size.  Success offers a confirmed
-    **REBOOT UNIT** button.
+    least the current `/prog1/secondary.ifs` size.  The free-space check runs
+    first; if it fails, the menu verifies both slots are identical stock
+    images, and when `/fs/sd0/VUPDATA_RESUME.BIN` is present it offers to
+    delete that file and automatically retry the install after confirmation.
+    The file is never deleted without the user's confirmation.  Success offers
+    a confirmed **REBOOT UNIT** button.
   - **UNINSTALL** is enabled when `prog1` is hooked or p6 payload exists.  It
     removes `/fs/sd0/p6/openentune` (including config and CarPlay
     pairing state), and when `prog1` is hooked restores stock `prog1` from an
