@@ -21,25 +21,26 @@ backup-camera app remains a placeholder only.
 
 ## First release
 
-**v0.1.2** is the current Entune 2.0 pre-release.  For end users:
+**v0.1.3** is the current Entune 2.0 pre-release.  For end users:
 
 - [Installation guide](docs/install.md)
-- [v0.1.2 release notes](docs/release-notes-v0.1.2.md)
+- [v0.1.3 release notes](docs/release-notes-v0.1.3.md)
 - [Entune 2.0 DRA74x model ID list](docs/entune-2.0-models.md)
 
-The v0.1.2 pre-release provides two USB artifacts:
+The v0.1.3 pre-release provides two USB artifacts:
 
-- [`openentune-entune-2.0-usb-v0.1.2.img.bmap.zip`](https://github.com/ColtB45/OpenEntune/releases/download/v0.1.2/openentune-entune-2.0-usb-v0.1.2.img.bmap.zip)
+- [`openentune-entune-2.0-usb-v0.1.3.img.bmap.zip`](https://github.com/ColtB45/OpenEntune/releases/download/v0.1.3/openentune-entune-2.0-usb-v0.1.3.img.bmap.zip)
   — balenaEtcher extended image with `.meta/image.bmap` and `.meta/manifest.json`
-- [`openentune-entune-2.0-usb-v0.1.2.files.tar.gz`](https://github.com/ColtB45/OpenEntune/releases/download/v0.1.2/openentune-entune-2.0-usb-v0.1.2.files.tar.gz)
+- [`openentune-entune-2.0-usb-v0.1.3.files.tar.gz`](https://github.com/ColtB45/OpenEntune/releases/download/v0.1.3/openentune-entune-2.0-usb-v0.1.3.files.tar.gz)
   — manual FAT32 copy alternative
 
 Download the `.img.bmap.zip`, then in balenaEtcher choose **Flash from file**
 and select it.  Do not use **Flash from URL**, because it does not use the bmap
-sparse mode.  The v0.1.1 release and tag remain for source/history, but its
-USB image assets have been withdrawn; v0.1.2 supersedes it and includes the
-required root-level `boot.sh`, firmware 0167 fixes, input/HOME handoff fixes,
-and the projection-window visibility latency fix.  The historical v0.1.0 tag
+sparse mode.  The v0.1.2 and v0.1.1 releases and tags remain for
+source/history, but their USB image assets have been withdrawn; v0.1.3
+supersedes them and includes the required root-level `boot.sh`, firmware 0167
+fixes, input/HOME handoff fixes, the projection-window visibility latency fix,
+and the prog1 install free-space recovery flow.  The historical v0.1.0 tag
 remains available for source history.
 No manual FAT32 formatting, extraction, or file copying is needed when using
 the image.  Source tags and build instructions remain in
