@@ -92,7 +92,12 @@ void VideoService::control(uint32_t kind, const char *why) {
     job.doneMutex = doneMutex;
     job.doneCv = doneCv;
     job.doneFlag = doneFlag;
-    queue_.push_back(std::move(job));
+    /* Keep show/hide/reset controls ahead of queued video frames so focus
+     * changes take effect promptly even if decoding has a backlog.  Preserve
+     * ordering among control jobs themselves. */
+    auto pos = queue_.begin();
+    while (pos != queue_.end() && pos->kind != JobKind::Frame) ++pos;
+    queue_.insert(pos, std::move(job));
     cv_.notify_all();
   }
   std::unique_lock<std::mutex> lock(*doneMutex);

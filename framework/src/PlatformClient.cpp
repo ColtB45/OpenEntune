@@ -220,7 +220,20 @@ void PlatformClient::enqueue(uint16_t type, uint32_t seq,
     return;
   }
   outBytes_ += payload.size();
-  outQueue_.push_back(OutFrame{type, seq, std::move(payload), droppable});
+  OutFrame frame{type, seq, std::move(payload), droppable};
+  const bool bulk = (type == MsgVideoPacket || type == MsgAudioData);
+  if (bulk) {
+    outQueue_.push_back(std::move(frame));
+  } else {
+    /* Keep touch/focus/control traffic ahead of queued media so single HOME
+     * and projector-mode transitions are not delayed by video packets. */
+    auto it = outQueue_.begin();
+    while (it != outQueue_.end() && it->type != MsgVideoPacket &&
+           it->type != MsgAudioData) {
+      ++it;
+    }
+    outQueue_.insert(it, std::move(frame));
+  }
   outCv_.notify_one();
 }
 
