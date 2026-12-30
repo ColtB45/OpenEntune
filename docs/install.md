@@ -1,9 +1,9 @@
 # Installing OpenEntune v0.1.1 (Entune 2.0)
 
-This guide installs an OpenEntune USB release on the verified Panasonic
-13.5CY DRA74x Entune 2.0 head unit (`13TDANNA-DA11`).  The release media is
-built from the `v0.1.1` source tag; public binary assets are not currently
-published on GitHub.  See [building.md](building.md) for build prerequisites.
+This guide installs the OpenEntune **v0.1.1** USB release on the verified
+Panasonic 13.5CY DRA74x Entune 2.0 head unit (`13TDANNA-DA11`).  The
+pre-release provides a ready-to-flash balenaEtcher image and a manual USB file
+tarball.  No build toolchain or computer-side build is required.
 
 > **Pre-release notice:** v0.1.1 is a pre-release.  Android Auto and
 > wired CarPlay are working, but real amplifier/speaker and microphone/ECNR
@@ -45,31 +45,32 @@ Obtain the ZIP first and select it locally in Etcher.  Do not use Etcher's
 **Flash from URL** feature: the URL source does not use the bmap sparse mode.
 
 1. Install [balenaEtcher](https://etcher.balena.io/).
-2. Obtain `openentune-entune-2.0-usb-v0.1.1.img.zip` from a local
-   `scripts/make-release.sh v0.1.1` build (binary release assets are not
-   currently published on GitHub; see [building.md](building.md)).
+2. Download
+   [`openentune-entune-2.0-usb-bmap-v0.1.1.img.zip`](https://github.com/ColtB45/OpenEntune/releases/download/v0.1.1/openentune-entune-2.0-usb-bmap-v0.1.1.img.zip)
+   from the [v0.1.1 pre-release](https://github.com/ColtB45/OpenEntune/releases/tag/v0.1.1).
    Do **not** extract the ZIP.
 3. Insert an 8 GB or larger USB flash drive.  **Warning:** writing the image
    erases the entire drive.
-4. In balenaEtcher choose **Flash from file** and select the built
-   `openentune-entune-2.0-usb-v0.1.1.img.zip`.
+4. In balenaEtcher choose **Flash from file** and select the downloaded
+   `openentune-entune-2.0-usb-bmap-v0.1.1.img.zip`.
 5. Select the USB drive as the target and click **Flash**.  Wait for flashing
    and validation to complete before removing the drive.
 6. The drive is ready: it contains the OpenEntune USB tree at its root and
    about 6.8 GiB of free FAT32 space for the unit backup.  Do not format or
    extract the image manually.
 
-You can verify the `.img.zip` against its entry in `SHA256SUMS` before
-flashing.  Alternatively, extract the `.img` and write it
+You can verify the downloaded `.img.zip` against the SHA-256 listed in the
+[v0.1.1 release notes](release-notes-v0.1.1.md) before flashing.  Alternatively, extract the `.img` and write it
 with Rufus in **DD Image** mode or Win32DiskImager.
 
 ### Option B — manual FAT32 copy from the tarball (alternative)
 
-1. Obtain `openentune-entune-2.0-usb-v0.1.1.tar.gz` and `SHA256SUMS` from a
-   local `scripts/make-release.sh v0.1.1` build (binary release assets are not
-   currently published on GitHub; see [building.md](building.md)).
-2. Verify the archive matches its entry in `SHA256SUMS` (for example,
-   `sha256sum openentune-entune-2.0-usb-v0.1.1.tar.gz` on Linux).
+1. Download
+   [`openentune-entune-2.0-usb-files-v0.1.1.tar.gz`](https://github.com/ColtB45/OpenEntune/releases/download/v0.1.1/openentune-entune-2.0-usb-files-v0.1.1.tar.gz)
+   from the [v0.1.1 pre-release](https://github.com/ColtB45/OpenEntune/releases/tag/v0.1.1).
+2. Verify the archive against the SHA-256 listed in the
+   [v0.1.1 release notes](release-notes-v0.1.1.md) (for example,
+   `sha256sum openentune-entune-2.0-usb-files-v0.1.1.tar.gz` on Linux).
 3. Format the USB drive as FAT32.
 4. Extract the **contents** of the archive into the **root** of the USB drive.
    The root should contain:
@@ -217,14 +218,15 @@ hooked.
 
 ## Release files
 
-- `openentune-entune-2.0-usb-v0.1.1.img.zip` — ready-to-flash 8 GB+ USB image
-  for balenaEtcher (**download first, then Flash from file**), including
-  `.meta/image.bmap` for block-map sparse writing and verification.  This is
-  the primary release artifact.
-- `openentune-entune-2.0-usb-v0.1.1.tar.gz` — ready-to-copy USB tree for the
-  alternative manual FAT32 method.
-- `SHA256SUMS` — checksums for both release artifacts.
+- [`openentune-entune-2.0-usb-bmap-v0.1.1.img.zip`](https://github.com/ColtB45/OpenEntune/releases/download/v0.1.1/openentune-entune-2.0-usb-bmap-v0.1.1.img.zip)
+  — ready-to-flash 8 GB+ USB image for balenaEtcher (**download first, then
+  Flash from file**), including `.meta/image.bmap` and `.meta/manifest.json`
+  for block-map sparse writing and verification.  This is the primary release
+  artifact.
+- [`openentune-entune-2.0-usb-files-v0.1.1.tar.gz`](https://github.com/ColtB45/OpenEntune/releases/download/v0.1.1/openentune-entune-2.0-usb-files-v0.1.1.tar.gz)
+  — ready-to-copy USB tree for the alternative manual FAT32 method.
 
-A separate payload tarball is not published for v0.1.1; the USB artifacts
-contain the payload and installer.  Binary release assets are not currently
-published on GitHub; the source tag and build scripts are available.
+The two artifact SHA-256 checksums are listed in
+[release-notes-v0.1.1.md](release-notes-v0.1.1.md).  A separate payload tarball
+or separate checksum asset is not published for v0.1.1; the USB artifacts
+contain the payload and installer.

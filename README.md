@@ -21,21 +21,26 @@ backup-camera app remains a placeholder only.
 
 ## First release
 
-**v0.1.1** is the current Entune 2.0 source release.  For end users:
+**v0.1.1** is the current Entune 2.0 pre-release.  For end users:
 
 - [Installation guide](docs/install.md)
 - [v0.1.1 release notes](docs/release-notes-v0.1.1.md)
 - [Entune 2.0 DRA74x model ID list](docs/entune-2.0-models.md)
 
-Binary release assets are not currently published on GitHub.  The `v0.1.0`
-release assets were withdrawn because the USB package was missing the required
-root-level `boot.sh`; the `v0.1.0` tag/source remain, and `v0.1.1` contains the
-packaging fix.  Build the USB tarball and balenaEtcher image from source with
-`scripts/make-release.sh v0.1.1` (see [docs/building.md](docs/building.md)),
-then select the built `.img.zip` in balenaEtcher with **Flash from file**.  Do
-not use **Flash from URL**, because it does not use the bmap sparse mode.  No
+The v0.1.1 pre-release provides two USB artifacts:
+
+- [`openentune-entune-2.0-usb-bmap-v0.1.1.img.zip`](https://github.com/ColtB45/OpenEntune/releases/download/v0.1.1/openentune-entune-2.0-usb-bmap-v0.1.1.img.zip)
+  — balenaEtcher extended image with `.meta/image.bmap` and `.meta/manifest.json`
+- [`openentune-entune-2.0-usb-files-v0.1.1.tar.gz`](https://github.com/ColtB45/OpenEntune/releases/download/v0.1.1/openentune-entune-2.0-usb-files-v0.1.1.tar.gz)
+  — manual FAT32 copy alternative
+
+Download the `.img.zip`, then in balenaEtcher choose **Flash from file** and
+select it.  Do not use **Flash from URL**, because it does not use the bmap
+sparse mode.  The `v0.1.0` binary release was withdrawn because it was missing
+the required root-level `boot.sh`; `v0.1.1` includes the packaging fix.  No
 manual FAT32 formatting, extraction, or file copying is needed when using the
-image.
+image.  Source tags and build instructions remain in
+[docs/building.md](docs/building.md).
 
 ## Screenshots
 
