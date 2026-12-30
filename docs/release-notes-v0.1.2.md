@@ -123,8 +123,9 @@ drive attached during install and keep the unit backup for recovery.
 - `openentune-entune-2.0-usb-v0.1.2.files.tar.gz` — manual FAT32 copy
   alternative
 
-The previous v0.1.1 pre-release and tag have been withdrawn.  Source is
-available from the `v0.1.2` git tag (and the historical `v0.1.0` tag).  No
+The v0.1.1 release and tag remain for source/history, but its USB image
+assets have been withdrawn; use v0.1.2 for USB installation.  Source is
+available from the `v0.1.2`, `v0.1.1`, and historical `v0.1.0` tags.  No
 separate payload tarball or separate checksum asset is published.  Stock
 firmware, vendor libraries, dumps, and personal keys are not redistributed.
 

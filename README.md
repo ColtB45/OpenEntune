@@ -36,10 +36,11 @@ The v0.1.2 pre-release provides two USB artifacts:
 
 Download the `.img.bmap.zip`, then in balenaEtcher choose **Flash from file**
 and select it.  Do not use **Flash from URL**, because it does not use the bmap
-sparse mode.  The earlier v0.1.1 pre-release and its tag have been withdrawn;
-v0.1.2 supersedes it and includes the required root-level `boot.sh`, firmware
-0167 fixes, input/HOME handoff fixes, and the projection-window visibility
-latency fix.  The historical v0.1.0 tag remains available for source history.
+sparse mode.  The v0.1.1 release and tag remain for source/history, but its
+USB image assets have been withdrawn; v0.1.2 supersedes it and includes the
+required root-level `boot.sh`, firmware 0167 fixes, input/HOME handoff fixes,
+and the projection-window visibility latency fix.  The historical v0.1.0 tag
+remains available for source history.
 No manual FAT32 formatting, extraction, or file copying is needed when using
 the image.  Source tags and build instructions remain in
 [docs/building.md](docs/building.md).
