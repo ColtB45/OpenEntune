@@ -20,7 +20,7 @@ set -eu
 SRC=${1:?usage: scripts/make-usb-image.sh <usb-tree> <output.img.zip> [size-mib] [version]}
 OUT_ZIP=${2:?usage: scripts/make-usb-image.sh <usb-tree> <output.img.zip> [size-mib] [version]}
 SIZE_MIB=${3:-6960}
-VERSION=${4:-${IMAGE_VERSION:-v0.1.1}}
+VERSION=${4:-${IMAGE_VERSION:-v0.1.2}}
 
 if [ ! -d "$SRC" ]; then
     echo "ERROR: USB tree not found: $SRC" >&2
@@ -69,7 +69,13 @@ MNT="$WORK/mnt"
 META="$WORK/.meta"
 MANIFEST="$META/manifest.json"
 BMAP="$META/image.bmap"
-IMG="$WORK/$(basename "${OUT_ZIP%.zip}")"
+OUT_BASE=$(basename "$OUT_ZIP")
+case "$OUT_BASE" in
+    *.img.bmap.zip) IMG_NAME="${OUT_BASE%.bmap.zip}" ;;
+    *.zip) IMG_NAME="${OUT_BASE%.zip}" ;;
+    *) IMG_NAME="$OUT_BASE.img" ;;
+esac
+IMG="$WORK/$IMG_NAME"
 PART_OFFSET=$((2048 * 512))
 SECTORS=$((SIZE_MIB * 2048))
 

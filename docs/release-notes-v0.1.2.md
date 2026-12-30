@@ -1,22 +1,39 @@
-# OpenEntune v0.1.1 — Entune 2.0 release (pre-release)
+# OpenEntune v0.1.2 — Entune 2.0 release (pre-release)
 
 OpenEntune is an open platform for Toyota Entune head units running QNX
-Neutrino.  This first pre-release targets the **Entune 2.0 Panasonic 13.5CY
+Neutrino.  This pre-release targets the **Entune 2.0 Panasonic 13.5CY
 DRA74x** family; the verified reference unit is **`13TDANNA-DA11`**
 (Toyota `86100-35412`, CQ-XT15EAAJ).  See
 [entune-2.0-models.md](entune-2.0-models.md) for the complete confirmed
 US/Mexico DRA74x model ID list.  Other model IDs in that family are untested
 with OpenEntune; other Entune generations are unsupported.
 
-## Fixes in v0.1.1
+## Fixes in v0.1.2
 
-- Fixed USB release packaging to include the required root-level `boot.sh`
-  payload boot script.  Without it, **MANAGE INSTALLATION** reported
-  `USB PAYLOAD: INCOMPLETE` / `BOOT.SH` and disabled installation.
-- Added packaging validation so USB tarballs and balenaEtcher images refuse to
-  build if any required payload file (including `boot.sh`) is missing.
-- Existing `v0.1.0` tag and source remain available; `v0.1.0` binary release
-  assets were withdrawn.
+- **Firmware 0167 support:** `openentuned` probes both pre-0167 and
+  `13TDANNA-DA11_0167` `peripheral.exe` layouts when disabling/restoring the
+  stock USB insertion callback for CarPlay handoff.
+- **USB menu teardown fix:** removed `setsid()` from child processes and
+  closed inherited file descriptors before `exec`.  Running **OPENENTUNE**
+  from the USB menu no longer kills `ArtMsg_Server`/ACUA or triggers the stock
+  service teardown cascade.
+- **CarPlay touch handoff:** projection touch takeover is deferred until the
+  AirPlay screen stream opens, keeping native touch usable during USB
+  handoff, pairing, and Trust prompts.  Native touch is restored before the
+  projection window is hidden on single HOME.
+- **Single/double HOME:** single HOME requests native focus whenever a
+  projection app is active; double HOME restores projected focus.
+- **Control prioritization:** touch/focus/control IPC and video show/hide
+  controls are ordered ahead of queued video/audio media.
+- **HOME response latency fix:** `ScreenVideo::setVisible()` flushes the QNX
+  Screen context after changing `SCREEN_PROPERTY_VISIBLE`.  This prevents a
+  static CarPlay/Android Auto screen from leaving the last projection frame on
+  the panel for ~1–1.5 s after single HOME (or delaying projection return on
+  double HOME).
+- **Focus-latency test helpers:** added `tools/screen_watch.c` and an opt-in
+  synthetic HOME hook for `openentuned` (compiled only with
+  `OPENENTUNE_TEST_HOOKS=1`; not present in release binaries).  See
+  [tools/README.md](../tools/README.md).
 
 ## Highlights
 
@@ -72,14 +89,14 @@ with OpenEntune; other Entune generations are unsupported.
 
 See [install.md](install.md) for full instructions.  The primary artifact is
 the balenaEtcher image
-[`openentune-entune-2.0-usb-bmap-v0.1.1.img.zip`](https://github.com/ColtB45/OpenEntune/releases/download/v0.1.1/openentune-entune-2.0-usb-bmap-v0.1.1.img.zip)
+[`openentune-entune-2.0-usb-v0.1.2.img.bmap.zip`](https://github.com/ColtB45/OpenEntune/releases/download/v0.1.2/openentune-entune-2.0-usb-v0.1.2.img.bmap.zip)
 for an 8 GB or larger USB flash drive.  Download it, then in balenaEtcher
 choose **Flash from file** and select the downloaded ZIP.  Do not use **Flash
 from URL**, because it does not use the bmap sparse mode.  The archive
 contains `.meta/image.bmap` and `.meta/manifest.json` so Etcher writes and
 verifies mapped blocks.  No manual FAT32 formatting, extraction, or file
 copying is needed.  The manual FAT32 tarball is
-[`openentune-entune-2.0-usb-files-v0.1.1.tar.gz`](https://github.com/ColtB45/OpenEntune/releases/download/v0.1.1/openentune-entune-2.0-usb-files-v0.1.1.tar.gz).
+[`openentune-entune-2.0-usb-v0.1.2.files.tar.gz`](https://github.com/ColtB45/OpenEntune/releases/download/v0.1.2/openentune-entune-2.0-usb-v0.1.2.files.tar.gz).
 
 Once the USB drive is written, boot the unit, optionally run **BACKUP UNIT**,
 then use **MANAGE INSTALLATION → INSTALL / UPDATE** and reboot.  Keep the USB
@@ -101,23 +118,21 @@ drive attached during install and keep the unit backup for recovery.
 
 ## Artifacts
 
-- `openentune-entune-2.0-usb-bmap-v0.1.1.img.zip` — balenaEtcher extended
+- `openentune-entune-2.0-usb-v0.1.2.img.bmap.zip` — balenaEtcher extended
   bmap image for an 8 GB+ USB flash drive
-- `openentune-entune-2.0-usb-files-v0.1.1.tar.gz` — manual FAT32 copy
+- `openentune-entune-2.0-usb-v0.1.2.files.tar.gz` — manual FAT32 copy
   alternative
 
-The `v0.1.0` binary release assets were withdrawn because the USB package was
-missing the required root-level `boot.sh`; `v0.1.1` includes the packaging fix.
-Source is available from the `v0.1.1` git tag (and the historical `v0.1.0`
-tag).  No separate payload tarball or separate checksum asset is published.
-Stock firmware, vendor libraries, dumps, and personal keys are not
-redistributed.
+The previous v0.1.1 pre-release and tag have been withdrawn.  Source is
+available from the `v0.1.2` git tag (and the historical `v0.1.0` tag).  No
+separate payload tarball or separate checksum asset is published.  Stock
+firmware, vendor libraries, dumps, and personal keys are not redistributed.
 
 ## SHA-256
 
 ```text
-6e26f4c0fe10cd70d5fbbb62a8ecc67d778cb3c9541d845f3ee119e5edfef492  openentune-entune-2.0-usb-bmap-v0.1.1.img.zip
-647999552a69bcc0e0a764419c5a84014f9f06ac9968f0a6a1a62819c26d51b1  openentune-entune-2.0-usb-files-v0.1.1.tar.gz
+SHA256_PLACEHOLDER  openentune-entune-2.0-usb-v0.1.2.img.bmap.zip
+SHA256_PLACEHOLDER  openentune-entune-2.0-usb-v0.1.2.files.tar.gz
 ```
 
 ## License

@@ -3,7 +3,7 @@
 This page lists the Toyota Entune 2.0 Panasonic 13.5CY software/model ID
 family based on the TI DRA74x (Jacinto 6) platform.
 
-**OpenEntune testing boundary:** the v0.1.1 source release and the target details in
+**OpenEntune testing boundary:** the v0.1.2 source release and the target details in
 [entune-2.0.md](entune-2.0.md) are verified only on **`13TDANNA-DA11`**
 (Toyota `86100-35412`, CQ-XT15EAAJ).  The other model IDs below belong to the
 same Entune 2.0 / DRA74x software family, but have not been hardware-tested

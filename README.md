@@ -21,25 +21,27 @@ backup-camera app remains a placeholder only.
 
 ## First release
 
-**v0.1.1** is the current Entune 2.0 pre-release.  For end users:
+**v0.1.2** is the current Entune 2.0 pre-release.  For end users:
 
 - [Installation guide](docs/install.md)
-- [v0.1.1 release notes](docs/release-notes-v0.1.1.md)
+- [v0.1.2 release notes](docs/release-notes-v0.1.2.md)
 - [Entune 2.0 DRA74x model ID list](docs/entune-2.0-models.md)
 
-The v0.1.1 pre-release provides two USB artifacts:
+The v0.1.2 pre-release provides two USB artifacts:
 
-- [`openentune-entune-2.0-usb-bmap-v0.1.1.img.zip`](https://github.com/ColtB45/OpenEntune/releases/download/v0.1.1/openentune-entune-2.0-usb-bmap-v0.1.1.img.zip)
+- [`openentune-entune-2.0-usb-v0.1.2.img.bmap.zip`](https://github.com/ColtB45/OpenEntune/releases/download/v0.1.2/openentune-entune-2.0-usb-v0.1.2.img.bmap.zip)
   — balenaEtcher extended image with `.meta/image.bmap` and `.meta/manifest.json`
-- [`openentune-entune-2.0-usb-files-v0.1.1.tar.gz`](https://github.com/ColtB45/OpenEntune/releases/download/v0.1.1/openentune-entune-2.0-usb-files-v0.1.1.tar.gz)
+- [`openentune-entune-2.0-usb-v0.1.2.files.tar.gz`](https://github.com/ColtB45/OpenEntune/releases/download/v0.1.2/openentune-entune-2.0-usb-v0.1.2.files.tar.gz)
   — manual FAT32 copy alternative
 
-Download the `.img.zip`, then in balenaEtcher choose **Flash from file** and
-select it.  Do not use **Flash from URL**, because it does not use the bmap
-sparse mode.  The `v0.1.0` binary release was withdrawn because it was missing
-the required root-level `boot.sh`; `v0.1.1` includes the packaging fix.  No
-manual FAT32 formatting, extraction, or file copying is needed when using the
-image.  Source tags and build instructions remain in
+Download the `.img.bmap.zip`, then in balenaEtcher choose **Flash from file**
+and select it.  Do not use **Flash from URL**, because it does not use the bmap
+sparse mode.  The earlier v0.1.1 pre-release and its tag have been withdrawn;
+v0.1.2 supersedes it and includes the required root-level `boot.sh`, firmware
+0167 fixes, input/HOME handoff fixes, and the projection-window visibility
+latency fix.  The historical v0.1.0 tag remains available for source history.
+No manual FAT32 formatting, extraction, or file copying is needed when using
+the image.  Source tags and build instructions remain in
 [docs/building.md](docs/building.md).
 
 ## Screenshots
