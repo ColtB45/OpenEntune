@@ -7,6 +7,7 @@
 #   USB-README.txt        short usage notes
 #   entune-menu           fullscreen stock-unit menu
 #   backup.sh             backup implementation adapted from tools/start.sh
+#   boot.sh               payload boot script (required by MANAGE INSTALLATION)
 #   openentuned           OpenEntune platform daemon
 #   aa-app                Android Auto client
 #   cp-app                CarPlay client
@@ -57,6 +58,10 @@ if [ ! -f "$ROOT/targets/entune-2.0/payload/backup.sh" ]; then
     echo "ERROR: backup.sh missing from payload sources" >&2
     exit 1
 fi
+if [ ! -f "$ROOT/targets/entune-2.0/payload/boot.sh" ]; then
+    echo "ERROR: boot.sh missing from payload sources" >&2
+    exit 1
+fi
 if [ ! -f "$ROOT/targets/entune-2.0/payload/HfofshbSnnk.ti.sh" ]; then
     echo "ERROR: HfofshbSnnk launcher script missing" >&2
     exit 1
@@ -67,6 +72,7 @@ mkdir -p "$OUT/ssh"
 
 cp "$ROOT/targets/entune-2.0/payload/USB-README.txt" "$OUT/USB-README.txt"
 cp "$ROOT/targets/entune-2.0/payload/backup.sh" "$OUT/backup.sh"
+cp "$ROOT/targets/entune-2.0/payload/boot.sh" "$OUT/boot.sh"
 python3 "$ROOT/tools/entune_encode.py" \
     "$ROOT/targets/entune-2.0/payload/HfofshbSnnk.ti.sh" \
     "$OUT/HfofshbSnnk.ti"
@@ -83,10 +89,18 @@ cp "$ROOT/NOTICE.md" "$OUT/NOTICE.md"
 mkdir -p "$OUT/licenses"
 cp "$ROOT"/licenses/* "$OUT/licenses/"
 
-chmod 755 "$OUT/backup.sh" "$OUT/entune-menu" "$OUT/openentuned" \
+chmod 755 "$OUT/backup.sh" "$OUT/boot.sh" "$OUT/entune-menu" "$OUT/openentuned" \
     "$OUT/aa-app" "$OUT/cp-app" "$OUT/touch_diag" \
     "$OUT/entune-bootslot" "$OUT/ssh/start_ssh.sh" \
     "$OUT/ssh/dropbearmulti"
+
+for f in boot.sh openentuned aa-app cp-app touch_diag entune-bootslot \
+         ssh/start_ssh.sh ssh/dropbearmulti; do
+    if [ ! -f "$OUT/$f" ]; then
+        echo "ERROR: required USB payload file missing: $f" >&2
+        exit 1
+    fi
+done
 
 if find "$OUT" -name authorized_keys -print | grep -q .; then
     echo "ERROR: authorized_keys must not be bundled; SSH uses passwordless root mode" >&2

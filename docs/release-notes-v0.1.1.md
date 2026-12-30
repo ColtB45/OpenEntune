@@ -1,4 +1,4 @@
-# OpenEntune v0.1.0 — first Entune 2.0 release (pre-release)
+# OpenEntune v0.1.1 — Entune 2.0 release (pre-release)
 
 OpenEntune is an open platform for Toyota Entune head units running QNX
 Neutrino.  This first pre-release targets the **Entune 2.0 Panasonic 13.5CY
@@ -7,6 +7,16 @@ DRA74x** family; the verified reference unit is **`13TDANNA-DA11`**
 [entune-2.0-models.md](entune-2.0-models.md) for the complete confirmed
 US/Mexico DRA74x model ID list.  Other model IDs in that family are untested
 with OpenEntune; other Entune generations are unsupported.
+
+## Fixes in v0.1.1
+
+- Fixed USB release packaging to include the required root-level `boot.sh`
+  payload boot script.  Without it, **MANAGE INSTALLATION** reported
+  `USB PAYLOAD: INCOMPLETE` / `BOOT.SH` and disabled installation.
+- Added packaging validation so USB tarballs and balenaEtcher images refuse to
+  build if any required payload file (including `boot.sh`) is missing.
+- Existing `v0.1.0` tag and source remain available; `v0.1.0` binary release
+  assets were withdrawn.
 
 ## Highlights
 
@@ -60,14 +70,16 @@ with OpenEntune; other Entune generations are unsupported.
 
 ## Install
 
-See [install.md](install.md) for full instructions.  The primary asset is the
-balenaEtcher image `openentune-entune-2.0-usb-v0.1.0.img.zip` for an 8 GB or
-larger USB flash drive.  Download the `.img.zip` from the release, then in
-balenaEtcher choose **Flash from file** and select the downloaded ZIP.  Do
+See [install.md](install.md) for full instructions.  The primary artifact name
+is the balenaEtcher image `openentune-entune-2.0-usb-v0.1.1.img.zip` for an
+8 GB or larger USB flash drive.  No binary release assets are currently
+published on GitHub; build the USB artifacts from this source tag with
+`scripts/make-release.sh` (or build the components with `docs/building.md`),
+then in balenaEtcher choose **Flash from file** and select the built ZIP.  Do
 not use **Flash from URL**, because it does not use the bmap sparse mode.
 The archive contains `.meta/image.bmap` so Etcher writes and verifies mapped
 blocks.  No manual FAT32 formatting, extraction, or file copying is needed.
-The `openentune-entune-2.0-usb-v0.1.0.tar.gz` tarball remains available for
+The `openentune-entune-2.0-usb-v0.1.1.tar.gz` tarball can also be built for
 manual FAT32 copying.
 
 Once the USB drive is written, boot the unit, optionally run **BACKUP UNIT**,
@@ -90,13 +102,16 @@ drive attached during install and keep the unit backup for recovery.
 
 ## Artifacts
 
-- `openentune-entune-2.0-usb-v0.1.0.img.zip` — balenaEtcher bmap image for an 8 GB+ USB flash drive
-- `openentune-entune-2.0-usb-v0.1.0.tar.gz` — manual FAT32 copy alternative
+- `openentune-entune-2.0-usb-v0.1.1.img.zip` — balenaEtcher bmap image for an
+  8 GB+ USB flash drive (build locally; not currently published)
+- `openentune-entune-2.0-usb-v0.1.1.tar.gz` — manual FAT32 copy alternative
+  (build locally; not currently published)
 - `SHA256SUMS`
 
-Source is available from the `v0.1.0` git tag.  No separate payload tarball
-is published for this release.  Stock firmware, vendor libraries, dumps, and
-personal keys are not redistributed.
+Source is available from the `v0.1.1` git tag (and the historical `v0.1.0`
+tag).  Binary release assets are not currently published on GitHub.  No
+separate payload tarball is published or required.  Stock firmware, vendor
+libraries, dumps, and personal keys are not redistributed.
 
 ## License
 

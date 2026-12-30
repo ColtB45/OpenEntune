@@ -14,6 +14,8 @@ OpenEntune Entune 2.0 USB menu
      INSTALL/UPDATE installs/updates the payload and can build hooked prog1
      from the unit's stock image; UNINSTALL removes the payload and restores
      stock prog1 from unhooked prog2. Both require this USB drive for logs.
+     Keep boot.sh in the USB root; MANAGE INSTALLATION requires it as the
+     installed payload boot script.
    - REBOOT UNIT: confirms, closes the menu and restarts the unit.
    - EXIT TO STOCK UI: restores native touch and closes the menu.
 

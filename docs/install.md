@@ -1,19 +1,20 @@
-# Installing OpenEntune v0.1.0 (Entune 2.0)
+# Installing OpenEntune v0.1.1 (Entune 2.0)
 
-This guide installs the prebuilt OpenEntune USB release on the verified
-Panasonic 13.5CY DRA74x Entune 2.0 head unit (`13TDANNA-DA11`).  No build
-toolchain or computer-side flashing tool is required.
+This guide installs an OpenEntune USB release on the verified Panasonic
+13.5CY DRA74x Entune 2.0 head unit (`13TDANNA-DA11`).  The release media is
+built from the `v0.1.1` source tag; public binary assets are not currently
+published on GitHub.  See [building.md](building.md) for build prerequisites.
 
-> **Pre-release notice:** v0.1.0 is an initial pre-release.  Android Auto and
+> **Pre-release notice:** v0.1.1 is a pre-release.  Android Auto and
 > wired CarPlay are working, but real amplifier/speaker and microphone/ECNR
 > hardware validation, CarPlay iOS 19+ testing, and broader Android Auto
 > boot-time auto-connect testing remain.  See
-> [release-notes-v0.1.0.md](release-notes-v0.1.0.md) and the
+> [release-notes-v0.1.1.md](release-notes-v0.1.1.md) and the
 > [support status](../README.md#support-status).
 
 ## Requirements and safety
 
-- **Target:** Entune 2.0 Panasonic 13.5CY DRA74x family.  The v0.1.0 release
+- **Target:** Entune 2.0 Panasonic 13.5CY DRA74x family.  The v0.1.1 release
   is verified only on `13TDANNA-DA11` (Toyota `86100-35412`, CQ-XT15EAAJ).
   The other confirmed US/Mexico DRA74x model IDs in
   [entune-2.0-models.md](entune-2.0-models.md) belong to the same family but
@@ -34,40 +35,41 @@ toolchain or computer-side flashing tool is required.
 
 ## 1. Prepare the USB drive
 
-### Option A — balenaEtcher from the downloaded release image (recommended)
+### Option A — balenaEtcher from the USB image (recommended)
 
 No manual formatting, extraction, or file copying is needed.  The release
 `.img.zip` is a balenaEtcher extended archive containing a raw FAT32 USB
 image plus `.meta/image.bmap` for block-map flashing and verification.
 
-Download the ZIP first and select it locally in Etcher.  Do not use Etcher's
+Obtain the ZIP first and select it locally in Etcher.  Do not use Etcher's
 **Flash from URL** feature: the URL source does not use the bmap sparse mode.
 
 1. Install [balenaEtcher](https://etcher.balena.io/).
-2. Download
-   [`openentune-entune-2.0-usb-v0.1.0.img.zip`](https://github.com/ColtB45/OpenEntune/releases/download/v0.1.0/openentune-entune-2.0-usb-v0.1.0.img.zip)
-   from the [v0.1.0 release](https://github.com/ColtB45/OpenEntune/releases/tag/v0.1.0).
+2. Obtain `openentune-entune-2.0-usb-v0.1.1.img.zip` from a local
+   `scripts/make-release.sh v0.1.1` build (binary release assets are not
+   currently published on GitHub; see [building.md](building.md)).
    Do **not** extract the ZIP.
 3. Insert an 8 GB or larger USB flash drive.  **Warning:** writing the image
    erases the entire drive.
-4. In balenaEtcher choose **Flash from file** and select the downloaded
-   `openentune-entune-2.0-usb-v0.1.0.img.zip`.
+4. In balenaEtcher choose **Flash from file** and select the built
+   `openentune-entune-2.0-usb-v0.1.1.img.zip`.
 5. Select the USB drive as the target and click **Flash**.  Wait for flashing
    and validation to complete before removing the drive.
 6. The drive is ready: it contains the OpenEntune USB tree at its root and
    about 6.8 GiB of free FAT32 space for the unit backup.  Do not format or
    extract the image manually.
 
-You can verify the downloaded `.img.zip` against its entry in
-`SHA256SUMS` before flashing.  Alternatively, extract the `.img` and write it
+You can verify the `.img.zip` against its entry in `SHA256SUMS` before
+flashing.  Alternatively, extract the `.img` and write it
 with Rufus in **DD Image** mode or Win32DiskImager.
 
 ### Option B — manual FAT32 copy from the tarball (alternative)
 
-1. Download `openentune-entune-2.0-usb-v0.1.0.tar.gz` and `SHA256SUMS` from
-   the GitHub release.
+1. Obtain `openentune-entune-2.0-usb-v0.1.1.tar.gz` and `SHA256SUMS` from a
+   local `scripts/make-release.sh v0.1.1` build (binary release assets are not
+   currently published on GitHub; see [building.md](building.md)).
 2. Verify the archive matches its entry in `SHA256SUMS` (for example,
-   `sha256sum openentune-entune-2.0-usb-v0.1.0.tar.gz` on Linux).
+   `sha256sum openentune-entune-2.0-usb-v0.1.1.tar.gz` on Linux).
 3. Format the USB drive as FAT32.
 4. Extract the **contents** of the archive into the **root** of the USB drive.
    The root should contain:
@@ -79,6 +81,7 @@ with Rufus in **DD Image** mode or Win32DiskImager.
    NOTICE.md
    entune-menu
    backup.sh
+   boot.sh
    openentuned
    aa-app
    cp-app
@@ -89,7 +92,9 @@ with Rufus in **DD Image** mode or Win32DiskImager.
    licenses/
    ```
 
-   Do not put the files inside an extra subdirectory.
+   Do not put the files inside an extra subdirectory.  Keep the root-level
+   `boot.sh` file: **MANAGE INSTALLATION** requires it and reports
+   `USB PAYLOAD: INCOMPLETE` / `BOOT.SH` if it is missing.
 5. No `authorized_keys` file is needed.  If an old one exists on the drive,
    remove it; the release intentionally does not include one.
 
@@ -212,13 +217,14 @@ hooked.
 
 ## Release files
 
-- `openentune-entune-2.0-usb-v0.1.0.img.zip` — ready-to-flash 8 GB+ USB image
+- `openentune-entune-2.0-usb-v0.1.1.img.zip` — ready-to-flash 8 GB+ USB image
   for balenaEtcher (**download first, then Flash from file**), including
   `.meta/image.bmap` for block-map sparse writing and verification.  This is
   the primary release artifact.
-- `openentune-entune-2.0-usb-v0.1.0.tar.gz` — ready-to-copy USB tree for the
+- `openentune-entune-2.0-usb-v0.1.1.tar.gz` — ready-to-copy USB tree for the
   alternative manual FAT32 method.
 - `SHA256SUMS` — checksums for both release artifacts.
 
-A separate payload tarball is not published for v0.1.0; the USB artifacts
-contain the payload and installer.
+A separate payload tarball is not published for v0.1.1; the USB artifacts
+contain the payload and installer.  Binary release assets are not currently
+published on GitHub; the source tag and build scripts are available.

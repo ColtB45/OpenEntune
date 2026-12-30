@@ -1,7 +1,7 @@
 #!/bin/sh
 # Assemble the public Entune 2.0 USB release asset for a tagged version.
 #
-# Usage: scripts/make-release.sh v0.1.0
+# Usage: scripts/make-release.sh v0.1.1
 # Requires the tagged commit to be clean and the binaries already built in
 # $OPENENTUNE_BUILD, bmap-tools, dosfstools, and loop-mount privileges (sudo)
 # for the balenaEtcher USB image.  No personal SSH key or payload tarball is
@@ -14,7 +14,7 @@ if [ -z "${OPENENTUNE_ROOT:-}" ]; then
 fi
 : "${OPENENTUNE_BUILD:?source scripts/env.sh first}"
 
-VERSION=${1:?usage: scripts/make-release.sh <tag, e.g. v0.1.0>}
+VERSION=${1:?usage: scripts/make-release.sh <tag, e.g. v0.1.1>}
 if [ -n "$(git -C "$ROOT" status --porcelain)" ]; then
     echo "ERROR: working tree is not clean" >&2
     exit 1
@@ -36,6 +36,10 @@ USB_OUT="$USB_OUT" USB_TARBALL="$USB_TARBALL" \
 
 if tar -tzf "$USB_TARBALL" | grep -E '(^|/)(authorized_keys|openentune\.conf)$|\.(dump|ifs|log)$'; then
     echo "ERROR: release archive contains private/config/dump/log content" >&2
+    exit 1
+fi
+if ! tar -tzf "$USB_TARBALL" | grep -qx './boot.sh'; then
+    echo "ERROR: release archive is missing required USB payload boot.sh" >&2
     exit 1
 fi
 
