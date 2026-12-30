@@ -116,8 +116,8 @@ redistributed.
 ## SHA-256
 
 ```text
-__SHA256_BMAP__
-__SHA256_FILES__
+6e26f4c0fe10cd70d5fbbb62a8ecc67d778cb3c9541d845f3ee119e5edfef492  openentune-entune-2.0-usb-bmap-v0.1.1.img.zip
+647999552a69bcc0e0a764419c5a84014f9f06ac9968f0a6a1a62819c26d51b1  openentune-entune-2.0-usb-files-v0.1.1.tar.gz
 ```
 
 ## License
