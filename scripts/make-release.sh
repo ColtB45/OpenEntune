@@ -3,7 +3,9 @@
 #
 # Usage: scripts/make-release.sh v0.1.0
 # Requires the tagged commit to be clean and the binaries already built in
-# $OPENENTUNE_BUILD.  No personal SSH key or payload tarball is produced.
+# $OPENENTUNE_BUILD, bmap-tools, dosfstools, and loop-mount privileges (sudo)
+# for the balenaEtcher USB image.  No personal SSH key or payload tarball is
+# produced.
 set -eu
 
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
@@ -26,6 +28,7 @@ unset AUTHORIZED_KEYS || true
 RELEASE_DIR=${RELEASE_DIR:-$OPENENTUNE_BUILD/release/$VERSION}
 USB_OUT="$RELEASE_DIR/usb-stick"
 USB_TARBALL="$RELEASE_DIR/openentune-entune-2.0-usb-$VERSION.tar.gz"
+USB_IMAGE="$RELEASE_DIR/openentune-entune-2.0-usb-$VERSION.img.zip"
 mkdir -p "$RELEASE_DIR"
 
 USB_OUT="$USB_OUT" USB_TARBALL="$USB_TARBALL" \
@@ -36,9 +39,12 @@ if tar -tzf "$USB_TARBALL" | grep -E '(^|/)(authorized_keys|openentune\.conf)$|\
     exit 1
 fi
 
+sh "$ROOT/scripts/make-usb-image.sh" "$USB_OUT" "$USB_IMAGE" 6960 "$VERSION"
+
 (
     cd "$RELEASE_DIR"
-    sha256sum "openentune-entune-2.0-usb-$VERSION.tar.gz" > SHA256SUMS
+    sha256sum "openentune-entune-2.0-usb-$VERSION.tar.gz" \
+        "openentune-entune-2.0-usb-$VERSION.img.zip" > SHA256SUMS
 )
 
 echo "==> release directory: $RELEASE_DIR"

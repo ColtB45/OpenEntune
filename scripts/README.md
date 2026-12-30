@@ -28,5 +28,7 @@ with `--gc-sections`) where applicable.
 | `build-tools.sh` | Cross-build `b64recv`, `b64send`, `touch_diag`, `entune-menu`, `entune-bootslot`. |
 | `package-payload.sh` | Assemble `payload/{openentune,map}` tree and tar.gz (no SSH key files). |
 | `package-usb.sh` | Assemble the stock-unit USB flash-drive tree (`usb-stick/`) with `HfofshbSnnk.ti`, `entune-menu`, backup script, OpenEntune binaries and SSH files. |
+| `make-usb-image.sh` | Build a balenaEtcher extended `.img.zip` (raw MBR/FAT32 USB image plus `.meta/image.bmap` and `.meta/manifest.json`); requires `bmap-tools`, `dosfstools`, and loop-mount privileges. |
+| `make-release.sh` | Build the clean tagged USB tarball and balenaEtcher image and write their combined `SHA256SUMS`. |
 | `build-ifs.sh` | Patch stock `secondary.ifs` with the persistent boot hook and checksum. |
 | `gen-acua-gotfix.py` | Regenerate `acua_gotfix_table.c` from an owned/unit-extracted `libacua.so`. |

@@ -53,11 +53,23 @@ Neutrino.  This first pre-release targets the verified **Entune 2.0 Panasonic
 
 ## Install
 
-See [install.md](install.md).  The primary asset is
-`openentune-entune-2.0-usb-v0.1.0.tar.gz`; extract its contents to the root of
-a FAT32 USB drive, boot the unit, optionally run **BACKUP UNIT**, then use
-**MANAGE INSTALLATION → INSTALL / UPDATE** and reboot.  Keep the USB drive
-attached during install and keep the unit backup for recovery.
+See [install.md](install.md) for full instructions.  The primary asset is the
+balenaEtcher image `openentune-entune-2.0-usb-v0.1.0.img.zip` for an 8 GB or
+larger USB flash drive.  In balenaEtcher choose **Flash from URL** and use:
+
+```text
+https://github.com/ColtB45/OpenEntune/releases/download/v0.1.0/openentune-entune-2.0-usb-v0.1.0.img.zip
+```
+
+Alternatively download the `.img.zip` and use **Flash from file**.  The
+archive contains `.meta/image.bmap` so Etcher writes and verifies mapped
+blocks.  No manual FAT32 formatting, extraction, or file copying is needed.
+The `openentune-entune-2.0-usb-v0.1.0.tar.gz` tarball remains available for
+manual FAT32 copying.
+
+Once the USB drive is written, boot the unit, optionally run **BACKUP UNIT**,
+then use **MANAGE INSTALLATION → INSTALL / UPDATE** and reboot.  Keep the USB
+drive attached during install and keep the unit backup for recovery.
 
 ## Known limitations
 
@@ -73,7 +85,8 @@ attached during install and keep the unit backup for recovery.
 
 ## Artifacts
 
-- `openentune-entune-2.0-usb-v0.1.0.tar.gz`
+- `openentune-entune-2.0-usb-v0.1.0.img.zip` — balenaEtcher bmap image for an 8 GB+ USB flash drive
+- `openentune-entune-2.0-usb-v0.1.0.tar.gz` — manual FAT32 copy alternative
 - `SHA256SUMS`
 
 Source is available from the `v0.1.0` git tag.  No separate payload tarball
