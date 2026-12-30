@@ -1213,6 +1213,12 @@ class Server {
     }
     video_.start(nullptr);
     app_.onTouchDiagExit = [this]() { updateTouchRoute(); };
+#ifdef OPENENTUNE_TEST_HOME_HOOK
+    if (const char *homeFile = getenv("OPENENTUNE_TEST_HOME_FILE");
+        homeFile != nullptr && *homeFile != '\0') {
+      startTestHomeHook(std::string(homeFile));
+    }
+#endif
 
     if (pipe(wakePipe_) != 0) {
       wakePipe_[0] = wakePipe_[1] = -1;
@@ -1788,6 +1794,45 @@ class Server {
       return;
     }
   }
+
+#ifdef OPENENTUNE_TEST_HOME_HOOK
+  /* Diagnostic-only synthetic HOME source for focus/latency testing.
+   * Compiled in only when OPENENTUNE_TEST_HOOKS=1 is passed to
+   * scripts/build-platform.sh, and still inert unless
+   * OPENENTUNE_TEST_HOME_FILE names a readable file at daemon start.
+   * Each distinct non-empty line written to that file triggers one HOME;
+   * a line beginning with "double" triggers the two-press sequence. */
+  void startTestHomeHook(const std::string &path) {
+    std::thread([this, path]() {
+      char last[64] = {0};
+      while (g_running.load()) {
+        char buf[64] = {0};
+        FILE *f = fopen(path.c_str(), "r");
+        if (f != nullptr) {
+          if (fgets(buf, sizeof(buf), f) == nullptr) buf[0] = '\0';
+          fclose(f);
+        }
+        for (char *p = buf; *p != '\0'; ++p) {
+          if (*p == '\r' || *p == '\n') {
+            *p = '\0';
+            break;
+          }
+        }
+        if (buf[0] != '\0' && strcmp(buf, last) != 0) {
+          strncpy(last, buf, sizeof(last) - 1);
+          last[sizeof(last) - 1] = '\0';
+          vlogf("test: synthetic HOME '%s'", buf);
+          onKeyBit(35);
+          if (strncmp(buf, "double", 6) == 0) {
+            usleep(100000);
+            onKeyBit(35);
+          }
+        }
+        usleep(2000);
+      }
+    }).detach();
+  }
+#endif
 
   bool isSelectorOpen() {
     std::lock_guard<std::mutex> lock(stateMutex_);

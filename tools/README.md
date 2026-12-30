@@ -2,7 +2,7 @@
 
 Curated host- and target-side utilities for OpenEntune.  The one-off
 reverse-engineering probes used during bring-up are intentionally not carried
-here; only the transfer tools and the touch diagnostic are maintained.
+here; only the transfer tools and maintained diagnostics/test tools are kept.
 
 | File | Runs on | Purpose |
 | :--- | :--- | :--- |
@@ -12,6 +12,7 @@ here; only the transfer tools and the touch diagnostic are maintained.
 | `b64pull.py` | Host | Pull a file from the target using `b64send`. |
 | `entune_encode.py` | Host | Encode/decode Entune `.ti` files (bitwise NOT). |
 | `touch_diag.c` | Target | Panel touch/button diagnostic with touch takeover/restore. |
+| `screen_watch.c` | Target | Sample the panel display and print CRC/timestamp changes for focus-latency tests. |
 | `entune-menu.c` | Target | Stock-unit fullscreen USB menu for backup, run-from-USB, live System Info, boot-slot manager, and USB-only uninstall. |
 | `../targets/entune-2.0/payload/backup.sh` | Target | Backup script used by `entune-menu` (adapted from `tools/start.sh`). |
 | `../targets/entune-2.0/payload/HfofshbSnnk.ti.sh` | Target | Launcher script encoded into the USB `HfofshbSnnk.ti`. |
@@ -186,7 +187,68 @@ Knob rotation is not observable on the ACUA broadcast.
 
 ---
 
-## 4. Boot slot selector (`entune-bootslot`)
+## 4. Focus latency test tools (`screen_watch` + HOME injection)
+
+These are diagnostic-only test helpers.  Production boot/start scripts must
+never set the HOME injection environment variable.
+
+### Build `screen_watch`
+
+```bash
+source scripts/env.sh
+scripts/build-tools.sh
+```
+
+Output: `$OPENENTUNE_BUILD/tools/screen_watch`.
+
+Run on the target to log display changes at a fixed interval:
+
+```bash
+/map/screen_watch 120 50 > /tmp/watch.out &
+# each line: monotonic_sec.ms rc errno sparse_crc center_rgba
+```
+
+The timestamp uses the same `CLOCK_MONOTONIC` clock as daemon logs when
+verbose logging is enabled, so write the first line, trigger HOME, and
+compare the display CRC change time against daemon hide/show completion.
+
+### Build and run the test daemon with synthetic HOME injection
+
+`openentuned` includes the synthetic HOME hook only when built with
+`OPENENTUNE_TEST_HOOKS=1`.  Use a separate output directory so the normal
+release daemon is not overwritten:
+
+```bash
+source scripts/env.sh
+OPENENTUNE_TEST_HOOKS=1 OUT="$OPENENTUNE_BUILD/platform-test" \
+    scripts/build-platform.sh
+# deploy $OPENENTUNE_BUILD/platform-test/openentuned.stripped to /map
+```
+
+Launch the test daemon with a command file path:
+
+```bash
+OPENENTUNE_TEST_HOME_FILE=/map/oe_home.cmd \
+OPENENTUNE_LOG_LEVEL=verbose OPENENTUNE_LOG_FILE=/tmp/oe-lat.log \
+    /map/openentuned-test
+```
+
+Each distinct non-empty line written to `/map/oe_home.cmd` triggers once:
+
+```bash
+echo single_1 > /map/oe_home.cmd   # single HOME (request native focus)
+echo double_2 > /map/oe_home.cmd   # double HOME (request projected focus)
+```
+
+Use a unique suffix each time because the hook compares against the previous
+line.  A line starting with `double` calls the HOME handler twice (100 ms
+apart).  The hook drives the same `onKeyBit(35)` path as the physical ACUA
+key listener, so it measures focus/touch/video/display transitions but not
+physical ACUA key delivery.
+
+---
+
+## 5. Boot slot selector (`entune-bootslot`)
 
 `entune-bootslot` changes the Entune 2.0 boot slot through the stock
 backup-data interface instead of poking OCM/loadjudge or flashing QSPI
@@ -284,7 +346,7 @@ perform the update through the backup API.
 
 ---
 
-## 5. Stock-unit USB menu (`entune-menu`)
+## 6. Stock-unit USB menu (`entune-menu`)
 
 `entune-menu` and `openentuned`'s double-APPS selector share the same system
 identity reader (`targets/entune-2.0/system_info.c`), live status sampler

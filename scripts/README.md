@@ -23,9 +23,9 @@ with `--gc-sections`) where applicable.
 | `build-cp-deps.sh` | Cross-build Monocypher 4.0.2 and lwIP 2.2.1 static libraries for `cp-app`. |
 | `build-cp-app.sh` | Cross-build `cp-app`, the GPLv3 CarPlay projection client/probe for Entune 2.0. |
 | `test-cp-app.sh` | Build/run host tests for `cp-app` crypto, bplist, iAP2, AirPlay, media and NCM/lwIP. |
-| `build-platform.sh` | Cross-build the `openentuned` platform daemon for Entune 2.0. |
+| `build-platform.sh` | Cross-build the `openentuned` platform daemon for Entune 2.0.  Set `OPENENTUNE_TEST_HOOKS=1` (and a separate `OUT=`) for the diagnostic HOME-injection hook. |
 | `build-dropbear.sh` | Cross-build `dropbearmulti` for QNX 6.5. |
-| `build-tools.sh` | Cross-build `b64recv`, `b64send`, `touch_diag`, `entune-menu`, `entune-bootslot`. |
+| `build-tools.sh` | Cross-build `b64recv`, `b64send`, `touch_diag`, `screen_watch`, `entune-menu`, `entune-bootslot`. |
 | `package-payload.sh` | Assemble `payload/{openentune,map}` tree and tar.gz (no SSH key files). |
 | `package-usb.sh` | Assemble the stock-unit USB flash-drive tree (`usb-stick/`) with `HfofshbSnnk.ti`, `entune-menu`, backup script, OpenEntune binaries and SSH files. |
 | `make-usb-image.sh` | Build a balenaEtcher extended `.img.zip` (raw MBR/FAT32 USB image plus `.meta/image.bmap` and `.meta/manifest.json`); requires `bmap-tools`, `dosfstools`, and loop-mount privileges. |

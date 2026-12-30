@@ -1,7 +1,7 @@
 #!/bin/sh
 # Cross-build the curated target-side diagnostics and transfer tools.
 #
-# Output: $OPENENTUNE_BUILD/tools/{b64recv,b64send,touch_diag,entune-menu,entune-bootslot}
+# Output: $OPENENTUNE_BUILD/tools/{b64recv,b64send,touch_diag,screen_watch,entune-menu,entune-bootslot}
 set -eu
 
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
@@ -49,6 +49,13 @@ $CC -O2 $ARCHFLAGS -include stddef.h \
     -o "$OUT/touch_diag" \
     -L"$PREFIX/lib" -lscreen -lsocket
 
+echo "==> building screen_watch"
+$CC -O2 -Wall -Wextra $ARCHFLAGS -include stddef.h \
+    -I"$ROOT/targets/entune-2.0/include" \
+    "$ROOT/tools/screen_watch.c" \
+    -o "$OUT/screen_watch" \
+    -L"$PREFIX/lib" -lscreen -lsocket
+
 echo "==> building entune-menu"
 $CC -O2 -Wall -Wextra $ARCHFLAGS -include stddef.h \
     -I"$ROOT/targets/entune-2.0" \
@@ -90,6 +97,6 @@ $STRIP -o "$OUT/entune-bootslot.stripped" "$OUT/entune-bootslot" \
 $STRIP -o "$OUT/entune-menu.stripped" "$OUT/entune-menu" \
     2>/dev/null || cp "$OUT/entune-menu" "$OUT/entune-menu.stripped"
 
-ls -l "$OUT/b64recv" "$OUT/b64send" "$OUT/touch_diag" \
+ls -l "$OUT/b64recv" "$OUT/b64send" "$OUT/touch_diag" "$OUT/screen_watch" \
     "$OUT/entune-menu" "$OUT/entune-menu.stripped" \
     "$OUT/entune-bootslot" "$OUT/entune-bootslot.stripped"
