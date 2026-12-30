@@ -2,7 +2,10 @@
 
 ## Supported hardware
 
-Only **Entune 2.0** on the Panasonic 13.5CY head unit is supported and tested.
+OpenEntune targets the Toyota **Entune 2.0** Panasonic 13.5CY DRA74x / Jacinto 6
+family.  Only the **`13TDANNA-DA11`** head unit below is verified and tested;
+see [entune-2.0-models.md](entune-2.0-models.md) for the complete confirmed
+US/Mexico model ID list and notes on untested family variants.
 
 | Item | Value |
 | :--- | :--- |
@@ -18,8 +21,10 @@ Only **Entune 2.0** on the Panasonic 13.5CY head unit is supported and tested.
 | Removable storage | USB flash drive mounted at `/fs/U0` |
 | Diagnostic console | QNX serial console on `/dev/ser3`, **115200 8N1** |
 
-Other Entune generations are unsupported and unimplemented.  Do not apply these
-images, patches, or instructions to them.
+Other DRA74x Entune 2.0 model IDs are untested with OpenEntune; verify them
+with the USB-only menu and a unit backup before installing.  Other Entune
+generations (including the older 13CY / Jacinto 5 family) are unsupported and
+unimplemented.  Do not apply these images, patches, or instructions to them.
 
 ## UART console
 

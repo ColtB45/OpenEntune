@@ -1,8 +1,11 @@
 # Entune 2.0 target
 
-Verified target support for the Panasonic 13.5CY head unit
+Verified target support for the Panasonic 13.5CY DRA74x head unit
 (`13TDANNA-DA11`, Toyota `86100-35412`, CQ-XT15EAAJ) running QNX Neutrino 6.5.0
-SP1 on TI DRA74x.
+SP1 on TI DRA74x.  See
+[docs/entune-2.0-models.md](../../docs/entune-2.0-models.md) for the complete
+confirmed US/Mexico DRA74x model ID list; the other listed model IDs are
+untested with OpenEntune, and other Entune generations are unsupported.
 
 | Path | Purpose |
 | :--- | :--- |
@@ -33,7 +36,8 @@ SP1 on TI DRA74x.
 See [docs/entune-2.0.md](../../docs/entune-2.0.md) for verified display,
 ACUA input, audio, microphone, USB/SDP, and focus-switching behavior, and
 [docs/deployment.md](../../docs/deployment.md) for safe installation and
-recovery.  Other Entune generations are unsupported.
+recovery.  Other DRA74x Entune 2.0 model IDs are untested; other Entune
+generations (including the older 13CY / Jacinto 5 family) are unsupported.
 
 Only `/prog1/secondary.ifs` is ever hooked manually; keep `/prog2/secondary.ifs`
 stock unless the Boot Slot Manager explicitly restores a chosen backup to the

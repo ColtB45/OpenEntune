@@ -25,6 +25,7 @@ backup-camera app remains a placeholder only.
 
 - [Installation guide](docs/install.md)
 - [v0.1.0 release notes](docs/release-notes-v0.1.0.md)
+- [Entune 2.0 DRA74x model ID list](docs/entune-2.0-models.md)
 
 The primary release asset is a ready-to-flash 8 GB+ USB image,
 [`openentune-entune-2.0-usb-v0.1.0.img.zip`](https://github.com/ColtB45/OpenEntune/releases/download/v0.1.0/openentune-entune-2.0-usb-v0.1.0.img.zip).
@@ -38,7 +39,7 @@ building from source remains documented in
 
 ## Screenshots
 
-Screenshots and hardware setup from the verified Entune 2.0 unit (Panasonic 13.5CY):
+Screenshots and hardware setup from the verified Entune 2.0 unit (Panasonic 13.5CY, `13TDANNA-DA11`):
 
 <table>
   <tr>
@@ -103,20 +104,23 @@ Screenshots and hardware setup from the verified Entune 2.0 unit (Panasonic 13.5
 
 | Target / feature | Status |
 | :--- | :--- |
-| **Entune 2.0** — Panasonic 13.5CY (`13TDANNA-DA11`, Toyota `86100-35412`, CQ-XT15EAAJ) | **Verified** |
+| **Entune 2.0** — Panasonic 13.5CY DRA74x family (verified on `13TDANNA-DA11`, Toyota `86100-35412`, CQ-XT15EAAJ) | **Verified on DA11; other model IDs untested** |
 | Android Auto (`aa-app`) | **Working / verified / needs testing** |
 | Apple CarPlay (`cp-app`) | **Working / bench-verified / needs testing** |
 | Other Entune generations | **Unsupported / not implemented** |
 | Backup camera app | **Not implemented** (placeholder directory only) |
 
 **Needs testing:**
+- **Other Entune 2.0 model IDs:** `13TDANNA-DA11` is the only unit verified with OpenEntune. The other confirmed US/Mexico DRA74x model IDs in [docs/entune-2.0-models.md](docs/entune-2.0-models.md) belong to the same Entune 2.0 13.5CY family but are untested.
 - **Android Auto:** boot-time auto-connect needs broader testing. Some phones (Pixel 8 Pro on Android 17) do not auto-connect after a unit reboot and must be unplugged/replugged.
 - **CarPlay:** all testing has been with an iPhone XS on iOS 18; iOS 19+ needs testing.
 - **Both:** real amplifier/speaker and microphone/ECNR hardware validation.
 
-Only the Entune 2.0 target is validated.  Do not assume APIs, filesystem
-layout, boot images, audio routing, or input paths from this repository apply
-to other Entune generations.
+Only the verified 13.5CY DRA74x `13TDANNA-DA11` target is validated.  The
+other Entune 2.0 model IDs in [docs/entune-2.0-models.md](docs/entune-2.0-models.md)
+are untested; do not assume APIs, filesystem layout, boot images, audio
+routing, or input paths are identical without verifying them.  Do not apply
+this repository to other Entune generations.
 
 ## Repository layout
 

@@ -1,8 +1,8 @@
 # Installing OpenEntune v0.1.0 (Entune 2.0)
 
-This guide installs the prebuilt OpenEntune USB release on a verified
-Panasonic 13.5CY Entune 2.0 head unit.  No build toolchain or computer-side
-flashing tool is required.
+This guide installs the prebuilt OpenEntune USB release on the verified
+Panasonic 13.5CY DRA74x Entune 2.0 head unit (`13TDANNA-DA11`).  No build
+toolchain or computer-side flashing tool is required.
 
 > **Pre-release notice:** v0.1.0 is an initial pre-release.  Android Auto and
 > wired CarPlay are working, but real amplifier/speaker and microphone/ECNR
@@ -13,9 +13,12 @@ flashing tool is required.
 
 ## Requirements and safety
 
-- **Target:** Entune 2.0 Panasonic 13.5CY (`13TDANNA-DA11`,
-  Toyota `86100-35412`, CQ-XT15EAAJ) only.  Do not use this release on other
-  Entune generations.
+- **Target:** Entune 2.0 Panasonic 13.5CY DRA74x family.  The v0.1.0 release
+  is verified only on `13TDANNA-DA11` (Toyota `86100-35412`, CQ-XT15EAAJ).
+  The other confirmed US/Mexico DRA74x model IDs in
+  [entune-2.0-models.md](entune-2.0-models.md) belong to the same family but
+  are untested—back up first.  Do not use this release on other Entune
+  generations (including the older 13CY / Jacinto 5 units).
 - **USB drive:** 8 GB or larger flash drive.  The release image creates a
   FAT32 partition with about 6.8 GiB free; the optional unit backup needs
   about 4 GB free.  Writing the image erases the entire flash drive.

@@ -1,8 +1,10 @@
 # Android Auto app
 
 `apps/android-auto/` contains the working Android Auto head-unit app (`aa-app`)
-for **Entune 2.0 only**.  It uses aasdk for the Android Auto protocol, mbedTLS
-for TLS, and protobuf for messages.  Display decode/posting, ALSA playback,
+for the verified **Entune 2.0 DRA74x target only** (see
+[entune-2.0-models.md](entune-2.0-models.md) for the model ID family; other
+listed model IDs are untested).  It uses aasdk for the Android Auto protocol,
+mbedTLS for TLS, and protobuf for messages.  Display decode/posting, ALSA playback,
 Sound.exe microphone capture, ACUA touch/keys, focus, and USB phone arbitration
 are shared services owned by the `openentuned` platform daemon
 (`targets/entune-2.0/platform/`); `aa-app` is an IPC client over
@@ -147,7 +149,8 @@ compact when using the serial console.
 
 ## Limitations
 
-* Entune 2.0 only.
+* Verified Entune 2.0 DRA74x target (`13TDANNA-DA11`) only; other model IDs
+  in [entune-2.0-models.md](entune-2.0-models.md) are untested.
 * No hardware H.264 decoder on this system; decode is software on ARMv7 NEON.
 * Bench cannot validate real microphone/ECNR/AEC quality or the stock
   microphone/DCM reference path without the actual vehicle hardware.

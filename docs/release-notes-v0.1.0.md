@@ -1,8 +1,12 @@
 # OpenEntune v0.1.0 — first Entune 2.0 release (pre-release)
 
 OpenEntune is an open platform for Toyota Entune head units running QNX
-Neutrino.  This first pre-release targets the verified **Entune 2.0 Panasonic
-13.5CY** unit (`13TDANNA-DA11`, Toyota `86100-35412`, CQ-XT15EAAJ) only.
+Neutrino.  This first pre-release targets the **Entune 2.0 Panasonic 13.5CY
+DRA74x** family; the verified reference unit is **`13TDANNA-DA11`**
+(Toyota `86100-35412`, CQ-XT15EAAJ).  See
+[entune-2.0-models.md](entune-2.0-models.md) for the complete confirmed
+US/Mexico DRA74x model ID list.  Other model IDs in that family are untested
+with OpenEntune; other Entune generations are unsupported.
 
 ## Highlights
 
@@ -37,13 +41,16 @@ Neutrino.  This first pre-release targets the verified **Entune 2.0 Panasonic
 
 | Feature | Status |
 | :--- | :--- |
-| Entune 2.0 13.5CY target | Verified |
+| Entune 2.0 13.5CY DRA74x (verified on `13TDANNA-DA11`) | Verified on DA11; other model IDs untested |
 | Android Auto (`aa-app`) | Working / verified / needs testing |
 | Apple CarPlay (`cp-app`) | Working / bench-verified / needs testing |
 | Other Entune generations | Unsupported |
 | Backup camera | Not implemented |
 
 **Needs testing:**
+- **Other Entune 2.0 model IDs:** the other confirmed US/Mexico DRA74x model
+  IDs in [entune-2.0-models.md](entune-2.0-models.md) are untested with
+  OpenEntune.
 - **Android Auto:** boot-time auto-connect needs broader phone testing. Some
   phones (Pixel 8 Pro on Android 17) do not auto-connect after a unit reboot
   and must be unplugged/replugged.
@@ -69,7 +76,9 @@ drive attached during install and keep the unit backup for recovery.
 
 ## Known limitations
 
-- Only Entune 2.0 is supported/verified.
+- Only the verified Entune 2.0 DRA74x target `13TDANNA-DA11` is validated;
+  other Entune 2.0 model IDs in [entune-2.0-models.md](entune-2.0-models.md)
+  are untested, and other Entune generations are unsupported.
 - Wired CarPlay on iOS 18 (iPhone XS) only; iOS 19+ untested.
 - Real amplifier/speaker and microphone/ECNR hardware validation remains.
 - Android Auto boot-time auto-connect varies by phone (Pixel 8 Pro/Android 17

@@ -1,9 +1,11 @@
 # Entune 2.0 target details
 
-This page collects the verified Entune 2.0 / Panasonic 13.5CY (`13TDANNA-DA11`)
-behaviors that OpenEntune's platform layer and Android Auto app depend on.
-Everything here is specific to this target; other Entune generations are
-unsupported.
+This page collects the behaviors that OpenEntune's platform layer and Android
+Auto app depend on, verified on the Entune 2.0 / Panasonic 13.5CY DRA74x unit
+`13TDANNA-DA11`.  See [entune-2.0-models.md](entune-2.0-models.md) for the
+complete confirmed US/Mexico DRA74x model ID list: the other model IDs belong
+to the same Entune 2.0 family but are untested with OpenEntune.  Other Entune
+generations are unsupported.
 
 ## Display and Screen overlay
 
@@ -314,8 +316,10 @@ maintenance helper before exiting.
 
 ## Known limitations and unresolved items
 
-* Only Entune 2.0 is verified; other Entune generations are unsupported.
-  `cp-app` is working and bench-verified on an iPhone XS (iOS 18): video,
+* Only the verified Entune 2.0 DRA74x target `13TDANNA-DA11` is validated;
+  other Entune 2.0 model IDs in [entune-2.0-models.md](entune-2.0-models.md)
+  are untested, and other Entune generations are unsupported.  `cp-app` is
+  working and bench-verified on an iPhone XS (iOS 18): video,
   aligned touch, pairing/TLS, MFi iAP2 authentication, unplug/replug recovery,
   the APPS selector entry and HOME native/projected focus toggle all work.
   Real amplifier/speaker and microphone/ECNR hardware validation and iOS 19+

@@ -1,6 +1,9 @@
 # Root access, installation, deployment, and recovery
 
-This document is for **Entune 2.0 only**.  Review
+This document is for the verified **Entune 2.0 Panasonic 13.5CY DRA74x**
+target `13TDANNA-DA11`.  The other confirmed US/Mexico DRA74x model IDs in
+[entune-2.0-models.md](entune-2.0-models.md) are untested with OpenEntune;
+other Entune generations are unsupported.  Review
 [hardware.md](hardware.md) and [entune-2.0.md](entune-2.0.md) first.
 
 ## 1. Root access
