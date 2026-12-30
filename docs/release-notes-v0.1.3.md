@@ -142,8 +142,8 @@ redistributed.
 ## SHA-256
 
 ```text
-SHA256_PLACEHOLDER  openentune-entune-2.0-usb-v0.1.3.img.bmap.zip
-SHA256_PLACEHOLDER  openentune-entune-2.0-usb-v0.1.3.files.tar.gz
+d94b4fb894c662f6c67607af698c03a3cd137189ca91e821d52e7703b9cb3c0d  openentune-entune-2.0-usb-v0.1.3.img.bmap.zip
+8f2eef08203875634e713621e13d328c18983c616eaa217fe960644f59153804  openentune-entune-2.0-usb-v0.1.3.files.tar.gz
 ```
 
 ## License
