@@ -700,6 +700,16 @@ bool ScreenVideo::setVisible(bool visible) {
     logv("set VISIBLE(%d) failed: errno %d", vis, errno);
     return false;
   }
+  /* QNX Screen can defer compositing a VISIBLE change until the next window
+   * post or context flush.  A static phone screen may not send another video
+   * frame for more than a second, leaving the old projection frame on the
+   * panel (or the projection hidden after show).  Flush so HOME focus changes
+   * reach the display immediately. */
+  errno = 0;
+  if (screen_flush_context((screen_context_t)context_, 0) != 0) {
+    logv("screen_flush_context after VISIBLE(%d) failed: errno %d", vis,
+         errno);
+  }
   return true;
 }
 

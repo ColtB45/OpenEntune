@@ -29,6 +29,11 @@ generations are unsupported.
   YUV→BGRA conversion, two Screen buffers, lazy initialization on the first
   video packet, `SCREEN_APPLICATION_CONTEXT`, and `screen_post_window`.  It
   requests `max_unacked=2` and sends `ack: 1` per frame/message.
+* QNX Screen may defer compositing a window `VISIBLE` change until the next
+  window post.  If the phone screen is static, no video frame may arrive for
+  more than a second, so `ScreenVideo::setVisible()` flushes the Screen context
+  after changing `VISIBLE`.  Without the flush, single HOME could leave the
+  last CarPlay/AA frame on the panel for ~1–1.5 s before the stock UI appeared.
 
 ## ACUA touch and physical buttons
 
