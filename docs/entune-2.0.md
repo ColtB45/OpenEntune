@@ -42,7 +42,11 @@ generated 1485-entry slot table (`acua_gotfix_table.c`) before calling into it.
 `/fs/sd0/libcpp.so.4` must be loaded `RTLD_GLOBAL` first.  The fixer reports two
 unresolved slots (`__register_frame_info`/`__deregister_frame_info`), which are
 GCC frame-registration hooks not exported by the static-libgcc runtime and are
-not used by the touch path; they are left unpatched by design.
+not used by the touch path; they are left unpatched by design.  The 0167
+firmware `libacua.so` keeps the same 1485 JUMP_SLOT names and order, but both
+the GOT slots and the `_sys_GetPno` symbol offset shift by `-0x10`; the legacy
+lookup plus generated table therefore still maps to the correct 0167 slots.
+Re-check that pairing whenever the table is regenerated from another firmware.
 
 ### Bootstrap sequence
 
@@ -233,11 +237,15 @@ real microphone/DCM hardware; see the limitations below.
   Entune already selected configuration 2, `cp-app` sends `0x52` directly.
   For a new Apple phone, `openentuned` lets stock `peripheral.exe` finish its
   native config-2/io-audio setup (`/dev/snd/ipod-BB-DD`), waits 75 ms, then
-  freezes `peripheral.exe` with `SIGSTOP` and disables stock's USB insertion
-  callback for the cp-app session.  The toggle is a writable runtime field in
-  the live stock/libacua `usbd_connection` callback table (located via
-  `peripheral.exe`'s fixed connection pointer and written through
-  `/proc/<pid>/as`); stock files and text mappings are untouched.  `cp-app`
+  disables stock's USB insertion callback and freezes `peripheral.exe` with
+  `SIGSTOP` for the cp-app session.  The toggle is a writable runtime field in
+  the live stock/libacua `usbd_connection` callback table (written through
+  `/proc/<pid>/as`); stock files and text mappings are untouched.
+  `openentuned` probes the known `peripheral.exe` layouts at runtime — pre-0167
+  and `13TDANNA-DA11_0167` — because firmware 0167 rebuilt `peripheral.exe`
+  with a shifted connection pointer and callback addresses.  It disables the
+  callback before `SIGSTOP` and resumes with `SIGCONT` before re-enabling it,
+  since procfs access to a stopped process can fail on this target.  `cp-app`
   resumes `peripheral.exe` with `SIGCONT` immediately after `0x52`, so stock
   processes removal of the old device and frees its original slot/HID handle,
   but ignores the post-`0x52` configuration-1 re-enumeration.  When stock was

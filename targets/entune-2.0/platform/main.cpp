@@ -70,10 +70,21 @@ void onSignal(int) { g_running.store(false); }
  * allocates a slot for the post-0x52 config-1 re-enumeration.  Both fields are
  * writable runtime data in the live stock process; no stock files are
  * modified. */
-constexpr unsigned kIpodStockConnPtrAddr = 0x117ca0u;
+struct IpodStockLayout {
+  unsigned connPtrAddr;
+  uint32_t insertCb;
+  uint32_t removeCb;
+};
+
+/* Known stock peripheral.exe layouts.  The connection pointer lives in
+ * writable .bss and the callback table at conn+0x58.  Firmware 0167
+ * (13TDANNA-DA11_0167) rebuilt peripheral.exe with shifted addresses, so
+ * probe the known layouts at runtime instead of pinning one firmware. */
+constexpr IpodStockLayout kIpodStockLayouts[] = {
+    {0x117ca0u, 0x0010d700u, 0x0010d678u},  /* pre-0167 */
+    {0x118300u, 0x0010d9d4u, 0x0010d94cu},  /* 13TDANNA-DA11_0167 */
+};
 constexpr unsigned kIpodStockFuncsOffset = 0x58u;
-constexpr uint32_t kIpodStockInsertCb = 0x0010d700u;
-constexpr uint32_t kIpodStockRemoveCb = 0x0010d678u;
 constexpr int kHandlerTermGraceTicks = 1;   /* 1 x 20 ms */
 constexpr int kHandlerTermStepMs = 20;
 
@@ -116,29 +127,39 @@ void setEntuneIpodInsertEnabled(bool enabled) {
          enabled ? "enable" : "disable", strerror(errno));
     return;
   }
-  uint32_t conn = 0;
-  if (lseek(fd, (off_t)kIpodStockConnPtrAddr, SEEK_SET) == (off_t)-1 ||
-      read(fd, &conn, sizeof(conn)) != (ssize_t)sizeof(conn) || conn == 0) {
-    logf("usb: cannot read stock USB connection pointer: %s", strerror(errno));
-    close(fd);
-    return;
-  }
-  const off_t funcs_addr = (off_t)conn + (off_t)kIpodStockFuncsOffset;
+
+  const IpodStockLayout *layout = nullptr;
+  off_t funcs_addr = 0;
   uint32_t funcs[4] = {0};
-  if (lseek(fd, funcs_addr, SEEK_SET) == (off_t)-1 ||
-      read(fd, funcs, sizeof(funcs)) != (ssize_t)sizeof(funcs)) {
-    logf("usb: cannot read stock USB callback table: %s", strerror(errno));
+  for (const IpodStockLayout &cand : kIpodStockLayouts) {
+    uint32_t conn = 0;
+    uint32_t probe[4] = {0};
+    if (lseek(fd, (off_t)cand.connPtrAddr, SEEK_SET) == (off_t)-1 ||
+        read(fd, &conn, sizeof(conn)) != (ssize_t)sizeof(conn) || conn == 0) {
+      continue;
+    }
+    const off_t cand_funcs = (off_t)conn + (off_t)kIpodStockFuncsOffset;
+    if (lseek(fd, cand_funcs, SEEK_SET) == (off_t)-1 ||
+        read(fd, probe, sizeof(probe)) != (ssize_t)sizeof(probe)) {
+      continue;
+    }
+    if (probe[0] != 3 || probe[2] != cand.removeCb || probe[3] != 0 ||
+        (probe[1] != cand.insertCb && probe[1] != 0)) {
+      continue;
+    }
+    layout = &cand;
+    funcs_addr = cand_funcs;
+    memcpy(funcs, probe, sizeof(funcs));
+    break;
+  }
+  if (layout == nullptr) {
+    logf("usb: stock USB callback table not found (peripheral pid %d); not changing",
+         (int)pid);
     close(fd);
     return;
   }
-  if (funcs[0] != 3 || funcs[2] != kIpodStockRemoveCb || funcs[3] != 0 ||
-      (funcs[1] != kIpodStockInsertCb && funcs[1] != 0)) {
-    logf("usb: stock USB callback table mismatch (%08x %08x %08x %08x); not changing",
-         funcs[0], funcs[1], funcs[2], funcs[3]);
-    close(fd);
-    return;
-  }
-  uint32_t desired = enabled ? kIpodStockInsertCb : 0;
+
+  uint32_t desired = enabled ? layout->insertCb : 0;
   if (funcs[1] == desired) {
     close(fd);
     return;
@@ -156,8 +177,8 @@ void setEntuneIpodInsertEnabled(bool enabled) {
   }
   close(fd);
   if (ok) {
-    vlogf("usb: %s stock iPod insert callback (peripheral pid %d)",
-         enabled ? "enabled" : "disabled", (int)pid);
+    vlogf("usb: %s stock iPod insert callback (peripheral pid %d, layout %08x)",
+         enabled ? "enabled" : "disabled", (int)pid, layout->connPtrAddr);
   } else {
     logf("usb: failed to %s stock iPod insert callback (peripheral pid %d): %s",
          enabled ? "enable" : "disable", (int)pid, strerror(errno));
@@ -784,6 +805,7 @@ class AppHost {
           stockWaitActive_ = false;
           stockWaitReadyAt_ = {};
           vlogf("usb: freezing for CarPlay handoff after stock iPod setup");
+          setEntuneIpodInsertEnabled(false);
           freezeEntunePeripheral();
           launchCp(true);
         }
@@ -791,6 +813,7 @@ class AppHost {
         stockWaitActive_ = false;
         stockWaitReadyAt_ = {};
         logf("usb: stock Entune iPod setup timed out; launching cp-app fallback");
+        setEntuneIpodInsertEnabled(false);
         freezeEntunePeripheral();
         launchCp(true);
       } else {
@@ -916,8 +939,8 @@ class AppHost {
         child_ = -1;
         childKind_ = ChildNone;
         if (kind == ChildCP) {
-          setEntuneIpodInsertEnabled(true);
           resumeEntunePeripheral();
+          setEntuneIpodInsertEnabled(true);
         }
         const bool lockedWait =
             kind == ChildCP && WIFEXITED(status) && WEXITSTATUS(status) == 2;
@@ -1054,8 +1077,8 @@ class AppHost {
         childKind_ = ChildNone;
         needRestart_ = false;
         if (wasCp) {
-          setEntuneIpodInsertEnabled(true);
           resumeEntunePeripheral();
+          setEntuneIpodInsertEnabled(true);
           cpFailures_ = 0;
           cpBlocked_ = false;
         }
@@ -1069,8 +1092,8 @@ class AppHost {
     childKind_ = ChildNone;
     needRestart_ = false;
     if (wasCp) {
-      setEntuneIpodInsertEnabled(true);
       resumeEntunePeripheral();
+      setEntuneIpodInsertEnabled(true);
       cpFailures_ = 0;
       cpBlocked_ = false;
     }
@@ -1116,8 +1139,12 @@ class AppHost {
 
   void launchCp(bool preFrozen = false) {
     if (child_ > 0) return;
-    if (!preFrozen) resumeEntunePeripheral();
-    setEntuneIpodInsertEnabled(false);
+    if (!preFrozen) {
+      /* Non-prefrozen launches come from the selector while stock is still
+       * running; clear the callback while /proc/<pid>/as is readable. */
+      resumeEntunePeripheral();
+      setEntuneIpodInsertEnabled(false);
+    }
     std::vector<std::string> extraEnv;
     if (preFrozen) {
       releaseEntuneIpodAudioHandlers();
@@ -1131,8 +1158,8 @@ class AppHost {
     }
     launchApp(cpPath_, "cp-app", ChildCP, false, extraEnv);
     if (child_ <= 0) {
-      setEntuneIpodInsertEnabled(true);
       resumeEntunePeripheral();
+      setEntuneIpodInsertEnabled(true);
     }
   }
 
