@@ -1742,16 +1742,16 @@ class Server {
         vlogf("keys: HOME double press -> requesting projected focus");
         sendToActive(MsgFocusProjected, 0, nullptr, 0);
       } else {
-        bool proj = false;
+        bool haveApp = false;
         {
           std::lock_guard<std::mutex> lock(stateMutex_);
-          proj = activeConn_ && projecting_;
+          haveApp = activeConn_ != nullptr;
         }
-        if (proj) {
+        if (haveApp) {
           vlogf("keys: HOME press -> requesting native focus");
           sendToActive(MsgFocusNative, 0, nullptr, 0);
         } else {
-          vlogf("keys: HOME press ignored (native UI already active)");
+          vlogf("keys: HOME press ignored (no active app)");
         }
       }
       return;

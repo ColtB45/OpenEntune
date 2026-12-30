@@ -45,6 +45,8 @@ class Session {
                           int channels, int payloadType, int framesPerPacket);
   static void hookMicStop(void *ctx);
   void focusLoop();
+  void activateProjectionVideo();
+  void deactivateProjectionVideo();
 
   PlatformBridge &platform_;
   std::unique_ptr<VideoReceiver> video_;
@@ -59,6 +61,7 @@ class Session {
   bool focusProjected_ = true;
   bool focusQuit_ = false;
   std::thread focusThread_;
+  std::atomic<bool> streamActive_{false};
 };
 
 }  // namespace carplay

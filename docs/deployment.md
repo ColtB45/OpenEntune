@@ -230,6 +230,11 @@ Menu actions:
   `OPENENTUNE_CONFIG` pointing at the USB drive.  The stock UI returns until
   a phone connects; logs are `/tmp/openentuned.log` and `/tmp/start_ssh.log`.
   If an `openentuned` is already running, the menu refuses to start another.
+  Menu child processes must not call `setsid()`: on QNX 6.5 that tears down
+  the shared session's `ArtMsg_Server`/ACUA services, so `openentuned` loses
+  node registration and stock input processes exit.  Children also close
+  inherited menu FDs before `exec` so they do not keep Screen/ACUA connections
+  open.
 * **SYSTEM INFO** — two pages: **STATUS** shows live per-core and overall CPU
   usage, memory used/free/total, active/next boot slot and counter, and all
   mounted persistent writable filesystems with used/free space (volatile

@@ -68,6 +68,16 @@
 #define DRAIN_MAX       40
 #define POLL_US         5000
 
+/* Child processes must not inherit this menu's QNX Screen / ACUA / socket
+ * connections.  Keeping those connections open across fork+exec into the
+ * long-lived openentuned/SSH processes can destabilize the stock ACUA
+ * services when the menu exits. */
+static void close_extra_fds(void)
+{
+    int fd;
+    for (fd = 3; fd < 1024; fd++) close(fd);
+}
+
 #define SCR_W 800
 #define SCR_H 480
 
@@ -1350,6 +1360,7 @@ static int worker_run_helper_capture(char *const argv[],
             dup2(fd, STDIN_FILENO);
             if (fd > 2) close(fd);
         }
+        close_extra_fds();
         execv(argv[0], argv);
         _exit(127);
     }
@@ -1499,7 +1510,8 @@ static void manage_worker(int op)
     unsigned long entries = 0, bytes = 0, done = 0;
     long last_update = 0;
 
-    setsid();
+    /* Do not call setsid(): on QNX 6.5 it tears down the shared
+     * session's ArtMsg_Server/ACUA services. */
     if (oe_backup_folder_ready(g_root, folder, sizeof(folder)) != 0) {
         maint_status_write("FAIL", 0, "USB DRIVE REQUIRED",
                            "INSERT A WRITABLE USB DRIVE");
@@ -1804,7 +1816,8 @@ static int spawn_maint_helper(char *const argv[], const char *logpath)
     if (pid < 0) return -1;
     if (pid == 0) {
         int fd;
-        setsid();
+        /* Do not call setsid(): on QNX 6.5 it tears down the shared
+         * session's ArtMsg_Server/ACUA services. */
         fd = open(logpath, O_WRONLY | O_CREAT | O_TRUNC, 0644);
         if (fd >= 0) {
             dup2(fd, STDOUT_FILENO);
@@ -1816,6 +1829,7 @@ static int spawn_maint_helper(char *const argv[], const char *logpath)
             dup2(fd, STDIN_FILENO);
             if (fd > 2) close(fd);
         }
+        close_extra_fds();
         execv(argv[0], argv);
         _exit(127);
     }
@@ -2160,6 +2174,7 @@ static void start_manage_worker(int op)
             dup2(fd, STDIN_FILENO);
             if (fd > 2) close(fd);
         }
+        close_extra_fds();
         manage_worker(op);
         _exit(1);
     }
@@ -2222,7 +2237,8 @@ static int spawn_script_bg(const char *script, const char *logpath)
     if (pid < 0) return -1;
     if (pid == 0) {
         int fd;
-        setsid();
+        /* Do not call setsid(): on QNX 6.5 it tears down the shared
+         * session's ArtMsg_Server/ACUA services. */
         fd = open(logpath, O_WRONLY | O_CREAT | O_TRUNC, 0644);
         if (fd >= 0) {
             dup2(fd, STDOUT_FILENO);
@@ -2234,6 +2250,7 @@ static int spawn_script_bg(const char *script, const char *logpath)
             dup2(fd, STDIN_FILENO);
             if (fd > 2) close(fd);
         }
+        close_extra_fds();
         execlp("sh", "sh", script, (char *)NULL);
         _exit(127);
     }
@@ -2261,7 +2278,8 @@ static int spawn_openentuned_bg(void)
     if (pid < 0) return -1;
     if (pid == 0) {
         int fd;
-        setsid();
+        /* Do not call setsid(): on QNX 6.5 it tears down the shared
+         * session's ArtMsg_Server/ACUA services. */
         fd = open(OPENENTUNE_LOG, O_WRONLY | O_CREAT | O_TRUNC, 0644);
         if (fd >= 0) {
             dup2(fd, STDOUT_FILENO);
@@ -2273,6 +2291,7 @@ static int spawn_openentuned_bg(void)
             dup2(fd, STDIN_FILENO);
             if (fd > 2) close(fd);
         }
+        close_extra_fds();
         execl(path, path, (char *)NULL);
         _exit(127);
     }
@@ -2371,7 +2390,8 @@ static void start_backup(void)
     }
     if (pid == 0) {
         int fd;
-        setsid();
+        /* Do not call setsid(): on QNX 6.5 it tears down the shared
+         * session's ArtMsg_Server/ACUA services. */
         fd = open(BACKUP_LOG, O_WRONLY | O_CREAT | O_TRUNC, 0644);
         if (fd >= 0) {
             dup2(fd, STDOUT_FILENO);
@@ -2383,6 +2403,7 @@ static void start_backup(void)
             dup2(fd, STDIN_FILENO);
             if (fd > 2) close(fd);
         }
+        close_extra_fds();
         execlp("sh", "sh", script, g_root, BACKUP_STATUS, (char *)NULL);
         _exit(127);
     }

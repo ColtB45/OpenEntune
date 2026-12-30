@@ -58,7 +58,10 @@ int Session::hookStreamOpen(void *ctx, int type, const char *audioType,
   auto *self = static_cast<Session *>(ctx);
   if (type == 110) {
     self->video_->setKey(key);
-    return self->video_->start(dataPort) ? 0 : -1;
+    if (!self->video_->start(dataPort)) return -1;
+    self->streamActive_.store(true);
+    self->activateProjectionVideo();
+    return 0;
   }
   if (type >= 100 && type <= 102) {
     return self->audio_->open(type, audioType, format,
@@ -80,8 +83,10 @@ void Session::hookStreamClose(void *ctx, int type) {
   if (type == -1) {
     self->video_->stop();
     self->audio_->close(-1);
+    self->deactivateProjectionVideo();
   } else if (type == 110) {
     self->video_->stop();
+    self->deactivateProjectionVideo();
   } else if (type >= 100 && type <= 102) {
     self->audio_->close(type);
   }
@@ -109,6 +114,25 @@ void Session::hookMicStop(void *ctx) {
   self->platform_.micClose();
 }
 
+void Session::activateProjectionVideo() {
+  bool projected = true;
+  {
+    std::lock_guard<std::mutex> lock(focusMutex_);
+    projected = focusProjected_;
+  }
+  if (!projected || !platform_.connected()) return;
+  platform_.sendProjectionState(true);
+  platform_.touchAttach(false, 1000);
+}
+
+void Session::deactivateProjectionVideo() {
+  if (!streamActive_.exchange(false)) return;
+  if (platform_.connected()) {
+    platform_.sendProjectionState(false);
+    platform_.touchDetach(1000);
+  }
+}
+
 void Session::focusLoop() {
   for (;;) {
     bool projected = true;
@@ -122,6 +146,10 @@ void Session::focusLoop() {
     if (!platform_.connected()) break;
     cpLogv("focus: %s", projected ? "projected" : "native");
     if (projected) {
+      if (!streamActive_.load()) {
+        cpLogv("focus: projected before video stream; deferring touch");
+        continue;
+      }
       const uint32_t seq =
           platform_.videoControl(openentune::ipc::VideoCtrlShow);
       platform_.waitVideoControl(seq, 1500);
@@ -129,11 +157,13 @@ void Session::focusLoop() {
       platform_.touchAttach(false, 1000);
       airplay_key_frame();
     } else {
+      /* Restore native touch immediately; hiding the projection window can
+       * wait behind queued video frames on the daemon's video worker. */
+      platform_.sendProjectionState(false);
+      platform_.touchDetach(1000);
       const uint32_t seq =
           platform_.videoControl(openentune::ipc::VideoCtrlHide);
       platform_.waitVideoControl(seq, 1500);
-      platform_.sendProjectionState(false);
-      platform_.touchDetach(1000);
     }
   }
 }
@@ -179,8 +209,9 @@ int Session::run(std::atomic<bool> &stop) {
     cp_request_stop();
   });
 
-  platform_.sendProjectionState(true);
-  platform_.touchAttach(false, 1000);
+  /* Keep native touch active while USB handoff / pairing is still pending.
+   * Touch is attached from hookStreamOpen() once the AirPlay screen stream
+   * actually starts. */
 
   UsbLink link;
   struct stream *carkit = nullptr;
@@ -265,6 +296,7 @@ int Session::run(std::atomic<bool> &stop) {
   audio_->close(-1);
   mfi_shutdown();
   link.close();
+  streamActive_.store(false);
   platform_.touchDetach();
   platform_.sendProjectionState(false);
   platform_.close();

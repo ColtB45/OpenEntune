@@ -131,11 +131,13 @@ only).  `touch_diag --restore` restores missing entries from
 additively; the stock UI still receives the same key events.
 
 * HOME uses a 500 ms double-press window.
-* **Single HOME while projecting**: tells the active app to request native
-  focus — hides the projection video window, restores native touch, and leaves
-  the USB/control session alive so projection can resume without reconnecting.
+* **Single HOME with an active projection app**: tells the active app to
+  request native focus unconditionally (not gated on its last cached
+  projection-state message) — hides the projection video window, restores
+  native touch immediately, and leaves the USB/control session alive so
+  projection can resume without reconnecting.
 * **Double HOME**: tells the active app to request projected focus.
-* **Single HOME while native**: ignored.
+* **Single HOME with no active app**: ignored.
 * **Double APPS**: opens/closes the daemon selector (Android Auto, CarPlay,
   Touch Diagnostic, Parked Mode, System Info, Reboot Unit, Boot Slot); double APPS while
   `touch_diag` is running
@@ -262,6 +264,11 @@ real microphone/DCM hardware; see the limitations below.
   `openentuned` also defensively resumes `peripheral.exe` if `cp-app` exits
   abnormally; respawning a killed instance is avoided because its init path
   can trigger a stock system reset on stale IPC resources.
+  `cp-app` keeps native touch active through USB handoff and pairing/Trust
+  waits; it requests projection touch takeover only when the AirPlay screen
+  stream actually opens (`hookStreamOpen` type 110), and restores native touch
+  before hiding the video window on single HOME so the stock UI responds
+  promptly.
 * Note: `start_ssh.sh` searches `/fs/sd0/p6/openentune/ssh`, `/map`, and
   `/fs/U0` for its binaries and keys, so the persistent payload works without
   relying on `/map`.
