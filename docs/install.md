@@ -31,34 +31,33 @@ flashing tool is required.
 
 ## 1. Prepare the USB drive
 
-### Option A — balenaEtcher from the GitHub release URL (recommended)
+### Option A — balenaEtcher from the downloaded release image (recommended)
 
 No manual formatting, extraction, or file copying is needed.  The release
 `.img.zip` is a balenaEtcher extended archive containing a raw FAT32 USB
 image plus `.meta/image.bmap` for block-map flashing and verification.
 
+Download the ZIP first and select it locally in Etcher.  Do not use Etcher's
+**Flash from URL** feature: the URL source does not use the bmap sparse mode.
+
 1. Install [balenaEtcher](https://etcher.balena.io/).
-2. Insert an 8 GB or larger USB flash drive.  **Warning:** writing the image
+2. Download
+   [`openentune-entune-2.0-usb-v0.1.0.img.zip`](https://github.com/ColtB45/OpenEntune/releases/download/v0.1.0/openentune-entune-2.0-usb-v0.1.0.img.zip)
+   from the [v0.1.0 release](https://github.com/ColtB45/OpenEntune/releases/tag/v0.1.0).
+   Do **not** extract the ZIP.
+3. Insert an 8 GB or larger USB flash drive.  **Warning:** writing the image
    erases the entire drive.
-3. In balenaEtcher choose **Flash from URL** and enter:
-
-   ```text
-   https://github.com/ColtB45/OpenEntune/releases/download/v0.1.0/openentune-entune-2.0-usb-v0.1.0.img.zip
-   ```
-
-   Alternatively, download that `.img.zip` from the release and choose
-   **Flash from file**.
-4. Select the USB drive as the target and click **Flash**.  Wait for flashing
+4. In balenaEtcher choose **Flash from file** and select the downloaded
+   `openentune-entune-2.0-usb-v0.1.0.img.zip`.
+5. Select the USB drive as the target and click **Flash**.  Wait for flashing
    and validation to complete before removing the drive.
-5. The drive is ready: it contains the OpenEntune USB tree at its root and
+6. The drive is ready: it contains the OpenEntune USB tree at its root and
    about 6.8 GiB of free FAT32 space for the unit backup.  Do not format or
    extract the image manually.
 
-If flashing from the URL fails, download
-`openentune-entune-2.0-usb-v0.1.0.img.zip` and `SHA256SUMS` from the release,
-verify the `.img.zip` matches its listed SHA-256, and retry with **Flash from
-file** (or extract the `.img` and write it with Rufus in **DD Image** mode or
-Win32DiskImager).
+You can verify the downloaded `.img.zip` against its entry in
+`SHA256SUMS` before flashing.  Alternatively, extract the `.img` and write it
+with Rufus in **DD Image** mode or Win32DiskImager.
 
 ### Option B — manual FAT32 copy from the tarball (alternative)
 
@@ -211,9 +210,9 @@ hooked.
 ## Release files
 
 - `openentune-entune-2.0-usb-v0.1.0.img.zip` — ready-to-flash 8 GB+ USB image
-  for balenaEtcher (**Flash from URL** or **Flash from file**), including
-  `.meta/image.bmap` for block-map writing and verification.  This is the
-  primary release artifact.
+  for balenaEtcher (**download first, then Flash from file**), including
+  `.meta/image.bmap` for block-map sparse writing and verification.  This is
+  the primary release artifact.
 - `openentune-entune-2.0-usb-v0.1.0.tar.gz` — ready-to-copy USB tree for the
   alternative manual FAT32 method.
 - `SHA256SUMS` — checksums for both release artifacts.

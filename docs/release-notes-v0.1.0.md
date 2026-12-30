@@ -55,14 +55,10 @@ Neutrino.  This first pre-release targets the verified **Entune 2.0 Panasonic
 
 See [install.md](install.md) for full instructions.  The primary asset is the
 balenaEtcher image `openentune-entune-2.0-usb-v0.1.0.img.zip` for an 8 GB or
-larger USB flash drive.  In balenaEtcher choose **Flash from URL** and use:
-
-```text
-https://github.com/ColtB45/OpenEntune/releases/download/v0.1.0/openentune-entune-2.0-usb-v0.1.0.img.zip
-```
-
-Alternatively download the `.img.zip` and use **Flash from file**.  The
-archive contains `.meta/image.bmap` so Etcher writes and verifies mapped
+larger USB flash drive.  Download the `.img.zip` from the release, then in
+balenaEtcher choose **Flash from file** and select the downloaded ZIP.  Do
+not use **Flash from URL**, because it does not use the bmap sparse mode.
+The archive contains `.meta/image.bmap` so Etcher writes and verifies mapped
 blocks.  No manual FAT32 formatting, extraction, or file copying is needed.
 The `openentune-entune-2.0-usb-v0.1.0.tar.gz` tarball remains available for
 manual FAT32 copying.

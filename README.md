@@ -26,19 +26,15 @@ backup-camera app remains a placeholder only.
 - [Installation guide](docs/install.md)
 - [v0.1.0 release notes](docs/release-notes-v0.1.0.md)
 
-The primary release asset is a ready-to-flash 8 GB+ USB image
-(`openentune-entune-2.0-usb-v0.1.0.img.zip`).  In balenaEtcher choose
-**Flash from URL** and enter:
-
-```text
-https://github.com/ColtB45/OpenEntune/releases/download/v0.1.0/openentune-entune-2.0-usb-v0.1.0.img.zip
-```
-
-Alternatively download the `.img.zip` and choose **Flash from file**.  No
-manual FAT32 formatting, extraction, or file copying is needed.  The legacy
-`openentune-entune-2.0-usb-v0.1.0.tar.gz` tarball remains available for
-manual FAT32 copying.  No build toolchain is needed; building from source
-remains documented in [docs/building.md](docs/building.md).
+The primary release asset is a ready-to-flash 8 GB+ USB image,
+[`openentune-entune-2.0-usb-v0.1.0.img.zip`](https://github.com/ColtB45/OpenEntune/releases/download/v0.1.0/openentune-entune-2.0-usb-v0.1.0.img.zip).
+Download it, then in balenaEtcher choose **Flash from file** and select the
+downloaded `.img.zip`.  Do not use **Flash from URL**, because it does not use
+the bmap sparse mode.  No manual FAT32 formatting, extraction, or file copying
+is needed.  The legacy `openentune-entune-2.0-usb-v0.1.0.tar.gz` tarball
+remains available for manual FAT32 copying.  No build toolchain is needed;
+building from source remains documented in
+[docs/building.md](docs/building.md).
 
 ## Screenshots
 
