@@ -110,6 +110,18 @@ Screenshots and hardware setup from the verified Entune 2.0 unit (Panasonic 13.5
   </tr>
 </table>
 
+## Videos
+
+OpenEntune demo clips from the verified Entune 2.0 unit:
+
+https://github.com/user-attachments/assets/b865b920-b692-444b-8e33-eabf18f3538f
+
+**OpenEntune installer boot from the USB menu**
+
+https://github.com/user-attachments/assets/7a4b94cc-ebc9-4209-bebc-c3dd58bab224
+
+**Android Auto startup with an early OpenEntune build**
+
 ## Support status
 
 | Target / feature | Status |
