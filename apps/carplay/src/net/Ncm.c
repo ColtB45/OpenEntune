@@ -47,6 +47,8 @@ static struct {
 } g_txq[TXQ];
 static unsigned g_tx_head, g_tx_count;
 static unsigned long long g_tx_dropped;
+static volatile unsigned long long g_frames_in, g_frames_out;
+static volatile long long g_link_since;
 static pthread_mutex_t g_tx = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t g_tx_c;
 static char g_address[64];
@@ -158,6 +160,11 @@ static void* sender(void* arg)
         --g_tx_count;
         if (r)
             ++errors;
+        else if (++g_frames_out == 1) {
+            if (!g_link_since)
+                g_link_since = ms_now();
+            say("ncm: first frame out (%u bytes): the iPhone reads from us", len - NTB_HEAD);
+        }
     }
     pthread_mutex_unlock(&g_tx);
     if (errors || g_tx_dropped)
@@ -186,6 +193,8 @@ int ncm_start(const unsigned char mac[6], unsigned packet, ncm_send_fn send, voi
     g_packet = packet;
     g_send = send;
     g_ctx = ctx;
+    g_frames_in = g_frames_out = 0;
+    g_link_since = 0;
     cond_init_mono(&g_tx_c);
     if (pthread_create(&t, 0, sender, 0)) {
         say("ncm: no sender thread");
@@ -219,11 +228,27 @@ const char* ncm_address(void)
     return g_address;
 }
 
+void ncm_counts(unsigned long long* in, unsigned long long* out)
+{
+    *in = g_frames_in;
+    *out = g_frames_out;
+}
+
+long long ncm_link_since(void)
+{
+    return g_link_since;
+}
+
 static void frame_in(const unsigned char* f, unsigned n)
 {
     struct pbuf* p;
     if (n < 14 || n > 1600)
         return;
+    if (++g_frames_in == 1) {
+        if (!g_link_since)
+            g_link_since = ms_now();
+        say("ncm: first frame in (%u bytes): the iPhone's network link is up", n);
+    }
     pcap_frame(f, n);
     p = pbuf_alloc(PBUF_RAW, (u16_t)n, PBUF_POOL);
     if (!p)

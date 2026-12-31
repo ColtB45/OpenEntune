@@ -618,12 +618,36 @@ static int prepare_ipod_config(struct usb* u, struct usbd_device** devp,
     return 0;
 }
 
-/* the highest configuration with the multiplexor and NCM: its number, the multiplexor's interface, the first NCM
- * function's control and data interfaces */
+/* the configuration usb_prefer_config() asked for, 0: none */
+static unsigned preferred_config(void)
+{
+    char t[8];
+    const int n = file_read(USB_CFG_FLAG, t, sizeof(t) - 1);
+    if (n <= 0)
+        return 0;
+    t[n] = 0;
+    return (unsigned)atoi(t);
+}
+
+void usb_prefer_config(unsigned cfg)
+{
+    char t[8];
+    if (!cfg) {
+        flag_clear(USB_CFG_FLAG);
+        return;
+    }
+    snprintf(t, sizeof(t), "%u", cfg & 0xff);
+    flag_set(USB_CFG_FLAG, t);
+}
+
+/* the highest configuration with the multiplexor and NCM, or the preferred one if it has both: its number, the
+ * multiplexor's interface, the first NCM function's control and data interfaces */
 static int find_carplay(struct usb* u, struct usbd_device* dev)
 {
     struct usbd_desc_node* node;
+    const unsigned want = preferred_config();
     unsigned cfg, ifc, found = 0;
+    u->other_cfg = 0;
     for (cfg = 1; cfg <= 16; ++cfg) {
         unsigned mux = 99, ctrl = 99, data = 99;
         if (!usbd_configuration_descriptor(dev, (unsigned char)cfg, &node))
@@ -640,6 +664,12 @@ static int find_carplay(struct usb* u, struct usbd_device* dev)
                 data = ifc;
         }
         if (mux != 99 && ctrl != 99 && data != 99) {
+            say("usb: configuration %u has CarPlay's interfaces: mux %u, NCM %u/%u", cfg, mux, ctrl, data);
+            if (found && u->cfg == want) {   /* the preferred one stays */
+                u->other_cfg = cfg;
+                continue;
+            }
+            u->other_cfg = found ? u->cfg : 0;
             u->cfg = cfg;
             u->mux_ifc = mux;
             u->ncm_ctrl = ctrl;
@@ -701,9 +731,9 @@ static int open_bulk(struct usbd_device* dev, unsigned cfg, unsigned ifc, unsign
     return p_in->urb && p_out->urb && p_in->buf && p_out->buf ? 0 : -1;
 }
 
-/* a class request to the NCM control interface (bmRequestType a1 in / 21 out) on the default pipe: bytes moved, -1 */
-static int ncm_request(struct usbd_device* dev, int in, unsigned request, unsigned value, unsigned index,
-                       unsigned char* data, unsigned n)
+/* a control request (type: bmRequestType) on the default pipe: bytes moved, -1 */
+static int control_request(struct usbd_device* dev, int in, unsigned type, unsigned request, unsigned value,
+                           unsigned index, unsigned char* data, unsigned n)
 {
     struct usbd_desc_node* node;
     usbd_descriptors_t* d = usbd_parse_descriptors(dev, 0, USB_DESC_DEVICE, 0, &node);
@@ -717,7 +747,7 @@ static int ncm_request(struct usbd_device* dev, int in, unsigned request, unsign
     if (!in && n)
         memcpy(buf, data, n);
     usbd_setup_vendor(urb, in ? URB_DIR_IN | URB_SHORT_XFER_OK : URB_DIR_OUT, (unsigned short)request,
-                      in ? 0xa1 : 0x21, (unsigned short)value, (unsigned short)index, buf, n);
+                      (unsigned short)type, (unsigned short)value, (unsigned short)index, buf, n);
     rc = usbd_io(urb, pipe, 0, 0, 1000);
     usbd_urb_status(urb, &status, &actual);
     if (rc == EOK) {
@@ -725,7 +755,7 @@ static int ncm_request(struct usbd_device* dev, int in, unsigned request, unsign
             memcpy(data, buf, actual);
         rc = (int)actual;
     } else {
-        say("usb: NCM request %02x: %s, status %08x", request, strerror(rc), (unsigned)status);
+        say("usb: request %02x/%02x: %s, status %08x", type, request, strerror(rc), (unsigned)status);
         rc = -1;
     }
 out:
@@ -738,6 +768,39 @@ out:
     return rc;
 }
 
+/* a class request to the NCM control interface (bmRequestType a1 in / 21 out) */
+static int ncm_request(struct usbd_device* dev, int in, unsigned request, unsigned value, unsigned index,
+                       unsigned char* data, unsigned n)
+{
+    return control_request(dev, in, in ? 0xa1 : 0x21, request, value, index, data, n);
+}
+
+/* The iPhone brings its NCM network interface up when the data interface goes to alternate setting 1. Seen on an
+ * iPhone 17 Pro Max, iOS 27.3.1, with an Entune 86100-04160 (0167), 2026-12-30: pairing, iAP2 and CarPlayStartSession
+ * all succeeded, but its en2 never became active and airplayd said "USB eligible: N (No Network Interface)". So the
+ * iPhone is asked which setting it is at (GET_INTERFACE), and if that is not ours it gets a SET_INTERFACE of our own.
+ * Only before the first transfer: SET_INTERFACE resets the endpoints' data toggles. */
+static void ncm_check_alternate(struct usb* u)
+{
+    unsigned char at = 0xff;
+    int n = control_request(u->ncm_dev, 1, 0x81, 0x0a, 0, u->ncm_data, &at, 1);
+    if (n == 1 && at == u->ncm_alt) {
+        say("usb: the iPhone's NCM data interface %u is at alternate %u", u->ncm_data, at);
+        return;
+    }
+    if (n == 1)
+        say("usb: the iPhone's NCM data interface %u is at alternate %u, not %u: SET_INTERFACE", u->ncm_data, at,
+            u->ncm_alt);
+    else
+        say("usb: the iPhone did not say its NCM alternate: SET_INTERFACE");
+    n = control_request(u->ncm_dev, 0, 0x01, 0x0b, u->ncm_alt, u->ncm_data, 0, 0);
+    at = 0xff;
+    if (control_request(u->ncm_dev, 1, 0x81, 0x0a, 0, u->ncm_data, &at, 1) == 1)
+        say("usb: SET_INTERFACE %s, now at alternate %u", n < 0 ? "failed" : "done", at);
+    else
+        say("usb: SET_INTERFACE %s", n < 0 ? "failed" : "done");
+}
+
 /* NTB parameters (GET_NTB_PARAMETERS 80) logged; the largest NTB the iPhone sends set to 16384 (SET_NTB_INPUT_SIZE
  * 86), the read size known to work on the multiplexor's pipes. Before the data interface's alternate setting 1, as
  * Linux's cdc_ncm. */
@@ -747,8 +810,12 @@ static void ncm_parameters(struct usb* u, struct usbd_device* dev)
     unsigned in_max = 0;
     const int n = ncm_request(dev, 1, 0x80, 0, u->ncm_ctrl, p, sizeof(p));
     u->ntb_in = 16384;
-    if (n >= 28)
+    if (n >= 28) {
         in_max = get32le(p + 4);
+        say("usb: NCM formats %04x, in: max %u; out: max %u, divisor %u, remainder %u, alignment %u, %u datagrams",
+            get16le(p + 2), in_max, get32le(p + 16), get16le(p + 20), get16le(p + 22), get16le(p + 24),
+            get16le(p + 26));
+    }
     else
         say("usb: no NCM parameters (%d bytes)", n);
     /* iPhone 17 Air, iOS 27.0.1 (F07, 2026-11-24): without a format chosen it sent blocks "ncmx" / "ncxr" (neither
@@ -762,7 +829,8 @@ static void ncm_parameters(struct usb* u, struct usbd_device* dev)
     (void)ncm_request(dev, 0, 0x86, 0, u->ncm_ctrl, v, 4);
 }
 
-/* the NCM control interface's interrupt endpoint (notifications), if it can be had: only read and logged */
+/* the NCM control interface's interrupt endpoint (notifications), if it can be had: read all the time and logged by
+ * UsbLink::ncmNotifyLoop */
 static void ncm_notifications(struct usb* u)
 {
     struct usbd_desc_node *in_node, *ep_node;
@@ -771,13 +839,17 @@ static void ncm_notifications(struct usb* u)
     if (!u->ncm_ctrl_dev)
         u->ncm_ctrl_dev = attach(u, 0, u->cfg, u->ncm_ctrl, 0);
     if (!u->ncm_ctrl_dev ||
-        !usbd_interface_descriptor(u->ncm_ctrl_dev, (unsigned char)u->cfg, (unsigned char)u->ncm_ctrl, 0, &in_node))
+        !usbd_interface_descriptor(u->ncm_ctrl_dev, (unsigned char)u->cfg, (unsigned char)u->ncm_ctrl, 0, &in_node)) {
+        say("usb: no NCM control interface %u: its notifications cannot be read", u->ncm_ctrl);
         return;
+    }
     for (k = 0; (e = usbd_parse_descriptors(u->ncm_ctrl_dev, in_node, USB_DESC_ENDPOINT, k, &ep_node)) != 0; ++k)
         if ((e->endpoint.bmAttributes & 3) == 3 && (e->endpoint.bEndpointAddress & 0x80))
             break;
-    if (!e)
+    if (!e) {
+        say("usb: NCM control interface %u has no notification endpoint", u->ncm_ctrl);
         return;
+    }
     rc = usbd_open_pipe(u->ncm_ctrl_dev, e, &u->ncm_int.pipe);
     if (rc != EOK) {
         say("usb: NCM notifications %02x: %s", e->endpoint.bEndpointAddress,
@@ -830,10 +902,11 @@ static int ncm_open(struct usb* u)
     u->ncm_alt = 1;
     rc = usbd_select_interface(u->ncm_dev, (unsigned char)u->ncm_data, (unsigned char)u->ncm_alt);
     if (rc != EOK) {
-        sayv("usb: NCM data interface %u alternate %u: %s", u->ncm_data, u->ncm_alt,
+        say("usb: NCM data interface %u alternate %u: %s", u->ncm_data, u->ncm_alt,
             strerror(rc));
         return -1;
     }
+    ncm_check_alternate(u);
     if (open_bulk(u->ncm_dev, u->cfg, u->ncm_data, u->ncm_alt, &u->ncm_in, &u->ncm_out, u->ntb_in + 2048))
         return -1;
     if (!u->have_mac) {   /* our own, locally administered */
@@ -1102,6 +1175,8 @@ int usb_xfer(struct usb_pipe* p, void* data, unsigned n, unsigned ms, unsigned* 
     if (!wait_done(p, ms)) {
         if (p->in)
             return ETIMEDOUT;   /* still with the stack: the next call waits for the same transfer */
+        if (p->patient && !g_closing)
+            return EAGAIN;
         usbd_abort_pipe(p->pipe);
         if (!wait_done(p, 2000)) {   /* the stack still owns the buffer: no further transfer on this pipe */
             say("usb: a transfer did not end after its abort");
