@@ -172,8 +172,10 @@ external inputs each build step needs from your own unit or firmware image.
 
 ## Quick start
 
-1. To install the prebuilt release on an Entune 2.0 unit, follow
-   [docs/install.md](docs/install.md).
+1. Before installing, update the Entune unit to the latest available official
+   Toyota stock firmware for its exact model ID, confirm it boots normally,
+   then follow [docs/install.md](docs/install.md) to back up and install the
+   prebuilt release.
 2. Read [docs/hardware.md](docs/hardware.md) and
    [docs/entune-2.0.md](docs/entune-2.0.md) before touching a unit.
 3. To build from source, set up the QNX 6.5 ARMv7 toolchain and run the build:
@@ -210,6 +212,10 @@ The resulting binaries, payload tree, and hooked IFS image are written under
 * Never run `pidin fds` on the target and never touch `/dev/i2c4`.
   See [docs/entune-2.0.md](docs/entune-2.0.md) for the full list of hardware
   and resource-manager traps.
+* Update stock firmware **before** installing OpenEntune.  For the Panasonic
+  13.5CY Entune 2.0 family, the final known firmware set is T-SB-0045-22 Rev1
+  (June 2022), and Toyota retired Entune App Suite services in October 2023.
+  See [docs/install.md](docs/install.md#before-you-begin-update-stock-firmware-first).
 * Firmware update slot swapping is intentionally not reverse-engineered.  A
   stock firmware update may replace the hooked IFS; re-apply only after
   verifying the new stock image.  See

@@ -33,6 +33,34 @@ tarball.  No build toolchain or computer-side build is required.
   SSH only on a trusted/isolated network.  No SSH key file is included or
   required.
 
+## Before you begin: update stock firmware first
+
+Before preparing the USB drive or installing OpenEntune, make sure your
+Entune head unit is on the latest available **official Toyota/Panasonic stock
+firmware** for its exact model ID.
+
+- For the verified `13TDANNA-DA11` unit and the other 2016–2020 Panasonic
+  13.5CY Entune 2.0 models, the latest known official firmware releases are
+  the files in Toyota **T-SB-0045-22 Rev1** (April 29, 2022; revised June 3,
+  2022).  No newer Entune 2.0 firmware update bulletin has been identified,
+  and Toyota retired Entune App Suite services in October 2023.
+- Check the unit's model ID and current software version before updating and
+  compare the model ID with [entune-2.0-models.md](entune-2.0-models.md).
+  Do not install a `.kwi` file intended for a different model ID.
+- Let the stock update complete and confirm the unit boots and operates
+  normally before proceeding.
+- OpenEntune does not supply firmware files or automate manufacturer
+  firmware updates, and does not implement firmware-update slot swapping.
+  Use Toyota/dealer/TIS or the official Toyota firmware update process;
+  some final Entune 2.0 files are only available through TIS/dealer service.
+- If a newer stock firmware version than the final known T-SB-0045-22 set is
+  present on your unit, treat the combination as untested: use the USB-only
+  menu and back up the unit before installing.
+- If OpenEntune is already installed, a later stock firmware update may
+  overwrite the hooked `/prog1/secondary.ifs`; verify and re-apply the hook
+  only after confirming the new stock image is supported.  See
+  [deployment.md#firmware-updates](deployment.md#firmware-updates).
+
 ## 1. Prepare the USB drive
 
 ### Option A — balenaEtcher from the USB image (recommended)
@@ -119,7 +147,8 @@ with Rufus in **DD Image** mode or Win32DiskImager.
 4. When complete, select **BACK TO MENU** or **SHUTDOWN UNIT**.
 
 Keep this backup.  It contains the recovery data and slot manifests used by
-the Boot Slot Manager.
+the Boot Slot Manager.  If you updated the stock firmware first, this backup
+also preserves the updated stock image.
 
 ## 4. Install OpenEntune
 
