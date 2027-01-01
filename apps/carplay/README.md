@@ -46,7 +46,7 @@ and iOS 19+ testing remain.
 | `src/usb/UsbProbe.*` | Read-only/bench raw USB probe: Apple descriptor dump, exact `0xc0/0x52` request, re-enumeration, config select/reconnect, mux/NCM setup. |
 | `src/transport/UsbLink.*` | Owns `CpUsb`, starts in-process lwIP/NCM, pumps NCM receive blocks, and exposes the mux as lockdown `mux_io` callbacks. |
 | `src/util/Log.*` | Monotonic timestamped logging; defaults to stdout at warning/error threshold, honors `OPENENTUNE_LOG_LEVEL`/`OPENENTUNE_LOG_FILE`/`OPENENTUNE_VERBOSE`. Optional `CP_PROFILE=1` emits per-stage CPU profile summaries. |
-| `src/state/` | Reserved for a pairing-state helper. Pairing/identity state is written only under `/fs/sd0/p6/openentune/carplay/`. |
+| `src/state/` | Reserved for a pairing-state helper. Pairing/identity state is written only under `/fs/sd0/p6/openentune/carplay/`, or `/tmp/openentune-carplay/` until reboot when running from USB without the installed payload folder. |
 
 ## Build
 

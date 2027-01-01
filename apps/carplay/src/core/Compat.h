@@ -16,8 +16,9 @@ extern "C" {
 #endif
 
 /* Runtime options shared by the protocol modules.  Defaults are the Entune
- * 2.0 panel (800x480, 30 fps).  Only state_dir is ever written, and only
- * below /fs/sd0/p6/openentune/carplay on the target. */
+ * 2.0 panel (800x480, 30 fps).  Only state_dir is ever written: normally
+ * /fs/sd0/p6/openentune/carplay, or /tmp/openentune-carplay when its parent
+ * does not exist (USB-only run). */
 struct cp_options {
     int width, height, view_height, fps;
     int width_mm, height_mm;
