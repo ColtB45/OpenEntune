@@ -47,6 +47,8 @@ bool UsbLink::startNcm() {
     return false;
   }
   rxBuf_.resize(65536 + 2048);
+  if (usb_.have_int)
+    ncmNotify_ = std::thread([this]() { ncmNotifyLoop(); });
   ncmRx_ = std::thread([this]() { ncmReceiveLoop(); });
   return true;
 }
@@ -54,6 +56,7 @@ bool UsbLink::startNcm() {
 void UsbLink::close() {
   closing_.store(true);
   if (ncmRx_.joinable()) ncmRx_.join();
+  if (ncmNotify_.joinable()) ncmNotify_.join();
   if (opened_.load() || usb_.conn != nullptr) {
     usb_close(&usb_);
     std::memset(&usb_, 0, sizeof(usb_));
@@ -108,6 +111,17 @@ int UsbLink::ncmSend(const unsigned char *block, unsigned n) {
     return -1;
   }
   return 0;
+}
+
+/* Keep a read pending on the NCM interrupt endpoint.  Newer iPhones may
+ * hold their network link closed until the host takes these notifications. */
+void UsbLink::ncmNotifyLoop() {
+  unsigned char b[64];
+  while (!closing_.load() && !g_stop && !usb_gone()) {
+    unsigned actual = 0;
+    const int rc = usb_xfer(&usb_.ncm_int, b, sizeof(b), 250, &actual);
+    if (actual == 0 && rc != 0 && rc != ETIMEDOUT) sleep_ms(100);
+  }
 }
 
 void UsbLink::ncmReceiveLoop() {
