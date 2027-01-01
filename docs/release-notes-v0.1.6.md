@@ -50,18 +50,6 @@ with OpenEntune; other Entune generations are unsupported.
   `OPENENTUNE_HEAD_UNIT_MODEL` or the generic `Entune 2.0` identity instead of
   hardcoding `13TDANNA-DA11`.
 
-### Included from v0.1.5
-
-- **CarPlay NCM notifications on newer iPhones:** keeps a read pending on the
-  CDC-NCM interrupt/notification endpoint while the link is active.
-- **USB-only CarPlay pairing state:** keeps pairing and AirPlay identity in
-  `/tmp/openentune-carplay` until reboot when `/fs/sd0/p6/openentune` is not
-  installed.
-- Includes the v0.1.4 boot-slot QSPI commit-confirmation and USB maintenance
-  logging fixes, the v0.1.3 `prog1` install free-space recovery flow, and the
-  v0.1.2 firmware 0167, USB menu teardown, CarPlay touch handoff, HOME focus,
-  and screen visibility latency fixes.
-
 ## Highlights
 
 - **Android Auto (`aa-app`)** over USB/AOAP using aasdk, mbedTLS, protobuf, and

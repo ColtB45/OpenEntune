@@ -28,42 +28,6 @@ with OpenEntune; other Entune generations are unsupported.
   `fsync()`ing the FAT32 log on every line, while preserving `MAINT BEGIN` /
   `MAINT RESULT` entries and progress status updates.
 
-### Included from v0.1.3
-
-- **`prog1` install free-space recovery:** during full install/hook on
-  `prog1`, the root free-space check still runs first.  If it fails and
-  `prog1`/`prog2` are identical stock images, and
-  `/fs/sd0/VUPDATA_RESUME.BIN` is present, the USB menu offers to delete that
-  file after confirmation and automatically retries the install.  Cancelling
-  leaves the file and free space unchanged.
-
-### Included from v0.1.2
-
-- **Firmware 0167 support:** `openentuned` probes both pre-0167 and
-  `13TDANNA-DA11_0167` `peripheral.exe` layouts when disabling/restoring the
-  stock USB insertion callback for CarPlay handoff.
-- **USB menu teardown fix:** removed `setsid()` from child processes and
-  closed inherited file descriptors before `exec`.  Running **OPENENTUNE**
-  from the USB menu no longer kills `ArtMsg_Server`/ACUA or triggers the stock
-  service teardown cascade.
-- **CarPlay touch handoff:** projection touch takeover is deferred until the
-  AirPlay screen stream opens, keeping native touch usable during USB
-  handoff, pairing, and Trust prompts.  Native touch is restored before the
-  projection window is hidden on single HOME.
-- **Single/double HOME:** single HOME requests native focus whenever a
-  projection app is active; double HOME restores projected focus.
-- **Control prioritization:** touch/focus/control IPC and video show/hide
-  controls are ordered ahead of queued video/audio media.
-- **HOME response latency fix:** `ScreenVideo::setVisible()` flushes the QNX
-  Screen context after changing `SCREEN_PROPERTY_VISIBLE`.  This prevents a
-  static CarPlay/Android Auto screen from leaving the last projection frame on
-  the panel for ~1–1.5 s after single HOME (or delaying projection return on
-  double HOME).
-- **Focus-latency test helpers:** added `tools/screen_watch.c` and an opt-in
-  synthetic HOME hook for `openentuned` (compiled only with
-  `OPENENTUNE_TEST_HOOKS=1`; not present in release binaries).  See
-  [tools/README.md](../tools/README.md).
-
 ## Highlights
 
 - **Android Auto (`aa-app`)** over USB/AOAP using aasdk, mbedTLS, protobuf, and
