@@ -172,8 +172,8 @@ dumps, and personal keys are not redistributed.
 ## SHA-256
 
 ```text
-SHA256_PLACEHOLDER  openentune-entune-2.0-usb-v0.1.5.img.bmap.zip
-SHA256_PLACEHOLDER  openentune-entune-2.0-usb-v0.1.5.files.tar.gz
+4472106e15025b1e2bef32191e36349b109a91e03c4847b8f199d355d30be519  openentune-entune-2.0-usb-v0.1.5.img.bmap.zip
+060a1763835d974fde55c9aad8cc04e963c7be8bb9b11d7a38ddef7de5b3b61c  openentune-entune-2.0-usb-v0.1.5.files.tar.gz
 ```
 
 ## License
