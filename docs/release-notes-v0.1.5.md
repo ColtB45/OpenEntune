@@ -23,9 +23,10 @@ with OpenEntune; other Entune generations are unsupported.
   them on every restart.  Installed-payload runs continue to use
   `/fs/sd0/p6/openentune/carplay`.
 
-Thanks to Saad Arzoo ([PR #6](https://github.com/ColtB45/OpenEntune/pull/6))
-for diagnosing and hardware-testing the NCM notification-endpoint issue on
-iPhone 17 Pro Max / iOS 27.3.1.
+Thanks to [Saad Arzoo](https://github.com/saadarzoo)
+([PR #6](https://github.com/ColtB45/OpenEntune/pull/6)) for diagnosing and
+hardware-testing the NCM notification-endpoint issue on iPhone 17 Pro Max /
+iOS 27.3.1.
 
 ### Included from v0.1.4
 
