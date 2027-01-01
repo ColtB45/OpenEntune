@@ -16,6 +16,7 @@
 #include <thread>
 #include <vector>
 
+#include "audio_discovery.h"
 #include "platform_log.h"
 
 struct AudioFormat {
@@ -32,16 +33,17 @@ struct AudioFormat {
  * the device falls behind, the oldest audio is dropped instead of stalling the
  * protocol path.
  *
- * Default device is card 1, device 1 (SW MIX PCM).  This is the stock
- * mcasp_card PCM 3 output path used by VGuide BASIC_F/BASIC_R guidance and
- * backed by the same hardware PCM as VoiceTransfer's HFP downlink (card 1,
- * dev 0), so AA media/guidance is on the speaker path included in the stock
- * microphone/ECNR reference.  The SW mixer also lets media and guidance play
- * concurrently on separate subchannels.  Card 0 (mcasp=2) is the RX-only
- * microphone/reference capture port and cannot clock playback; pcmPreferredp
- * points to card 0 dev 1 and is not usable on this unit.
- * AA_AUDIO_DEVICE=card,dev overrides the pair.  AA_AUDIO_DEVICE=preferred is
- * accepted for compatibility but falls back to the known-good card 1/dev 1.
+ * The playback endpoint is discovered at runtime: the stock MME SQL
+ * defaultoutput path (snd:/dev/snd/pcmC1D1p on the verified target) is
+ * preferred when present and valid, otherwise /dev/snd is enumerated for a
+ * software-mix playback node.  This resolves to card 1, device 1 (SW MIX PCM,
+ * the stock mcasp3 speaker path) on the verified unit.  The SW mixer lets
+ * media and guidance play concurrently on separate subchannels.  Card 0 dev 1
+ * / pcmPreferredp is an RX-only microphone/reference port and must not be used
+ * for playback.
+ * AA_AUDIO_DEVICE=card,dev overrides the discovered pair.
+ * AA_AUDIO_DEVICE=preferred is accepted for compatibility but uses the
+ * discovered speaker endpoint.
  */
 class AudioOutput {
  public:
@@ -161,25 +163,34 @@ class AudioOutput {
 
   void parseDevice() {
     const char *env = getenv("AA_AUDIO_DEVICE");
-    if (env == nullptr || *env == '\0') {
-      return;
-    }
-    if (strcmp(env, "preferred") == 0) {
-      /* QNX's pcmPreferredp aliases card 0 dev 1 (RX-only MCASP2).  Its SW
-       * MIX accepts writes but never reaches the speaker/reference path. */
-      vlogf("%s: AA_AUDIO_DEVICE=preferred points to RX-only card 0 dev 1; "
-           "using card 1 dev 1", tag_);
-      return;
-    }
-    int card = 0;
-    int dev = 0;
-    if (sscanf(env, "%d,%d", &card, &dev) == 2 && card >= 0 && dev >= 0) {
-      card_ = card;
-      dev_ = dev;
-    } else {
+    if (env != nullptr && *env != '\0' && strcmp(env, "preferred") != 0) {
+      int card = 0;
+      int dev = 0;
+      if (sscanf(env, "%d,%d", &card, &dev) == 2 && card >= 0 && dev >= 0) {
+        card_ = card;
+        dev_ = dev;
+        vlogf("%s: using AA_AUDIO_DEVICE card %d dev %d", tag_, card_, dev_);
+        return;
+      }
       logf("%s: bad AA_AUDIO_DEVICE='%s' (expected preferred or card,dev)",
            tag_, env);
+    } else if (env != nullptr && strcmp(env, "preferred") == 0) {
+      vlogf("%s: AA_AUDIO_DEVICE=preferred is not the speaker path on this "
+           "target; using discovered output", tag_);
     }
+    OeAudioDevice discovered;
+    char why[80] = {0};
+    if (oe_audio_discover_playback(&discovered, why, sizeof(why)) == 0) {
+      card_ = discovered.card;
+      dev_ = discovered.dev;
+      vlogf("%s: discovered playback %s (card %d dev %d)", tag_,
+           discovered.source, card_, dev_);
+      return;
+    }
+    logf("%s: playback discovery failed (%s); falling back to card 1 dev 1",
+         tag_, why[0] ? why : "unknown");
+    card_ = 1;
+    dev_ = 1;
   }
 
   void closePcm() {

@@ -124,9 +124,8 @@
 #include <screen/screen.h>
 
 #include "acua_gotfix.h"
+#include "acua_regs.h"
 #include "oe_font.h"
-
-#define OFF_GETPNO  0x6a584u   /* _sys_GetPno st_value (file offset) */
 
 #define CMD_TOUCH   0x80000040u
 #define CMD_KEY     0x80000041u   /* "Key" group: the physical buttons */
@@ -730,71 +729,15 @@ static void render(unsigned short pno)
 
 /* ---- native listener table ------------------------------------------ */
 
-#define REG_COUNT   0x14a7a4u   /* u16 entry count in vehicle.exe */
-#define REG_BASE    0x14a7a8u   /* 30 records, stride 0x18 */
-#define REG_STRIDE  0x18
-#define REG_MAX     30
+#define REG_MAX     OE_ACUA_REG_MAX
 #define SNAP_PATH   "/tmp/touch_regs.bak"
 
-typedef struct {
-    unsigned       group;
-    unsigned short pno, interval, hres, vres;
-    unsigned char  flag, op;
-    unsigned char  dispatch;   /* entry+0x10: 0 = normal 0x210, 1 = local */
-    unsigned char  removed;
-} reg_ent;
-
-static int as_open(int pid)
-{
-    char path[64];
-    snprintf(path, sizeof(path), "/proc/%d/as", pid);
-    return open(path, O_RDONLY);
-}
-
-static int as_read(int fd, unsigned addr, void *buf, int len)
-{
-    unsigned char *p = (unsigned char *)buf;
-    int got = 0;
-    if (lseek(fd, (off_t)addr, SEEK_SET) == (off_t)-1) return -1;
-    while (got < len) {
-        int n = (int)read(fd, p + got, (size_t)(len - got));
-        if (n <= 0) return -1;
-        got += n;
-    }
-    return 0;
-}
+typedef oe_acua_reg_entry reg_ent;
 
 /* Read vehicle.exe's listener table.  Returns the entry count, or -1. */
 static int read_regs(int pid, reg_ent *out, int max)
 {
-    unsigned char b[REG_MAX * REG_STRIDE];
-    unsigned char c[4];
-    unsigned cnt;
-    int fd, i, n;
-
-    fd = as_open(pid);
-    if (fd < 0) return -1;
-    if (as_read(fd, REG_COUNT, c, 4) != 0) { close(fd); return -1; }
-    memcpy(&cnt, c, 4);
-    if (cnt > REG_MAX) cnt = REG_MAX;
-    if (cnt > (unsigned)max) cnt = (unsigned)max;
-    n = (int)cnt * REG_STRIDE;
-    if (n && as_read(fd, REG_BASE, b, n) != 0) { close(fd); return -1; }
-    close(fd);
-
-    for (i = 0; i < (int)cnt; i++) {
-        const unsigned char *p = b + i * REG_STRIDE;
-        memcpy(&out[i].group, p, 4);
-        memcpy(&out[i].pno, p + 4, 2);
-        out[i].flag     = p[6];
-        out[i].op       = p[7];
-        memcpy(&out[i].interval, p + 8, 2);
-        memcpy(&out[i].hres, p + 10, 2);
-        memcpy(&out[i].vres, p + 12, 2);
-        out[i].dispatch = p[0x10];
-        out[i].removed  = 0;
-    }
-    return (int)cnt;
+    return oe_acua_regs_read_auto(pid, out, max, NULL);
 }
 
 static int pid_looks_like_vehicle(int pid)
@@ -1252,10 +1195,12 @@ int main(int argc, char **argv)
     H = dlopen("/fs/sd0/libacua.so", RTLD_NOW | RTLD_GLOBAL);
     if (!H) { printf("dlopen failed: %s\n", dlerror()); return 1; }
 
-    base = (unsigned)dlsym(H, "_sys_GetPno") - OFF_GETPNO;
     {
         long gt0 = ms();
-        acua_gotfix_apply(H, base);
+        if (acua_gotfix_open(H, "/fs/sd0/libacua.so", &base) < 0) {
+            printf("GOT repair failed\n");
+            return 1;
+        }
         printf("GOT repair: %ld ms\n", ms() - gt0);
     }
 

@@ -42,10 +42,15 @@
 #include "openentune/IpcProtocol.hpp"
 #include "openentune/Logging.h"
 #include "acua_input.h"
+#include "acua_regs.h"
 #include "audio_output.h"
+#include "oe_elf.h"
+#include "oe_state.h"
+#include "ifs_image.h"
 #include "mic_capture.h"
 #include "platform_log.h"
 #include "selector.h"
+#include "system_info.h"
 #include "video_service.h"
 
 using namespace openentune;
@@ -72,19 +77,93 @@ void onSignal(int) { g_running.store(false); }
  * modified. */
 struct IpodStockLayout {
   unsigned connPtrAddr;
+  uint32_t funcsAddr;
   uint32_t insertCb;
   uint32_t removeCb;
 };
-
-/* Known stock peripheral.exe layouts.  The connection pointer lives in
- * writable .bss and the callback table at conn+0x58.  Firmware 0167
- * (13TDANNA-DA11_0167) rebuilt peripheral.exe with shifted addresses, so
- * probe the known layouts at runtime instead of pinning one firmware. */
-constexpr IpodStockLayout kIpodStockLayouts[] = {
-    {0x117ca0u, 0x0010d700u, 0x0010d678u},  /* pre-0167 */
-    {0x118300u, 0x0010d9d4u, 0x0010d94cu},  /* 13TDANNA-DA11_0167 */
-};
 constexpr unsigned kIpodStockFuncsOffset = 0x58u;
+constexpr unsigned kPtLoad = 1u;
+constexpr unsigned kPfW = 2u;
+constexpr unsigned kPfX = 1u;
+
+static bool processRead(int fd, unsigned addr, void *buf, size_t len) {
+  unsigned char *p = static_cast<unsigned char *>(buf);
+  size_t got = 0;
+  if (lseek(fd, (off_t)addr, SEEK_SET) == (off_t)-1) return false;
+  while (got < len) {
+    ssize_t n = read(fd, p + got, len - got);
+    if (n <= 0) return false;
+    got += static_cast<size_t>(n);
+  }
+  return true;
+}
+
+static bool addressInExecutable(const struct oe_elf_file &elf, uint32_t addr) {
+  for (int i = 0; i < elf.nsegs; ++i) {
+    const struct oe_elf_segment &s = elf.segs[i];
+    if (s.type != kPtLoad || !(s.flags & kPfX)) continue;
+    if (addr >= s.vaddr && addr - s.vaddr < s.memsz) return true;
+  }
+  return false;
+}
+
+/* Discover peripheral.exe's live iPod slot callback connection by scanning its
+ * writable LOAD segment for a pointer to a connection whose +0x58 table has
+ * the stock shape {3, insert-or-null, remove, 0} with text-range callbacks. */
+static bool scanIpodStockLayout(pid_t pid, IpodStockLayout *out) {
+  struct oe_elf_file elf;
+  char err[128];
+  if (!out || oe_elf_open("/fs/sd0/peripheral.exe", &elf, err, sizeof(err)) != 0)
+    return false;
+  char procpath[64];
+  snprintf(procpath, sizeof(procpath), "/proc/%d/as", (int)pid);
+  int fd = open(procpath, O_RDONLY);
+  if (fd < 0) {
+    oe_elf_close(&elf);
+    return false;
+  }
+  int bestScore = -1;
+  IpodStockLayout best{};
+  for (int si = 0; si < elf.nsegs; ++si) {
+    const struct oe_elf_segment &seg = elf.segs[si];
+    if (seg.type != kPtLoad || !(seg.flags & kPfW) || seg.memsz == 0 ||
+        seg.memsz > 4u * 1024u * 1024u)
+      continue;
+    std::vector<unsigned char> mem(seg.memsz);
+    if (!processRead(fd, seg.vaddr, mem.data(), mem.size())) continue;
+    for (size_t off = 0; off + 4 <= mem.size(); off += 4) {
+      uint32_t conn = 0;
+      memcpy(&conn, mem.data() + off, 4);
+      if (conn == 0 || (conn & 3u) != 0) continue;
+      uint32_t funcs[4] = {0, 0, 0, 0};
+      if (!processRead(fd, conn + kIpodStockFuncsOffset, funcs,
+                       sizeof(funcs)))
+        continue;
+      if (funcs[0] != 3 || funcs[3] != 0) continue;
+      if (!addressInExecutable(elf, funcs[2]) || funcs[2] == 0) continue;
+      if (funcs[1] != 0 && !addressInExecutable(elf, funcs[1])) continue;
+      int score = 10;
+      if (funcs[1] != 0) score += 5;
+      if (funcs[1] != 0) {
+        uint32_t diff = funcs[1] > funcs[2] ? funcs[1] - funcs[2]
+                                            : funcs[2] - funcs[1];
+        if (diff < 0x2000u) score += 5;
+      }
+      if (score > bestScore) {
+        bestScore = score;
+        best.connPtrAddr = seg.vaddr + (uint32_t)off;
+        best.funcsAddr = conn + kIpodStockFuncsOffset;
+        best.insertCb = funcs[1];
+        best.removeCb = funcs[2];
+      }
+    }
+  }
+  close(fd);
+  oe_elf_close(&elf);
+  if (bestScore < 0) return false;
+  *out = best;
+  return true;
+}
 constexpr int kHandlerTermGraceTicks = 1;   /* 1 x 20 ms */
 constexpr int kHandlerTermStepMs = 20;
 
@@ -112,6 +191,161 @@ pid_t findEntunePeripheralPid() {
   return found;
 }
 
+static int compatCountSlotCb(void *ctx, uint32_t, const char *) {
+  ++*(int *)ctx;
+  return 0;
+}
+
+static int findVehiclePidForProbe() {
+  FILE *f = popen("pidin ar 2>/dev/null", "r");
+  if (!f) return -1;
+  char line[256];
+  int pid = -1;
+  while (fgets(line, sizeof(line), f) != nullptr) {
+    if (strstr(line, "vehicle.exe") != nullptr) {
+      unsigned p = 0;
+      if (sscanf(line, "%u", &p) == 1) {
+        pid = (int)p;
+        break;
+      }
+    }
+  }
+  pclose(f);
+  return pid;
+}
+
+static std::string buildCompatManifest() {
+  std::string out;
+  auto add = [&](const char *k, const char *v) {
+    char buf[512];
+    snprintf(buf, sizeof(buf), "%s=%s\n", k, v ? v : "");
+    out += buf;
+  };
+  auto addf = [&](const char *k, long long v) {
+    char buf[512];
+    snprintf(buf, sizeof(buf), "%s=%lld\n", k, v);
+    out += buf;
+  };
+
+  out += "version=1\n";
+  char state[256] = {0};
+  if (oe_state_dir(state, sizeof(state), 0) == 0) add("state_dir", state);
+
+  struct oe_system_info si;
+  if (oe_read_system_info(&si) == 0) {
+    add("identity", si.identity);
+    add("model", si.model);
+    add("platform", si.platform);
+    add("main_fw", si.main_fw);
+    add("j5_fw", si.j5_fw);
+    add("nav_fw", si.nav_fw);
+    add("os_release", si.os_release);
+  }
+
+  {
+    struct oe_elf_file elf;
+    char err[128] = {0};
+    if (oe_elf_open("/fs/sd0/libacua.so", &elf, err, sizeof(err)) == 0) {
+      uint32_t nsym = 0, getpno = 0;
+      int slots = 0;
+      oe_elf_symbol_count(&elf, &nsym);
+      oe_elf_walk_jump_slots(&elf, compatCountSlotCb, &slots);
+      add("libacua_elf", "ok");
+      addf("libacua_symbols", (long long)nsym);
+      addf("libacua_jump_slots", (long long)slots);
+      add("libacua_getpno",
+          oe_elf_find_symbol_value(&elf, "_sys_GetPno", &getpno) == 0 ? "yes"
+                                                                     : "no");
+      oe_elf_close(&elf);
+    } else {
+      add("libacua_elf", "unreadable");
+    }
+  }
+
+  {
+    OeAudioDevice p{}, c{};
+    char why[80] = {0};
+    if (oe_audio_discover_playback(&p, why, sizeof(why)) == 0) {
+      add("audio_playback", "ok");
+      addf("audio_playback_card", p.card);
+      addf("audio_playback_dev", p.dev);
+      add("audio_playback_source", p.source);
+    } else {
+      add("audio_playback", "unavailable");
+    }
+    why[0] = 0;
+    if (oe_audio_discover_capture(&c, why, sizeof(why)) == 0) {
+      add("audio_capture", "ok");
+      addf("audio_capture_card", c.card);
+      addf("audio_capture_dev", c.dev);
+    } else {
+      add("audio_capture", "unavailable");
+    }
+  }
+
+  {
+    int vpid = findVehiclePidForProbe();
+    struct oe_acua_reg_layout layout;
+    if (vpid > 0 && oe_acua_regs_discover(vpid, &layout) == 0) {
+      char val[32];
+      struct oe_acua_reg_entry entries[OE_ACUA_REG_MAX];
+      int n = oe_acua_regs_read(vpid, &layout, entries, OE_ACUA_REG_MAX);
+      add("acua_reg_table", "discovered");
+      snprintf(val, sizeof(val), "0x%08x", layout.count_addr);
+      add("acua_reg_count_addr", val);
+      snprintf(val, sizeof(val), "0x%08x", layout.base_addr);
+      add("acua_reg_base_addr", val);
+      if (n >= 0) addf("acua_reg_entries", n);
+    } else {
+      add("acua_reg_table", "not_found");
+    }
+  }
+
+  {
+    pid_t ppid = findEntunePeripheralPid();
+    IpodStockLayout layout{};
+    if (ppid > 0 && scanIpodStockLayout(ppid, &layout)) {
+      char val[32];
+      add("peripheral_ipod_layout", "discovered");
+      snprintf(val, sizeof(val), "0x%08x", layout.connPtrAddr);
+      add("peripheral_conn_ptr_addr", val);
+      snprintf(val, sizeof(val), "0x%08x", layout.funcsAddr);
+      add("peripheral_funcs_addr", val);
+    } else {
+      add("peripheral_ipod_layout", "not_found");
+    }
+  }
+
+  {
+    struct oe_ifs_info ifs;
+    char err[160] = {0};
+    if (oe_ifs_inspect("/prog1/secondary.ifs", &ifs, err, sizeof(err)) == 0) {
+      add("ifs_prog1", "valid");
+      add("ifs_prog1_hooked", ifs.hooked ? "yes" : "no");
+    } else {
+      add("ifs_prog1", err[0] ? err : "unreadable");
+    }
+    err[0] = 0;
+    if (oe_ifs_inspect("/prog2/secondary.ifs", &ifs, err, sizeof(err)) == 0) {
+      add("ifs_prog2", "valid");
+      add("ifs_prog2_hooked", ifs.hooked ? "yes" : "no");
+    } else {
+      add("ifs_prog2", err[0] ? err : "unreadable");
+    }
+  }
+  return out;
+}
+
+static void writeCompatManifest() {
+  std::string manifest = buildCompatManifest();
+  if (oe_state_write("compat-manifest.txt", manifest.data(),
+                     manifest.size()) == 0) {
+    vlogf("compat: manifest written to state directory");
+  } else {
+    vlogf("compat: manifest cache write failed (non-fatal)");
+  }
+}
+
 void setEntuneIpodInsertEnabled(bool enabled) {
   pid_t pid = findEntunePeripheralPid();
   if (pid <= 0) {
@@ -121,6 +355,13 @@ void setEntuneIpodInsertEnabled(bool enabled) {
   }
   char path[64];
   snprintf(path, sizeof(path), "/proc/%d/as", (int)pid);
+  IpodStockLayout layout{};
+  if (!scanIpodStockLayout(pid, &layout)) {
+    logf("usb: stock USB callback table not found by runtime scan "
+         "(peripheral pid %d); leaving stock behavior untouched",
+         (int)pid);
+    return;
+  }
   int fd = open(path, O_RDWR);
   if (fd < 0) {
     logf("usb: cannot open %s to %s stock iPod insert callback: %s", path,
@@ -128,43 +369,23 @@ void setEntuneIpodInsertEnabled(bool enabled) {
     return;
   }
 
-  const IpodStockLayout *layout = nullptr;
-  off_t funcs_addr = 0;
   uint32_t funcs[4] = {0};
-  for (const IpodStockLayout &cand : kIpodStockLayouts) {
-    uint32_t conn = 0;
-    uint32_t probe[4] = {0};
-    if (lseek(fd, (off_t)cand.connPtrAddr, SEEK_SET) == (off_t)-1 ||
-        read(fd, &conn, sizeof(conn)) != (ssize_t)sizeof(conn) || conn == 0) {
-      continue;
-    }
-    const off_t cand_funcs = (off_t)conn + (off_t)kIpodStockFuncsOffset;
-    if (lseek(fd, cand_funcs, SEEK_SET) == (off_t)-1 ||
-        read(fd, probe, sizeof(probe)) != (ssize_t)sizeof(probe)) {
-      continue;
-    }
-    if (probe[0] != 3 || probe[2] != cand.removeCb || probe[3] != 0 ||
-        (probe[1] != cand.insertCb && probe[1] != 0)) {
-      continue;
-    }
-    layout = &cand;
-    funcs_addr = cand_funcs;
-    memcpy(funcs, probe, sizeof(funcs));
-    break;
-  }
-  if (layout == nullptr) {
-    logf("usb: stock USB callback table not found (peripheral pid %d); not changing",
+  if (!processRead(fd, layout.funcsAddr, funcs, sizeof(funcs)) ||
+      funcs[0] != 3 || funcs[2] != layout.removeCb || funcs[3] != 0 ||
+      (funcs[1] != layout.insertCb && funcs[1] != 0)) {
+    logf("usb: stock USB callback table changed during probe "
+         "(peripheral pid %d); not changing",
          (int)pid);
     close(fd);
     return;
   }
 
-  uint32_t desired = enabled ? layout->insertCb : 0;
+  uint32_t desired = enabled ? layout.insertCb : 0;
   if (funcs[1] == desired) {
     close(fd);
     return;
   }
-  const off_t insert_addr = funcs_addr + 4;
+  const off_t insert_addr = (off_t)layout.funcsAddr + 4;
   bool ok = false;
   if (lseek(fd, insert_addr, SEEK_SET) != (off_t)-1 &&
       write(fd, &desired, sizeof(desired)) == (ssize_t)sizeof(desired)) {
@@ -177,8 +398,8 @@ void setEntuneIpodInsertEnabled(bool enabled) {
   }
   close(fd);
   if (ok) {
-    vlogf("usb: %s stock iPod insert callback (peripheral pid %d, layout %08x)",
-         enabled ? "enabled" : "disabled", (int)pid, layout->connPtrAddr);
+    vlogf("usb: %s stock iPod insert callback (peripheral pid %d, scan %08x)",
+         enabled ? "enabled" : "disabled", (int)pid, layout.connPtrAddr);
   } else {
     logf("usb: failed to %s stock iPod insert callback (peripheral pid %d): %s",
          enabled ? "enable" : "disable", (int)pid, strerror(errno));
@@ -2043,6 +2264,13 @@ Server *g_server = nullptr;
 
 int main(int argc, char **argv) {
   openentune_log_init(0);
+  bool compatProbe = argc > 1 && strcmp(argv[1], "--compat-probe") == 0;
+  if (compatProbe) {
+    std::string manifest = buildCompatManifest();
+    fputs(manifest.c_str(), stdout);
+    fflush(stdout);
+    return 0;
+  }
   signal(SIGINT, onSignal);
   signal(SIGTERM, onSignal);
   signal(SIGPIPE, SIG_IGN);
@@ -2060,6 +2288,7 @@ int main(int argc, char **argv) {
     return 1;
   }
   findEntunePeripheralPid();
+  writeCompatManifest();
   server.run();
   logi("platform daemon shutting down");
   server.shutdown();

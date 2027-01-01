@@ -454,18 +454,19 @@ void SelectorOverlay::drawInfoIdentity() {
   int idx = bufferIndex_;
   uint32_t *dst = (uint32_t *)pointers_[idx];
   int stridePx = strides_[idx] / 4;
-  char lines[10][256];
+  char lines[11][256];
 
-  snprintf(lines[0], sizeof(lines[0]), "DIST: %s", info_.dist);
-  snprintf(lines[1], sizeof(lines[1]), "PART: %s", info_.part);
-  snprintf(lines[2], sizeof(lines[2]), "MODEL: %s", info_.model);
-  snprintf(lines[3], sizeof(lines[3]), "PLATFORM: %s", info_.platform);
-  snprintf(lines[4], sizeof(lines[4]), "VEHICLE: %s", info_.vehicle);
-  snprintf(lines[5], sizeof(lines[5]), "SERIAL: %s", info_.serial);
-  snprintf(lines[6], sizeof(lines[6]), "MAIN FW: %s", info_.main_fw);
-  snprintf(lines[7], sizeof(lines[7]), "J5 FW: %s", info_.j5_fw);
-  snprintf(lines[8], sizeof(lines[8]), "NAV FW: %s", info_.nav_fw);
-  snprintf(lines[9], sizeof(lines[9]), "OS: %s %s %s", info_.os_sys,
+  snprintf(lines[0], sizeof(lines[0]), "IDENTITY: %s", info_.identity);
+  snprintf(lines[1], sizeof(lines[1]), "DIST: %s", info_.dist);
+  snprintf(lines[2], sizeof(lines[2]), "PART: %s", info_.part);
+  snprintf(lines[3], sizeof(lines[3]), "MODEL: %s", info_.model);
+  snprintf(lines[4], sizeof(lines[4]), "PLATFORM: %s", info_.platform);
+  snprintf(lines[5], sizeof(lines[5]), "VEHICLE: %s", info_.vehicle);
+  snprintf(lines[6], sizeof(lines[6]), "SERIAL: %s", info_.serial);
+  snprintf(lines[7], sizeof(lines[7]), "MAIN FW: %s", info_.main_fw);
+  snprintf(lines[8], sizeof(lines[8]), "J5 FW: %s", info_.j5_fw);
+  snprintf(lines[9], sizeof(lines[9]), "NAV FW: %s", info_.nav_fw);
+  snprintf(lines[10], sizeof(lines[10]), "OS: %s %s %s", info_.os_sys,
            info_.os_release, info_.os_version);
 
   fillRect(dst, stridePx, 0, 0, kWidth, kHeight, bgra(10, 14, 20));
@@ -474,7 +475,7 @@ void SelectorOverlay::drawInfoIdentity() {
   drawText(36, 58, "UNIT IDENTITY AND FIRMWARE", 2, bgra(190, 220, 240));
 
   int y = 102;
-  for (int i = 0; i < 10; ++i) {
+  for (int i = 0; i < 11; ++i) {
     drawTextClipped(36, y, 2, 728, lines[i], bgra(232, 240, 250));
     y += 25;
   }

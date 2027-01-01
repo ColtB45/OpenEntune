@@ -21,28 +21,30 @@ backup-camera app remains a placeholder only.
 
 ## First release
 
-**v0.1.5** is the current Entune 2.0 pre-release.  For end users:
+**v0.1.6** is the current Entune 2.0 pre-release.  For end users:
 
 - [Installation guide](docs/install.md)
-- [v0.1.5 release notes](docs/release-notes-v0.1.5.md)
+- [v0.1.6 release notes](docs/release-notes-v0.1.6.md)
 - [Entune 2.0 DRA74x model ID list](docs/entune-2.0-models.md)
 
-The v0.1.5 pre-release provides two USB artifacts:
+The v0.1.6 pre-release provides two USB artifacts:
 
-- [`openentune-entune-2.0-usb-v0.1.5.img.bmap.zip`](https://github.com/ColtB45/OpenEntune/releases/download/v0.1.5/openentune-entune-2.0-usb-v0.1.5.img.bmap.zip)
+- [`openentune-entune-2.0-usb-v0.1.6.img.bmap.zip`](https://github.com/ColtB45/OpenEntune/releases/download/v0.1.6/openentune-entune-2.0-usb-v0.1.6.img.bmap.zip)
   — balenaEtcher extended image with `.meta/image.bmap` and `.meta/manifest.json`
-- [`openentune-entune-2.0-usb-v0.1.5.files.tar.gz`](https://github.com/ColtB45/OpenEntune/releases/download/v0.1.5/openentune-entune-2.0-usb-v0.1.5.files.tar.gz)
+- [`openentune-entune-2.0-usb-v0.1.6.files.tar.gz`](https://github.com/ColtB45/OpenEntune/releases/download/v0.1.6/openentune-entune-2.0-usb-v0.1.6.files.tar.gz)
   — manual FAT32 copy alternative
 
 Download the `.img.bmap.zip`, then in balenaEtcher choose **Flash from file**
 and select it.  Do not use **Flash from URL**, because it does not use the bmap
-sparse mode.  The v0.1.4, v0.1.3, v0.1.2 and v0.1.1 releases and tags remain
-for source/history, but their USB image assets have been withdrawn; v0.1.5
-supersedes them and includes the required root-level `boot.sh`, firmware 0167
-fixes, input/HOME handoff fixes, the projection-window visibility latency fix,
-the prog1 install free-space recovery flow, the boot-slot QSPI
-commit/USB-logging fix, and the newer-iPhone CarPlay NCM link fixes.  The
-historical v0.1.0 tag remains available for source history.
+sparse mode.  The v0.1.5, v0.1.4, v0.1.3, v0.1.2 and v0.1.1 releases and tags
+remain for source/history, but their USB image assets have been withdrawn;
+v0.1.6 supersedes them and adds firmware-agnostic runtime compatibility
+(verified on 0146 and 0167), the touch restore fix after USB menu exit, the
+System Info identity version string, continuous eMMC backup progress and
+elapsed-time display, and the stock-boot SSH helper fix, on top of the
+CarPlay NCM, input/HOME handoff, install recovery, boot-slot, and USB logging
+fixes from prior releases.  The historical v0.1.0 tag remains available for
+source history.
 No manual FAT32 formatting, extraction, or file copying is needed when using
 the image.  Source tags and build instructions remain in
 [docs/building.md](docs/building.md).

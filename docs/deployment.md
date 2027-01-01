@@ -455,11 +455,13 @@ This resets matching accessory USB devices and returns; see
   the `openentuned`/`aa-app` log for takeover/restore and pno errors; run
   `touch_diag --restore`; verify no stale `0x7f03` entries were poisoned by
   key use (use `0x7f02` for keys, `0x7f03` for projection touch).
-* No audio: default AA playback must be card 1/dev 1; check log for
-  `AA_AUDIO_DEVICE` overrides and ALSA open errors.  Card 0/dev 1 is RX-only
+* No audio: check the log for the discovered playback endpoint
+  (`discovered playback ...`), `AA_AUDIO_DEVICE` overrides and ALSA open errors;
+  on the verified target it should be card 1/dev 1.  Card 0/dev 1 is RX-only
   mic/reference and cannot clock playback.
 * No microphone: default is Sound.exe VoiceIn/ECNR on the ACUA pno; fallback
-  is ALSA `pcmC0D0c` (card 0/dev 0).  Check `AA_MIC_*` overrides and whether
+  is the discovered ALSA capture node (card 0/dev 0 on the verified target).
+  Check `AA_MIC_*` overrides and whether
   the Sound service is available.
 * No video: check H.264 packets/log, Screen stub linkage (`libscreen.so.1` is
   provided by the target at runtime), and whether `/map/video.h264` capture

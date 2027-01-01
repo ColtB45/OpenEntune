@@ -81,7 +81,8 @@ fi
 [ -s "$HOST_KEY" ] || /tmp/dropbearkey -t ed25519 -f "$HOST_KEY"
 
 # 6. Preserve PATH
-if [ ! -f /tmp/root/.profile ]; then
+mkdir -p /tmp/root 2>/dev/null
+if [ -d /tmp/root ] && [ ! -f /tmp/root/.profile ]; then
     if [ -f /map/ssh/.profile ]; then
         ln -sf /map/ssh/.profile /tmp/root/.profile
     else
@@ -90,10 +91,13 @@ if [ ! -f /tmp/root/.profile ]; then
         else
             PFILE=/tmp/root/.profile
         fi
-        cat << 'EOF' > "$PFILE"
+        if [ -d "${PFILE%/*}" ]; then
+            cat << 'EOF' > "$PFILE"
 export PATH=":/tmp:/proc/boot:/bin:/usr/bin:/usr/sbin:/sbin:/fs/sd0:/fs/sd0/cmd:/:/opt/bin"
 EOF
-        if [ "$PFILE" != "/tmp/root/.profile" ]; then
+        fi
+        if [ "$PFILE" != "/tmp/root/.profile" ] &&
+           [ -f "$PFILE" ] && [ -d /tmp/root ]; then
             ln -sf "$PFILE" /tmp/root/.profile
         fi
     fi

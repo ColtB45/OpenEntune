@@ -11,9 +11,11 @@ untested with OpenEntune, and other Entune generations are unsupported.
 | :--- | :--- |
 | `target.env` | Target identity, architecture flags, payload/staging paths, SSH/UART constants, active/fallback IFS paths. |
 | `include/screen/screen.h` | QNX Screen shim header (the QNX 6.5 sysroot has none). |
-| `acua/acua_gotfix.c`, `.h`, `acua_gotfix_table.c` | `libacua.so` GOT repair (1485 R_ARM_JUMP_SLOT entries; two unused libgcc frame-registration slots remain unresolved and are logged as expected). Regenerate the table with `scripts/gen-acua-gotfix.py <libacua.so>` if needed; `libacua.so` is not redistributed. |
+| `acua/acua_gotfix.c`, `.h` | Runtime `libacua.so` ELF/GOT repair: parses PT_DYNAMIC, computes the load bias from exported symbols, and patches all `R_ARM_JUMP_SLOT` entries dynamically. No per-firmware generated table or fixed symbol offset. |
+| `acua/acua_regs.c`, `.h` | Discovers `vehicle.exe`'s listener table by scanning its writable LOAD segment; no fixed table address/stride assumptions. |
+| `compat/oe_elf.c`, `.h` | Minimal ELF32 parser shared by GOT repair, runtime scanners, and boot/tool probing. |
+| `compat/oe_state.c`, `.h` | Shared state-directory resolver: `OPENENTUNE_STATE_DIR`, existing p6 payload dir, `/map/openentune`, or `/tmp/openentune` fallback for USB-only/stock runs. |
 | `dropbear/localoptions.h`, `qnx_compat.c` | QNX 6.5 Dropbear configuration and compatibility functions. |
-| `patches/start.sh-persistent-hook.patch` | Stock IFS `start.sh` patch installing the `/fs/sd0/p6/openentune/boot.sh` hook; applied by `scripts/build-ifs.sh`. |
 | `patches/usblauncher.lua-android-auto.patch` | Optional stock `usblauncher.lua` ignore rules for Android Auto USB IDs. |
 | `payload/boot.sh` | Starts/seeds the QNX random source, then starts SSH and `openentuned` from `/fs/sd0/p6/openentune` or `/map`.  Logs default to stdout/stderr at warning/error threshold (`OPENENTUNE_LOG_LEVEL=info|verbose`, `OPENENTUNE_LOG_FILE` opt in). |
 | `payload/start_ssh.sh` | Brings up ASIX Ethernet at `10.1.1.47`, sets up `/dev/urandom` (waiting until readable), host key, and starts Dropbear in passwordless root mode (`-B`).  No `authorized_keys` file is used.  Prefers files next to the script (for a self-contained `/fs/U0/ssh` payload) before the persistent paths. |
@@ -29,9 +31,9 @@ untested with OpenEntune, and other Entune generations are unsupported.
 | `maintenance_log.c`, `maintenance_log.h` | Shared backup-folder resolution/creation and append-only `logs/maintenance.log` writer. |
 | `slot_maintenance.c`, `slot_maintenance.h` | Background slot-image backup and verified passive-slot restore worker used by `entune-bootslot`. |
 | `oe_sha256.c`, `oe_sha256.h` | Shared SHA-256 file hashing for slot-image comparison and install/update logs. |
-| `ifs_image.c`, `ifs_image.h` | Read-only QNX IFS directory walker and generic hook-image patcher (uncompressed images only; comment trimming, slot padding, checksum recompute). |
+| `ifs_image.c`, `ifs_image.h` | Read-only QNX IFS directory walker and fail-closed generic hook-image patcher: locates `start.sh`, finds a safe anchor (`GenericTool` boundary or `cd /fs/sd0`), inserts an idempotent managed block, verifies size/checksum, and refuses unsupported or ambiguous images without writing. |
 | `install_payload.c`, `install_payload.h` | Atomic p6 payload install/update with required-file validation, optional-file handling, CarPlay/config/key preservation and staged directory swap. |
-| `platform/` | `openentuned` platform daemon: ACUA input, focus/selector (including two-page System Info, Boot Slot manager, Reboot Unit), Screen/libavc video, ALSA/mic, USB arbiter (launches `aa-app`/`cp-app`), IPC server. |
+| `platform/` | `openentuned` platform daemon: ACUA input, runtime capability manifest (`--compat-probe`), focus/selector (including two-page System Info, Boot Slot manager, Reboot Unit), Screen/libavc video, runtime-selected ALSA/mic, USB arbiter with runtime `peripheral.exe` scanner (launches `aa-app`/`cp-app`), IPC server. |
 
 See [docs/entune-2.0.md](../../docs/entune-2.0.md) for verified display,
 ACUA input, audio, microphone, USB/SDP, and focus-switching behavior, and

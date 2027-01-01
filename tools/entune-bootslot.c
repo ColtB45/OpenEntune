@@ -12,7 +12,7 @@
  *
  * libacua.so has no DT_NEEDED entries and its PLT is not relocated when
  * dlopen()ed on QNX 6.5, so open it the same way OpenEntune's microphone/touch
- * code does and repair its GOT with the generated table.
+ * code does and repair its GOT by parsing the ELF dynamic tables at runtime.
  */
 #include <dlfcn.h>
 #include <errno.h>
@@ -41,8 +41,6 @@
 
 #define SIDE_PROG1 0xaau
 #define SIDE_PROG2 0x55u
-
-#define OFF_SYS_GET_PNO 0x6a584u
 
 #define LOADJUDGE_PAGE 0x9fe1d000ull
 #define LOADJUDGE_OFF 0xec4u
@@ -135,8 +133,7 @@ static int boot_ops_open(struct boot_ops *ops)
 {
     void *cpp;
     void *acua;
-    unsigned base;
-    void *sym;
+    unsigned base = 0;
     fn_setup_mm21 setup_mm21;
     int rc;
     int saved_stdout = -1;
@@ -161,20 +158,7 @@ static int boot_ops_open(struct boot_ops *ops)
         return -1;
     }
 
-    sym = dlsym(acua, "_sys_GetPno");
-    if (!sym) {
-        fprintf(stderr, "entune-bootslot: libacua missing _sys_GetPno\n");
-        return -1;
-    }
-    base = (unsigned)(uintptr_t)sym - OFF_SYS_GET_PNO;
-    g_libacua_base = base;
-    DBG("libacua handle=%p _sys_GetPno=%p base=0x%08x\n", acua, sym, base);
-    if (!base) {
-        fprintf(stderr, "entune-bootslot: could not determine libacua base\n");
-        return -1;
-    }
-
-    /* Keep acua_gotfix_apply()'s diagnostic off stdout for script callers. */
+    /* Keep gotfix diagnostics off stdout for script callers. */
     if (!dbg_enabled) {
         fflush(stdout);
         saved_stdout = dup(STDOUT_FILENO);
@@ -183,8 +167,8 @@ static int boot_ops_open(struct boot_ops *ops)
             dup2(nullfd, STDOUT_FILENO);
     }
 
-    DBG("repairing libacua GOT\n");
-    patched = acua_gotfix_apply(acua, base);
+    DBG("repairing libacua GOT via runtime ELF discovery\n");
+    patched = acua_gotfix_open(acua, LIBACUA_PATH, &base);
 
     fflush(stdout);
     if (saved_stdout >= 0) {
@@ -194,7 +178,9 @@ static int boot_ops_open(struct boot_ops *ops)
     if (nullfd >= 0)
         close(nullfd);
 
-    DBG("gotfix patched=%d\n", patched);
+    g_libacua_base = base;
+    DBG("libacua handle=%p base=0x%08x gotfix patched=%d\n", acua, base,
+        patched);
     if (patched < 0) {
         fprintf(stderr, "entune-bootslot: libacua GOT repair failed\n");
         return -1;
@@ -422,6 +408,13 @@ static int write_boot_record(const struct boot_ops *ops, unsigned char *buf)
     int rc;
     unsigned char verify[BOOT_DATA_SIZE];
 
+    /* Fail closed: never queue a boot record with an unknown side value. */
+    if (buf[OFF_BOOT_SIDE] != SIDE_PROG1 && buf[OFF_BOOT_SIDE] != SIDE_PROG2) {
+        fprintf(stderr,
+                "entune-bootslot: refusing to write invalid next side 0x%02x\n",
+                buf[OFF_BOOT_SIDE]);
+        return -1;
+    }
     memset(&before, 0, sizeof(before));
     qspi = (const unsigned char *)mmap_device_memory(
         0, QSPI_SCAN_LEN, PROT_READ | PROT_WRITE | PROT_NOCACHE, 0,

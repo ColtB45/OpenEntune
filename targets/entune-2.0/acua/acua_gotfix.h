@@ -1,28 +1,26 @@
-/* acua_gotfix: repair libacua.so's PLT after a dlopen().
+/* acua_gotfix: repair a dlopen()ed QNX ELF library's PLT at runtime.
  *
  * libacua.so has no section headers.  When it is dlopen()ed the QNX 6.5
  * loader leaves every R_ARM_JUMP_SLOT entry pointing at the resolver
- * trampoline, so the first call through any PLT stub jumps to address 0
- * and the process dies with "Memory fault".  (Loaded as a DT_NEEDED
- * dependency at process start the same library works, which is why
- * kingdom.exe and vehicle.exe are fine.)
- *
- * acua_gotfix_apply() walks the generated relocation table, resolves each
- * symbol through dlsym() and writes the real address into the GOT slot.
+ * trampoline.  We parse the ELF dynamic tables from the library file,
+ * determine its load bias from exported symbols (no fixed file offsets),
+ * resolve every JUMP_SLOT symbol through dlsym(), and write the real address
+ * into the GOT slot.  This works for any libacua build without a generated
+ * per-firmware relocation table.
  */
 #ifndef ACUA_GOTFIX_H
 #define ACUA_GOTFIX_H
 
-typedef struct {
-    unsigned    got;    /* vaddr of the GOT slot, relative to load base */
-    const char *name;   /* dynamic symbol name */
-} acua_got_slot;
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-extern const acua_got_slot acua_got_slots[];
-extern const unsigned      acua_got_slot_count;
+/* handle: result of dlopen(path).  base_out: computed ELF load bias (may be
+ * NULL).  Returns number of patched slots (>=0) or -1 on failure. */
+int acua_gotfix_open(void *handle, const char *path, unsigned *base_out);
 
-/* handle: result of dlopen("libacua.so"), base: its load address.
- * Returns the number of slots patched, or -1 on bad arguments. */
-int acua_gotfix_apply(void *handle, unsigned base);
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* ACUA_GOTFIX_H */

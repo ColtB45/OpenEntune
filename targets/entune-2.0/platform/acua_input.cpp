@@ -18,6 +18,7 @@
 
 extern "C" {
 #include "acua_gotfix.h"
+#include "acua_regs.h"
 }
 
 namespace openentune {
@@ -35,27 +36,12 @@ constexpr unsigned kAcuaCmdKey = 0x80000041u;
 constexpr unsigned short kAcuaMsgTouch = 0x210;
 constexpr unsigned short kAcuaRcvSize = 0x410;
 constexpr unsigned short kAcuaPno = 0x7f03;
-constexpr unsigned kAcuaRegCount = 0x14a7a4u;
-constexpr unsigned kAcuaRegBase = 0x14a7a8u;
-constexpr int kAcuaRegStride = 0x18;
-constexpr int kAcuaRegMax = 30;
-constexpr unsigned kAcuaOffGetPno = 0x6a584u;
+constexpr int kAcuaRegMax = OE_ACUA_REG_MAX;
 constexpr const char *kAcuaSnapPath = "/tmp/touch_regs.bak";
 
-struct AcuaRegEntry {
-  unsigned group;
-  unsigned short pno;
-  unsigned short interval;
-  unsigned short hres;
-  unsigned short vres;
-  unsigned char flag;
-  unsigned char op;
-  unsigned char dispatch;
-  unsigned char removed;
-};
+using AcuaRegEntry = oe_acua_reg_entry;
 
 sigjmp_buf g_acuaJmp;
-unsigned g_acuaGotfixBase = 0;
 std::mutex g_vehiclePidMutex;
 int g_vehiclePid = 0;
 volatile sig_atomic_t g_acuaGuard = 0;
@@ -90,97 +76,18 @@ void acuaFaultHandler(int sig, siginfo_t *, void *) {
 }
 
 /* vehicle.exe listener-table helpers shared by the touch and key threads.
- * The table lives in vehicle.exe's address space; /proc/<pid>/as gives us
- * read-only access without touching its ACUA transport. */
-int acuaAsOpen(int pid) {
-  char path[64];
-  snprintf(path, sizeof(path), "/proc/%d/as", pid);
-  return open(path, O_RDONLY);
-}
-
-bool acuaAsRead(int fd, unsigned addr, void *buf, int len) {
-  unsigned char *p = static_cast<unsigned char *>(buf);
-  int got = 0;
-  if (lseek(fd, (off_t)addr, SEEK_SET) == (off_t)-1) {
-    return false;
-  }
-  while (got < len) {
-    int n = (int)read(fd, p + got, (size_t)(len - got));
-    if (n <= 0) {
-      return false;
-    }
-    got += n;
-  }
-  return true;
-}
-
+ * The table layout is discovered at runtime from vehicle.exe's ELF image. */
 int acuaReadRegs(int pid, AcuaRegEntry *out, int max) {
-  unsigned char b[kAcuaRegMax * kAcuaRegStride];
-  unsigned char c[4];
-  unsigned cnt;
-  int fd, i, n;
-
-  fd = acuaAsOpen(pid);
-  if (fd < 0) {
-    return -1;
-  }
-  if (!acuaAsRead(fd, kAcuaRegCount, c, 4)) {
-    close(fd);
-    return -1;
-  }
-  memcpy(&cnt, c, 4);
-  if (cnt > (unsigned)kAcuaRegMax) {
-    cnt = (unsigned)kAcuaRegMax;
-  }
-  if (cnt > (unsigned)max) {
-    cnt = (unsigned)max;
-  }
-  n = (int)cnt * kAcuaRegStride;
-  if (n && !acuaAsRead(fd, kAcuaRegBase, b, n)) {
-    close(fd);
-    return -1;
-  }
-  close(fd);
-
-  for (i = 0; i < (int)cnt; ++i) {
-    const unsigned char *p = b + i * kAcuaRegStride;
-    memcpy(&out[i].group, p, 4);
-    memcpy(&out[i].pno, p + 4, 2);
-    out[i].flag = p[6];
-    out[i].op = p[7];
-    memcpy(&out[i].interval, p + 8, 2);
-    memcpy(&out[i].hres, p + 10, 2);
-    memcpy(&out[i].vres, p + 12, 2);
-    out[i].dispatch = p[0x10];
-    out[i].removed = 0;
-  }
-  return (int)cnt;
+  return oe_acua_regs_read_auto(pid, out, max, nullptr);
 }
 
 bool acuaPidLooksLikeVehicle(int pid) {
-  int fd = acuaAsOpen(pid);
-  if (fd < 0) {
-    return false;
-  }
-  unsigned char c[4];
-  unsigned char b[8];
-  bool ok = false;
-  if (acuaAsRead(fd, kAcuaRegCount, c, 4)) {
-    unsigned cnt;
-    memcpy(&cnt, c, 4);
-    if (cnt > 0 && cnt <= (unsigned)kAcuaRegMax &&
-        acuaAsRead(fd, kAcuaRegBase, b, 8)) {
-      unsigned group;
-      unsigned short pno;
-      memcpy(&group, b, 4);
-      memcpy(&pno, b + 4, 2);
-      ok = (group == kAcuaCmdTouch || group == kAcuaCmdKey ||
-            group == 0x80000042u) &&
-           pno != 0;
-    }
-  }
-  close(fd);
-  return ok;
+  AcuaRegEntry e[4];
+  int n = oe_acua_regs_read_auto(pid, e, 4, nullptr);
+  if (n <= 0) return false;
+  return (e[0].group == kAcuaCmdTouch || e[0].group == kAcuaCmdKey ||
+          e[0].group == 0x80000042u) &&
+         e[0].pno != 0;
 }
 
 bool acuaRegsLookLikeVehicle(int pid) {
@@ -212,22 +119,7 @@ int acuaFindVehiclePid() {
     g_vehiclePid = 0;
   }
 
-  DIR *d = opendir("/proc");
-  if (d) {
-    struct dirent *de;
-    while ((de = readdir(d)) != nullptr) {
-      int p = atoi(de->d_name);
-      if (p <= 0) {
-        continue;
-      }
-      if (acuaPidLooksLikeVehicle(p)) {
-        pid = p;
-        break;
-      }
-    }
-    closedir(d);
-  }
-  if (pid <= 0) {
+  {
     FILE *f = popen("pidin ar 2>/dev/null", "r");
     if (f) {
       char line[256];
@@ -238,6 +130,24 @@ int acuaFindVehiclePid() {
         }
       }
       pclose(f);
+    }
+  }
+  if (pid <= 0 || !acuaRegsLookLikeVehicle(pid)) {
+    pid = 0;
+    DIR *d = opendir("/proc");
+    if (d) {
+      struct dirent *de;
+      while ((de = readdir(d)) != nullptr) {
+        int p = atoi(de->d_name);
+        if (p <= 0) {
+          continue;
+        }
+        if (acuaPidLooksLikeVehicle(p)) {
+          pid = p;
+          break;
+        }
+      }
+      closedir(d);
     }
   }
   if (pid > 0) {
@@ -561,13 +471,9 @@ class AcuaTouchSource
       return;
     }
 
-    base_ = (unsigned)dlsym(H_, "_sys_GetPno") - kAcuaOffGetPno;
-    if (base_ != g_acuaGotfixBase) {
-      if (acua_gotfix_apply(H_, base_) < 0) {
-        logf("touch: GOT repair failed (base 0x%08x)", base_);
-        return;
-      }
-      g_acuaGotfixBase = base_;
+    if (acua_gotfix_open(H_, "/fs/sd0/libacua.so", &base_) < 0) {
+      logf("touch: runtime ELF/GOT repair failed");
+      return;
     }
 
     setup_ = reinterpret_cast<fn_setup>(dlsym(H_, "_sys_SetupMM21API"));
@@ -1086,13 +992,9 @@ class AcuaKeySource {
       return;
     }
 
-    base_ = (unsigned)dlsym(H_, "_sys_GetPno") - kAcuaOffGetPno;
-    if (base_ != g_acuaGotfixBase) {
-      if (acua_gotfix_apply(H_, base_) < 0) {
-        logf("keys: GOT repair failed (base 0x%08x)", base_);
-        return;
-      }
-      g_acuaGotfixBase = base_;
+    if (acua_gotfix_open(H_, "/fs/sd0/libacua.so", &base_) < 0) {
+      logf("keys: runtime ELF/GOT repair failed");
+      return;
     }
 
     setup_ = reinterpret_cast<fn_setup>(dlsym(H_, "_sys_SetupMM21API"));
@@ -1250,13 +1152,12 @@ class AcuaKeySource {
 
 
 
-bool acuaGotfixApply(void *handle, unsigned base) {
-  if (base != g_acuaGotfixBase) {
-    if (acua_gotfix_apply(handle, base) < 0) {
-      return false;
-    }
-    g_acuaGotfixBase = base;
+bool acuaGotfixApply(void *handle, const char *path, unsigned *base_out) {
+  unsigned base = 0;
+  if (acua_gotfix_open(handle, path, &base) < 0) {
+    return false;
   }
+  if (base_out) *base_out = base;
   return true;
 }
 

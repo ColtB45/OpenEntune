@@ -25,16 +25,11 @@ fi
 
 STOCK_IFS=${1:-${STOCK_IFS:-$OPENENTUNE_ROOT/fw/secondary.ifs}}
 OUT_IFS=${2:-${OUT_IFS:-$OPENENTUNE_BUILD/secondary.ifs.hook}}
-PATCHFILE=${IFS_PATCH:-$ROOT/targets/entune-2.0/patches/start.sh-persistent-hook.patch}
 IFSDUMP=${IFSDUMP:-ifsdump}
 
 if [ ! -f "$STOCK_IFS" ]; then
     echo "ERROR: stock IFS not found: $STOCK_IFS" >&2
     echo "       Extract /prog2/secondary.ifs from the unit or set STOCK_IFS." >&2
-    exit 1
-fi
-if [ ! -f "$PATCHFILE" ]; then
-    echo "ERROR: patch not found: $PATCHFILE" >&2
     exit 1
 fi
 
@@ -63,47 +58,105 @@ TMP=${TMPDIR:-/tmp/opencode}
 WORK=$(mktemp -d "$TMP/openentune-ifs.XXXXXX" 2>/dev/null || mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 
-python3 - "$STOCK_IFS" "$WORK/start.sh" "$START_OFFSET" "$START_SIZE" <<'PY'
-import sys
-img, out, off, size = sys.argv[1], sys.argv[2], int(sys.argv[3], 0), int(sys.argv[4], 0)
-data = open(img, "rb").read()[off:off + size]
-open(out, "wb").write(data)
-PY
-
-echo "==> applying persistent boot hook patch"
-(cd "$WORK" && patch -s start.sh < "$PATCHFILE")
-
-HATCHED_SIZE=$(wc -c < "$WORK/start.sh" | tr -d ' ')
-if [ "$HATCHED_SIZE" -gt "$((START_SIZE))" ]; then
-    echo "ERROR: patched start.sh is larger than the IFS slot ($HATCHED_SIZE > $((START_SIZE)))" >&2
-    exit 1
-fi
-
-cp "$STOCK_IFS" "$OUT_IFS"
-chmod u+w "$OUT_IFS"
-
-python3 - "$OUT_IFS" "$WORK/start.sh" "$START_OFFSET" "$START_SIZE" <<'PY'
+echo "==> planning generic persistent boot hook"
+python3 - "$STOCK_IFS" "$OUT_IFS" "$START_OFFSET" "$START_SIZE" <<'PY'
 import struct
 import sys
 
-img_path, sh_path, off, size = sys.argv[1], sys.argv[2], int(sys.argv[3], 0), int(sys.argv[4], 0)
+img_path, out_path, off, size = (sys.argv[1], sys.argv[2],
+                                 int(sys.argv[3], 0), int(sys.argv[4], 0))
 img = bytearray(open(img_path, "rb").read())
-sh = open(sh_path, "rb").read()
-if len(sh) > size:
-    raise SystemExit("patched start.sh too large")
-sh = sh + b"\n" * (size - len(sh))
-img[off:off + size] = sh
+if off < 0 or size <= 0 or off + size > len(img):
+    raise SystemExit("ERROR: invalid start.sh range in IFS")
+
+sh = bytes(img[off:off + size])
+hook_marker = b"/fs/sd0/p6/openentune/boot.sh"
+if hook_marker in sh:
+    raise SystemExit("ERROR: source IFS is already hooked")
+
+block = (b"# OpenEntune persistent hook (managed block)\n"
+         b"if test -f /fs/sd0/p6/openentune/boot.sh ;then\n"
+         b"\tsh /fs/sd0/p6/openentune/boot.sh &\n"
+         b"fi\n"
+         b"# End OpenEntune persistent hook\n\n")
+
+lines = sh.splitlines(keepends=True)
+anchor = None
+anchor_count = 0
+cd_count = 0
+cd_end = None
+pos = 0
+for line in lines:
+    body = line.rstrip(b"\r\n")
+    top = body.lstrip(b" \t")
+    top_level = len(body) == len(top)
+    if top_level and top.startswith(b"if test -e /fs/U0/HfofshbSnnk.ti"):
+        anchor = pos
+        anchor_count += 1
+    elif top_level and top == b"cd /fs/sd0":
+        cd_count += 1
+        cd_end = pos + len(line)
+    pos += len(line)
+if anchor_count == 1:
+    insert_at = anchor
+elif anchor_count == 0 and cd_count == 1:
+    insert_at = cd_end
+else:
+    raise SystemExit("ERROR: IFS hook anchor not found or not unique (fail-closed)")
+
+patched = sh[:insert_at] + block + sh[insert_at:]
+if len(patched) > size:
+    # Generic compaction: drop full-line comments and blank lines except shebang.
+    out = bytearray()
+    first = True
+    for line in patched.splitlines(keepends=True):
+        stripped = line.lstrip(b" \t")
+        if first and stripped.startswith(b"#!"):
+            out += line
+        elif b"OpenEntune persistent hook" in line:
+            out += line
+        elif stripped.startswith(b"#") or not stripped.strip(b" \t\r\n"):
+            first = False
+            continue
+        else:
+            out += line
+        first = False
+    patched = bytes(out)
+if len(patched) > size:
+    raise SystemExit("ERROR: patched start.sh does not fit original IFS slot "
+                     "(fail-closed)")
+patched += b"\n" * (size - len(patched))
+img[off:off + size] = patched
 
 # The QNX IFS image checksum is stored as the final LE32 word and is the
 # two's complement of the sum of all preceding LE32 words.
 if len(img) < 4 or len(img) % 4:
-    raise SystemExit("unexpected IFS image size")
+    raise SystemExit("ERROR: unexpected IFS image size")
 nwords = len(img) // 4 - 1
 words = struct.unpack_from("<%dI" % nwords, img, 0)
 csum = (-sum(words)) & 0xFFFFFFFF
 struct.pack_into("<I", img, len(img) - 4, csum)
-open(img_path, "wb").write(img)
+open(out_path, "wb").write(img)
 print("checksum 0x%08x" % csum)
+PY
+chmod u+w "$OUT_IFS" 2>/dev/null || true
+
+echo "==> verifying hooked IFS"
+python3 - "$OUT_IFS" "$START_OFFSET" "$START_SIZE" <<'PY'
+import struct
+import sys
+
+path, off, size = sys.argv[1], int(sys.argv[2], 0), int(sys.argv[3], 0)
+img = open(path, "rb").read()
+if len(img) < 4 or len(img) % 4:
+    raise SystemExit("ERROR: unexpected hooked IFS size")
+if b"/fs/sd0/p6/openentune/boot.sh" not in img[off:off + size]:
+    raise SystemExit("ERROR: hook block missing from patched start.sh")
+nwords = len(img) // 4 - 1
+words = struct.unpack_from("<%dI" % nwords, img, 0)
+stored = struct.unpack_from("<I", img, len(img) - 4)[0]
+if ((-sum(words)) & 0xFFFFFFFF) != stored:
+    raise SystemExit("ERROR: IFS checksum verification failed")
 PY
 
 echo "==> $OUT_IFS"

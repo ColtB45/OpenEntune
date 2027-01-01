@@ -28,10 +28,13 @@ int oe_ifs_copy_image(const char *src_path, const char *dst_path,
                       oe_ifs_progress_fn progress, void *ctx,
                       char *err, size_t errsz);
 
-/* Build a hooked image at dst_path from an unhooked compressed-free source.
- * Inserts the p6 boot hook, trims comments/blank lines if needed to fit the
- * original start.sh slot, pads to the original size, and recomputes the IFS
- * checksum.  Verifies the result before returning success. */
+/* Build a hooked image at dst_path from an unhooked uncompressed source.
+ * Generic hooker: locates fs/sd0/start.sh in the IFS directory, finds a safe
+ * top-level insertion point (USB launcher boundary or the stable cd /fs/sd0
+ * line), inserts a marked idempotent block, trims full-line comments/blank
+ * lines only if needed to fit the original start.sh slot, recomputes the IFS
+ * checksum and verifies the result.  Unknown layouts or unsafe anchors fail
+ * closed without modifying the destination. */
 int oe_ifs_build_hooked(const char *src_path, const char *dst_path,
                         oe_ifs_progress_fn progress, void *ctx,
                         char *err, size_t errsz);

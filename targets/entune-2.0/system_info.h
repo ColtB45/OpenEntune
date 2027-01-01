@@ -15,6 +15,7 @@ struct oe_system_info {
   char vehicle[32];
   char serial[32];
   char main_fw[64];
+  char identity[128];
   char j5_fw[64];
   char nav_fw[64];
   char os_sys[32];

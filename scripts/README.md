@@ -30,5 +30,4 @@ with `--gc-sections`) where applicable.
 | `package-usb.sh` | Assemble the stock-unit USB flash-drive tree (`usb-stick/`) with `HfofshbSnnk.ti`, `entune-menu`, backup script, OpenEntune binaries and SSH files. |
 | `make-usb-image.sh` | Build a balenaEtcher extended `.img.zip` (raw MBR/FAT32 USB image plus `.meta/image.bmap` and `.meta/manifest.json`); requires `bmap-tools`, `dosfstools`, and loop-mount privileges. |
 | `make-release.sh` | Build the clean tagged USB tarball and balenaEtcher image and write their combined `SHA256SUMS`. |
-| `build-ifs.sh` | Patch stock `secondary.ifs` with the persistent boot hook and checksum. |
-| `gen-acua-gotfix.py` | Regenerate `acua_gotfix_table.c` from an owned/unit-extracted `libacua.so`. |
+| `build-ifs.sh` | Build a hooked stock `secondary.ifs` with the generic fail-closed persistent boot hooker and checksum verification. |

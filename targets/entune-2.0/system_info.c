@@ -65,6 +65,47 @@ static void set_default(char *dst, size_t dstsz, const char *fallback)
     if (!dst[0]) snprintf(dst, dstsz, "%s", fallback);
 }
 
+static int hex_digit(unsigned char c)
+{
+    if (c >= '0' && c <= '9') return (int)(c - '0');
+    if (c >= 'a' && c <= 'f') return (int)(c - 'a' + 10);
+    if (c >= 'A' && c <= 'F') return (int)(c - 'A' + 10);
+    return -1;
+}
+
+/* 13cymain_version.dat's last field is a firmware code whose final hex byte
+ * is the release number: 01010192 -> 0146, 010101A7 -> 0167. */
+static int release_from_main_fw(const char *fw, unsigned *release)
+{
+    size_t n = strlen(fw);
+    int hi, lo;
+
+    if (n < 2) return -1;
+    hi = hex_digit((unsigned char)fw[n - 2]);
+    lo = hex_digit((unsigned char)fw[n - 1]);
+    if (hi < 0 || lo < 0) return -1;
+    *release = (unsigned)((hi << 4) | lo);
+    return 0;
+}
+
+static void set_identity(struct oe_system_info *out)
+{
+    unsigned release = 0;
+    int have_platform = strcmp(out->platform, "UNKNOWN") != 0;
+    int have_fw = strcmp(out->main_fw, "NOT FOUND") != 0;
+
+    if (have_platform && release_from_main_fw(out->main_fw, &release) == 0) {
+        snprintf(out->identity, sizeof(out->identity), "%s_%04u (%s)",
+                 out->platform, release, out->main_fw);
+    } else if (have_platform) {
+        snprintf(out->identity, sizeof(out->identity), "%s", out->platform);
+    } else if (have_fw) {
+        snprintf(out->identity, sizeof(out->identity), "%s", out->main_fw);
+    } else {
+        snprintf(out->identity, sizeof(out->identity), "UNKNOWN");
+    }
+}
+
 static void read_all_first_field(const char *path, int field_index,
                                  char *out, size_t outsz)
 {
@@ -189,6 +230,7 @@ int oe_read_system_info(struct oe_system_info *out)
     set_default(out->main_fw, sizeof(out->main_fw), "NOT FOUND");
     set_default(out->j5_fw, sizeof(out->j5_fw), "NOT FOUND");
     set_default(out->nav_fw, sizeof(out->nav_fw), "NOT FOUND");
+    set_identity(out);
 
     if (uname(&uts) == 0) {
         snprintf(out->os_sys, sizeof(out->os_sys), "%s", uts.sysname);

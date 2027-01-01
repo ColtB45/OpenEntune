@@ -10,12 +10,15 @@
 #include <unistd.h>
 
 #define HOOK_MARKER "/fs/sd0/p6/openentune/boot.sh"
+#define HOOK_BEGIN "# OpenEntune persistent hook (managed block)"
 #define HOOK_BLOCK                                                             \
-    "# Persistent custom hook: run internal p6 payload if present.\n"         \
+    "# OpenEntune persistent hook (managed block)\n"                         \
     "if test -f /fs/sd0/p6/openentune/boot.sh ;then\n"                       \
     "\tsh /fs/sd0/p6/openentune/boot.sh &\n"                                 \
-    "fi\n\n"
+    "fi\n"                                                                   \
+    "# End OpenEntune persistent hook\n\n"
 #define ANCHOR_PREFIX "if test -e /fs/U0/HfofshbSnnk.ti"
+#define ANCHOR_CD "cd /fs/sd0"
 
 static uint16_t le16(const unsigned char *p)
 {
@@ -429,12 +432,23 @@ static size_t trim_comments(const unsigned char *in, size_t len,
         end = pos;
         linelen = end - start;
         if (linelen > 0) {
+            int keep_marker = 0;
+            size_t mi;
+            static const char marker[] = "OpenEntune persistent hook";
+            if (linelen >= sizeof(marker) - 1) {
+                for (mi = 0; mi + sizeof(marker) - 1 <= linelen; mi++) {
+                    if (memcmp(in + start + mi, marker, sizeof(marker) - 1) == 0) {
+                        keep_marker = 1;
+                        break;
+                    }
+                }
+            }
             while (q < linelen && (in[start + q] == ' ' || in[start + q] == '\t'))
                 q++;
             if (first && q + 2 <= linelen && in[start + q] == '#' &&
                 in[start + q + 1] == '!') {
                 /* keep shebang */
-            } else if (q >= linelen || in[start + q] == '#') {
+            } else if (!keep_marker && (q >= linelen || in[start + q] == '#')) {
                 first = 0;
                 continue;
             }
@@ -489,27 +503,46 @@ int oe_ifs_build_hooked(const char *src_path, const char *dst_path,
         if (err) snprintf(err, errsz, "CANNOT READ START.SH FROM STAGED IFS");
         goto done;
     }
-    /* Find the unique USB-launcher anchor line. */
+    /* Find a safe top-level insertion point without assuming one exact stock
+     * script.  Prefer the USB launcher boundary; if a firmware revision moves
+     * it, fall back to the stable `cd /fs/sd0` startup line.  Indented copies
+     * in sleep/retry blocks are ignored.  If neither is uniquely identifiable,
+     * fail closed and leave the boot image untouched. */
     {
         size_t pos = 0;
+        size_t cd_end = 0;
+        int cds = 0;
         while (pos < sh_cap) {
             size_t linestart = pos;
             size_t q = pos;
+            size_t lineend;
             while (pos < sh_cap && sh[pos] != '\n') pos++;
-            while (q < pos && (sh[q] == ' ' || sh[q] == '\t')) q++;
-            /* Only the top-level launcher block is the insertion point; the
-             * stock script repeats indented copies in sleep fallbacks. */
-            if (q == linestart && pos - q >= strlen(ANCHOR_PREFIX) &&
-                memcmp(sh + q, ANCHOR_PREFIX, strlen(ANCHOR_PREFIX)) == 0) {
-                anchors++;
-                anchor_off = linestart;
+            lineend = pos;
+            while (q < lineend && (sh[q] == ' ' || sh[q] == '\t')) q++;
+            if (q == linestart) {
+                size_t len = lineend - q;
+                if (len >= strlen(ANCHOR_PREFIX) &&
+                    memcmp(sh + q, ANCHOR_PREFIX, strlen(ANCHOR_PREFIX)) == 0) {
+                    anchors++;
+                    anchor_off = linestart;
+                } else if (len == strlen(ANCHOR_CD) &&
+                           memcmp(sh + q, ANCHOR_CD, strlen(ANCHOR_CD)) == 0) {
+                    cds++;
+                    cd_end = (pos < sh_cap) ? pos + 1 : pos;
+                }
             }
             if (pos < sh_cap) pos++;
         }
-    }
-    if (anchors != 1) {
-        if (err) snprintf(err, errsz, "IFS HOOK ANCHOR NOT FOUND OR NOT UNIQUE");
-        goto done;
+        if (anchors != 1) {
+            if (anchors == 0 && cds == 1) {
+                anchor_off = cd_end;
+            } else {
+                if (err)
+                    snprintf(err, errsz,
+                             "IFS HOOK ANCHOR NOT FOUND OR NOT UNIQUE");
+                goto done;
+            }
+        }
     }
     {
         const char *block = HOOK_BLOCK;
@@ -572,7 +605,7 @@ int oe_ifs_build_hooked(const char *src_path, const char *dst_path,
     close(fd);
     fd = -1;
     if (oe_ifs_inspect(dst_path, &check, err, errsz) != 0 ||
-        !check.hooked) {
+        !check.hooked || check.start_size != info.start_size) {
         if (err && !err[0]) snprintf(err, errsz, "HOOK NOT PRESENT AFTER PATCH");
         goto done;
     }

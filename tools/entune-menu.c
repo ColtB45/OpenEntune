@@ -47,6 +47,7 @@
 #include <screen/screen.h>
 
 #include "acua_gotfix.h"
+#include "acua_regs.h"
 #include "system_info.h"
 #include "system_status.h"
 #include "boot_slot_info.h"
@@ -59,7 +60,6 @@
 #include "oe_draw.h"
 #include "openentune/Logging.h"
 
-#define OFF_GETPNO      0x6a584u
 #define CMD_TOUCH       0x80000040u
 #define MSG_TOUCH       0x210
 #define RCV_SIZE        0x410
@@ -123,6 +123,13 @@ static long now_ms(void)
     struct timeval tv;
     gettimeofday(&tv, NULL);
     return (long)tv.tv_sec * 1000L + (long)(tv.tv_usec / 1000);
+}
+
+static void format_elapsed(long secs, char *out, size_t outsz)
+{
+    if (secs < 0) secs = 0;
+    snprintf(out, outsz, "ELAPSED: %02ld:%02ld:%02ld",
+             secs / 3600L, (secs / 60L) % 60L, secs % 60L);
 }
 
 /* ---- ACUA / libacua bootstrap --------------------------------------- */
@@ -189,69 +196,13 @@ static void on_fault_signal(int sig, siginfo_t *si, void *ucv)
 
 /* ---- vehicle.exe listener table ------------------------------------ */
 
-#define REG_COUNT   0x14a7a4u
-#define REG_BASE    0x14a7a8u
-#define REG_STRIDE  0x18
-#define REG_MAX     30
+#define REG_MAX     OE_ACUA_REG_MAX
 
-typedef struct {
-    unsigned       group;
-    unsigned short pno, interval, hres, vres;
-    unsigned char  flag, op;
-    unsigned char  dispatch;
-    unsigned char  removed;
-} reg_ent;
-
-static int as_open(int pid)
-{
-    char path[64];
-    snprintf(path, sizeof(path), "/proc/%d/as", pid);
-    return open(path, O_RDONLY);
-}
-
-static int as_read(int fd, unsigned addr, void *buf, int len)
-{
-    unsigned char *p = (unsigned char *)buf;
-    int got = 0;
-    if (lseek(fd, (off_t)addr, SEEK_SET) == (off_t)-1) return -1;
-    while (got < len) {
-        int n = (int)read(fd, p + got, (size_t)(len - got));
-        if (n <= 0) return -1;
-        got += n;
-    }
-    return 0;
-}
+typedef oe_acua_reg_entry reg_ent;
 
 static int read_regs(int pid, reg_ent *out, int max)
 {
-    unsigned char b[REG_MAX * REG_STRIDE];
-    unsigned char c[4];
-    unsigned cnt;
-    int fd, i, n;
-
-    fd = as_open(pid);
-    if (fd < 0) return -1;
-    if (as_read(fd, REG_COUNT, c, 4) != 0) { close(fd); return -1; }
-    memcpy(&cnt, c, 4);
-    if (cnt > REG_MAX) cnt = REG_MAX;
-    if (cnt > (unsigned)max) cnt = (unsigned)max;
-    n = (int)cnt * REG_STRIDE;
-    if (n && as_read(fd, REG_BASE, b, n) != 0) { close(fd); return -1; }
-    close(fd);
-
-    for (i = 0; i < (int)cnt; i++) {
-        const unsigned char *p = b + i * REG_STRIDE;
-        memcpy(&out[i].group, p, 4);
-        memcpy(&out[i].pno, p + 4, 2);
-        out[i].flag     = p[6];
-        out[i].op       = p[7];
-        memcpy(&out[i].interval, p + 8, 2);
-        memcpy(&out[i].hres, p + 10, 2);
-        memcpy(&out[i].vres, p + 12, 2);
-        out[i].dispatch = p[0x10];
-        out[i].removed  = 0;
-    }
-    return (int)cnt;
+    return oe_acua_regs_read_auto(pid, out, max, NULL);
 }
 
 static int pid_looks_like_vehicle(int pid)
@@ -418,14 +369,17 @@ static int acua_takeover(int want, int restore_only)
     /* Recover a previous abnormal menu exit before taking a new snapshot. */
     oldn = snap_read(oldsnap, REG_MAX, &oldpid);
     if (oldn > 0 && oldpid == vpid) {
+        int rr;
         if (ACUA_GUARD_BEGIN()) { ACUA_GUARD_END(); return -1; }
-        restore_entries(vpid, oldsnap, oldn, 0, 0);
+        rr = restore_entries(vpid, oldsnap, oldn, 0, restore_only ? 1 : 0);
         ACUA_GUARD_END();
-    }
-
-    if (restore_only) {
-        say("restore: %s (vehicle pid %d)", MENU_SNAPSHOT, vpid);
-        return oldn > 0 ? 0 : 1;
+        if (restore_only) {
+            say("restore: %s (vehicle pid %d)", MENU_SNAPSHOT, vpid);
+            return rr == 0 ? 0 : 1;
+        }
+    } else if (restore_only) {
+        say("restore: no matching snapshot in %s", MENU_SNAPSHOT);
+        return 1;
     }
 
     /* Drain any stale touch entry for our own pno from a crashed run. */
@@ -503,13 +457,20 @@ static void acua_cleanup(void)
         if (vpid > 0) {
             nsnap = snap_read(snap, REG_MAX, NULL);
             if (nsnap > 0) {
+                int rr = -1;
                 if (!ACUA_GUARD_BEGIN()) {
                     /* Loaded from disk, so removed flags are not present;
                      * restore_entries skips entries already in the live table. */
-                    restore_entries(vpid, snap, nsnap, 0, 1);
+                    rr = restore_entries(vpid, snap, nsnap, 0, 1);
                 }
                 ACUA_GUARD_END();
+                if (rr != 0)
+                    say("restore: FAILED to restore native touch listeners");
+            } else {
+                say("restore: snapshot missing or empty");
             }
+        } else {
+            say("restore: vehicle.exe not found");
         }
         g_native_touched = 0;
     }
@@ -527,11 +488,10 @@ static int acua_init(int want, int restore_only)
         say("dlopen libacua failed: %s", dlerror());
         return -1;
     }
-    base = (unsigned)dlsym(acua_handle, "_sys_GetPno") - OFF_GETPNO;
     {
         int grc;
         if (ACUA_GUARD_BEGIN()) { ACUA_GUARD_END(); return -1; }
-        grc = acua_gotfix_apply(acua_handle, base);
+        grc = acua_gotfix_open(acua_handle, "/fs/sd0/libacua.so", &base);
         ACUA_GUARD_END();
         if (grc < 0) { say("GOT repair failed"); return -1; }
     }
@@ -812,6 +772,7 @@ static char g_result_state[16];
 static char g_result_msg[128];
 static char g_result_out[256];
 static char g_result_detail[160];
+static long g_result_elapsed_secs;
 static char g_msg_title[64];
 static char g_msg_line1[128];
 static char g_msg_line2[128];
@@ -2467,6 +2428,7 @@ static void start_backup(void)
     g_backup_out_status[0] = '\0';
     g_backup_shown_pct = 0;
     g_backup_start_ms = now_ms();
+    g_result_elapsed_secs = 0;
     g_backup_child = -1;
 
     say("starting backup -> %s", g_backup_out);
@@ -2509,6 +2471,8 @@ static void finish_backup_child(int status)
     int pct = 0, okexit;
     int rc = -1;
 
+    g_result_elapsed_secs = (now_ms() - g_backup_start_ms) / 1000L;
+    if (g_result_elapsed_secs < 0) g_result_elapsed_secs = 0;
     okexit = WIFEXITED(status) && WEXITSTATUS(status) == 0;
     if (read_backup_status(state, sizeof(state), &pct, msg, sizeof(msg),
                            out, sizeof(out)) == 0) {
@@ -2934,27 +2898,29 @@ static void draw_info_tabs(canvas_t *cv)
 static void draw_system_info(canvas_t *cv)
 {
     if (g_info_page == 1) {
-        char lines[10][256];
+        char lines[11][256];
         int i, y = 102;
 
-        snprintf(lines[0], sizeof(lines[0]), "DIST: %s", g_sysinfo.dist);
-        snprintf(lines[1], sizeof(lines[1]), "PART: %s", g_sysinfo.part);
-        snprintf(lines[2], sizeof(lines[2]), "MODEL: %s", g_sysinfo.model);
-        snprintf(lines[3], sizeof(lines[3]), "PLATFORM: %s",
+        snprintf(lines[0], sizeof(lines[0]), "IDENTITY: %s",
+                 g_sysinfo.identity);
+        snprintf(lines[1], sizeof(lines[1]), "DIST: %s", g_sysinfo.dist);
+        snprintf(lines[2], sizeof(lines[2]), "PART: %s", g_sysinfo.part);
+        snprintf(lines[3], sizeof(lines[3]), "MODEL: %s", g_sysinfo.model);
+        snprintf(lines[4], sizeof(lines[4]), "PLATFORM: %s",
                  g_sysinfo.platform);
-        snprintf(lines[4], sizeof(lines[4]), "VEHICLE: %s", g_sysinfo.vehicle);
-        snprintf(lines[5], sizeof(lines[5]), "SERIAL: %s", g_sysinfo.serial);
-        snprintf(lines[6], sizeof(lines[6]), "MAIN FW: %s", g_sysinfo.main_fw);
-        snprintf(lines[7], sizeof(lines[7]), "J5 FW: %s", g_sysinfo.j5_fw);
-        snprintf(lines[8], sizeof(lines[8]), "NAV FW: %s", g_sysinfo.nav_fw);
-        snprintf(lines[9], sizeof(lines[9]), "OS: %s %s %s",
+        snprintf(lines[5], sizeof(lines[5]), "VEHICLE: %s", g_sysinfo.vehicle);
+        snprintf(lines[6], sizeof(lines[6]), "SERIAL: %s", g_sysinfo.serial);
+        snprintf(lines[7], sizeof(lines[7]), "MAIN FW: %s", g_sysinfo.main_fw);
+        snprintf(lines[8], sizeof(lines[8]), "J5 FW: %s", g_sysinfo.j5_fw);
+        snprintf(lines[9], sizeof(lines[9]), "NAV FW: %s", g_sysinfo.nav_fw);
+        snprintf(lines[10], sizeof(lines[10]), "OS: %s %s %s",
                  g_sysinfo.os_sys, g_sysinfo.os_release,
                  g_sysinfo.os_version);
 
         fill_rect(cv, 0, 0, SCR_W, SCR_H, rgb(9, 13, 20));
         draw_header(cv, "SYSTEM INFO", "UNIT IDENTITY AND FIRMWARE",
                     rgb(28, 68, 112));
-        for (i = 0; i < 10; i++) {
+        for (i = 0; i < 11; i++) {
             draw_text_clipped(cv, 36, y, 2, 728, lines[i],
                               rgb(230, 239, 250));
             y += 25;
@@ -3334,8 +3300,7 @@ static void draw_backup(canvas_t *cv)
                       g_backup_out_status[0] ? g_backup_out_status :
                                                g_backup_out,
                       rgb(178, 208, 235));
-    snprintf(elapsed, sizeof(elapsed), "ELAPSED: %02ld:%02ld",
-             secs / 60, secs % 60);
+    format_elapsed(secs, elapsed, sizeof(elapsed));
     draw_text(cv, 48, 288, 2, elapsed, rgb(178, 208, 235));
 
     draw_text_clipped(cv, 48, 344, 2, 704,
@@ -3381,11 +3346,15 @@ static void draw_result(canvas_t *cv)
     draw_text_clipped(cv, 48, 262, 2, 704,
                       "DETAILS: /TMP/ENTUNE-BACKUP.LOG",
                       rgb(150, 168, 188));
-    if (!strcmp(g_result_state, "DONE"))
+    if (!strcmp(g_result_state, "DONE")) {
+        char elapsed[64];
         draw_text_clipped(cv, 48, 294, 2, 704,
                           "BACKUP COMPLETE - SAFE TO SHUT DOWN.",
                           rgb(150, 215, 170));
-    else if (!strcmp(g_result_state, "SKIP"))
+        format_elapsed(g_result_elapsed_secs, elapsed, sizeof(elapsed));
+        draw_text_centered(cv, 0, 326, SCR_W, 3, elapsed,
+                           rgb(190, 238, 210));
+    } else if (!strcmp(g_result_state, "SKIP"))
         draw_text_clipped(cv, 48, 294, 2, 704,
                           "EXISTING BACKUP LEFT UNCHANGED.",
                           rgb(230, 200, 130));

@@ -42,16 +42,14 @@ over the ACUA Switch Manager bus.  Never touch `/dev/i2c4` directly.
 
 `libacua.so` is loaded from `/fs/sd0/libacua.so`; because it is stripped, has
 no section headers, and its PLT is left unresolved after `dlopen()` on QNX 6.5,
-OpenEntune repairs its GOT with `targets/entune-2.0/acua/acua_gotfix.c` and the
-generated 1485-entry slot table (`acua_gotfix_table.c`) before calling into it.
-`/fs/sd0/libcpp.so.4` must be loaded `RTLD_GLOBAL` first.  The fixer reports two
-unresolved slots (`__register_frame_info`/`__deregister_frame_info`), which are
-GCC frame-registration hooks not exported by the static-libgcc runtime and are
-not used by the touch path; they are left unpatched by design.  The 0167
-firmware `libacua.so` keeps the same 1485 JUMP_SLOT names and order, but both
-the GOT slots and the `_sys_GetPno` symbol offset shift by `-0x10`; the legacy
-lookup plus generated table therefore still maps to the correct 0167 slots.
-Re-check that pairing whenever the table is regenerated from another firmware.
+OpenEntune repairs its GOT at runtime in `targets/entune-2.0/acua/acua_gotfix.c`.
+It parses the ELF32 program headers and `PT_DYNAMIC` tables, computes the load
+bias from exported dynamic symbols, resolves every `R_ARM_JUMP_SLOT` name with
+`dlsym()`, and writes the addresses into the live GOT.  No generated slot table
+or `_sys_GetPno` offset is used, so this works across firmware `libacua`
+rebuilds.  `/fs/sd0/libcpp.so.4` must be loaded `RTLD_GLOBAL` first.  Any
+unresolved relocation is logged; GCC frame-registration hooks that are not
+exported by the static-libgcc runtime are left unpatched by design.
 
 ### Bootstrap sequence
 
@@ -113,8 +111,11 @@ Limitations and cautions:
 ### Touch takeover and restore
 
 Native listeners (`kingdom.exe`, `naviproxy.exe`, etc.) are stored in
-`vehicle.exe`'s 30-entry table at base `0x14a7a8`, count `u16` at `0x14a7a4`,
-stride `0x18`.  With takeover enabled:
+`vehicle.exe`'s 30-entry listener table.  Its address is discovered at runtime
+by scanning `vehicle.exe`'s writable ELF LOAD segment and validating the table
+shape (count, group entries, touch/key records); no fixed address or stride is
+assumed.  If the table shape is not found, takeover is disabled and stock touch
+remains active.  With takeover enabled:
 
 1. `openentuned` snapshots the table to `/tmp/touch_regs.bak`.
 2. It unregisters other group-`0x80000040` listeners via
@@ -168,20 +169,21 @@ session is active.
 QNX `io-audio -d mcasp-dm814x` provides the ALSA plugin API through
 `libasound.so.2` (present at `/proc/boot/libasound.so.2` on the target).
 
-### Playback: card 1, device 1
+### Playback: discovered ALSA endpoint
 
-Default Android Auto playback (media 48 kHz stereo and guidance 16/48 kHz
-mono) uses **card 1, device 1** ("SW MIX" / `mcasp_card` PCM 3), the stock
-output path used by VGuide guidance.  This path is backed by the same hardware
-PCM as the VoiceTransfer HFP downlink so media/guidance is included in the
-stock microphone/ECNR reference.  The software mixer allows media and guidance
-to play concurrently.
+Playback endpoint selection is runtime-discovered.  On the verified target it
+resolves to **card 1, device 1** ("SW MIX"), matching the stock MME
+`defaultoutput` path in `/fs/sd0/usr/aviage/sql/mme_data.sql`; if that file is
+absent or invalid, `/dev/snd` is enumerated for a software-mix playback node.
+`AA_AUDIO_DEVICE` still overrides the discovered endpoint.  The software mixer
+allows media and guidance to play concurrently.  Microphone fallback capture
+likewise discovers a capture node instead of requiring a hardcoded card.
 
 * Uses a dedicated writer thread and bounded ring buffer so blocking ALSA
   writes never stall the asio protocol/ack path.
 * `AA_AUDIO_DEVICE=card,dev` overrides the device pair.
-* `AA_AUDIO_DEVICE=preferred` is accepted for compatibility, logs a warning,
-  and falls back to card 1/dev 1.
+* `AA_AUDIO_DEVICE=preferred` logs a warning and uses the discovered speaker
+  endpoint (on the verified unit card 1/dev 1).
 * **Do not use card 0/dev 1 or `pcmPreferredp` for playback**: card 0 dev 1
   is an RX-only microphone/reference port and cannot clock playback.
 * **Never route 48 kHz stereo media through 8 kHz HFP / VoiceTransfer.**
@@ -201,11 +203,11 @@ Runtime overrides:
 
 | Variable | Effect |
 | :--- | :--- |
-| `AA_MIC_RAW=1` | Bypass Sound and read ALSA `pcmC0D0c` (card 0/dev 0) directly. |
+| `AA_MIC_RAW=1` | Bypass Sound and read the discovered ALSA capture node directly (card 0/dev 0 on the verified unit). |
 | `AA_MIC_ECNR=0` | Keep Sound VoiceIn but do not enable ECNR. |
 | `AA_MIC_FILE=<path>` | Stream raw 16 kHz mono S16LE PCM from a file (synthetic bench source; silence after EOF). |
 | `AA_MIC_FILE_LOOP=1` | Loop the `AA_MIC_FILE` source instead of going silent at EOF. |
-| `AA_MIC_DEVICE=preferred` or `card,dev` | ALSA fallback capture device; default is `card 0, dev 0` (`pcmC0D0c` / preferred). |
+| `AA_MIC_DEVICE=preferred` or `card,dev` | ALSA fallback capture device override; otherwise a capture node is discovered from `/dev/snd`. |
 
 The capture ring is bounded (~640 ms) and drops stale audio rather than
 letting latency grow if the phone stops acknowledging.  Bench testing cannot
@@ -248,10 +250,12 @@ real microphone/DCM hardware; see the limitations below.
   `SIGSTOP` for the cp-app session.  The toggle is a writable runtime field in
   the live stock/libacua `usbd_connection` callback table (written through
   `/proc/<pid>/as`); stock files and text mappings are untouched.
-  `openentuned` probes the known `peripheral.exe` layouts at runtime — pre-0167
-  and `13TDANNA-DA11_0167` — because firmware 0167 rebuilt `peripheral.exe`
-  with a shifted connection pointer and callback addresses.  It disables the
-  callback before `SIGSTOP` and resumes with `SIGCONT` before re-enabling it,
+  `openentuned` discovers the live connection/callback table at runtime by
+  scanning `peripheral.exe`'s writable ELF LOAD segment and validating the
+  `{3, insert, remove, 0}` callback shape with text-range function pointers.
+  No fixed address table is used; if the scan fails it leaves stock behavior
+  untouched.  It disables the callback before `SIGSTOP` and resumes with
+  `SIGCONT` before re-enabling it,
   since procfs access to a stopped process can fail on this target.  `cp-app`
   resumes `peripheral.exe` with `SIGCONT` immediately after `0x52`, so stock
   processes removal of the old device and frees its original slot/HID handle,
@@ -295,6 +299,32 @@ In ascending channel-ID order (phones validate the ordering):
 | 8 | Input | Capacitive touchscreen 800×480; keycodes 3, 4, 19, 20, 21, 22, 23, 84, 85, 87, 88, 65536–65543. |
 | 9 | Microphone | 16000 Hz, 16-bit, mono (mandatory channel). |
 | 13 | Media playback status | Playback metadata/status. |
+
+## Firmware compatibility probe and manifest
+
+`openentuned --compat-probe` runs read-only discovery and prints a
+`key=value` manifest: model/firmware identity, `libacua` ELF symbol/JUMP_SLOT
+counts, discovered playback/capture endpoints, discovered `vehicle.exe`
+listener-table addresses, discovered `peripheral.exe` iPod callback addresses,
+and `/prog1`/`/prog2` IFS status.  It performs no writes and starts no services.
+Normal daemon startup writes the same manifest to `compat-manifest.txt` in the
+shared state directory.
+
+The state directory is resolved in this order: `OPENENTUNE_STATE_DIR` if set,
+`/fs/sd0/p6/openentune` if it exists and is writable, `/map/openentune` if
+writable/creatable, then `/tmp/openentune`.  USB-only runs from stock firmware
+therefore still probe and cache safely without requiring the persistent p6
+directory; caching is only an optimization.
+
+## Boot image hooking
+
+`ifs_image.c` and `scripts/build-ifs.sh` share the same generic, fail-closed
+hook policy.  They locate `fs/sd0/start.sh` by parsing the IFS directory,
+insert a marked idempotent block at a safe top-level anchor (the stock
+`GenericTool` boundary if present, otherwise the `cd /fs/sd0` line), verify the
+script fits and the IFS checksum is valid, and stage/verify the image before
+replacement.  Truncated, compressed/unsupported, ambiguous, or too-small images
+fail closed without writing.  `/prog2` remains the stock fallback slot.
 
 ## Logging and random source
 

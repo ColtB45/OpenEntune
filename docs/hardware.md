@@ -96,8 +96,9 @@ The following rules apply to every tool and app in this repository:
 * **Unplugging the USB stick removes `/fs/U0`.**  Use `/map` or
   `/fs/sd0/p6/openentune` for persistent files.
 * **Do not route 48 kHz stereo media audio through the 8 kHz HFP /
-  VoiceTransfer path.**  Keep media/guidance playback on the card 1/dev 1
-  software mixer path described in [entune-2.0.md](entune-2.0.md).
+  VoiceTransfer path.**  Keep media/guidance playback on the discovered
+  software-mixer speaker path described in [entune-2.0.md](entune-2.0.md)
+  (card 1/dev 1 on the verified target).
 
 ## Target environment quirks
 

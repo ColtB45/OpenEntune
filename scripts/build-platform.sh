@@ -48,6 +48,7 @@ CXXFLAGS="$CXXFLAGS -I$REPO/libs/libusb-shim/include"
 CXXFLAGS="$CXXFLAGS -I$REPO/targets/entune-2.0"
 CXXFLAGS="$CXXFLAGS -I$REPO/targets/entune-2.0/include"
 CXXFLAGS="$CXXFLAGS -I$REPO/targets/entune-2.0/acua"
+CXXFLAGS="$CXXFLAGS -I$REPO/targets/entune-2.0/compat"
 CXXFLAGS="$CXXFLAGS -I$PREFIX/include/libavc"
 CXXFLAGS="$CXXFLAGS -I$REPO/targets/entune-2.0/platform"
 
@@ -59,7 +60,7 @@ LIBS="$LIBS -lusbdi -lsocket -lnbutil -lm -lstdc++fs"
 
 mkdir -p "$OUT"
 
-SRCS="main.cpp acua_input.cpp mic_capture.cpp platform_log.cpp selector.cpp video_service.cpp screen_video.cpp"
+SRCS="main.cpp acua_input.cpp audio_discovery.cpp mic_capture.cpp platform_log.cpp selector.cpp video_service.cpp screen_video.cpp"
 OBJS=""
 for f in $SRCS; do
     obj="$OUT/${f%.cpp}.o"
@@ -67,15 +68,17 @@ for f in $SRCS; do
     $CXX $CXXFLAGS -c -o "$obj" "$REPO/targets/entune-2.0/platform/$f"
     OBJS="$OBJS $obj"
 done
-$CC $CFLAGS -I"$REPO/targets/entune-2.0/acua" -c -o "$OUT/acua_gotfix.o" "$REPO/targets/entune-2.0/acua/acua_gotfix.c"
-$CC $CFLAGS -I"$REPO/targets/entune-2.0/acua" -c -o "$OUT/acua_gotfix_table.o" "$REPO/targets/entune-2.0/acua/acua_gotfix_table.c"
+$CC $CFLAGS -I"$REPO/targets/entune-2.0/acua" -I"$REPO/targets/entune-2.0/compat" -c -o "$OUT/acua_gotfix.o" "$REPO/targets/entune-2.0/acua/acua_gotfix.c"
+$CC $CFLAGS -I"$REPO/targets/entune-2.0/acua" -I"$REPO/targets/entune-2.0/compat" -c -o "$OUT/acua_regs.o" "$REPO/targets/entune-2.0/acua/acua_regs.c"
+$CC $CFLAGS -I"$REPO/targets/entune-2.0/compat" -c -o "$OUT/oe_elf.o" "$REPO/targets/entune-2.0/compat/oe_elf.c"
+$CC $CFLAGS -I"$REPO/targets/entune-2.0/compat" -c -o "$OUT/oe_state.o" "$REPO/targets/entune-2.0/compat/oe_state.c"
 CCOMMON="-I$REPO/targets/entune-2.0 -I$REPO/targets/entune-2.0/platform"
-for f in system_info oe_font oe_draw system_status boot_slot_info maintenance_log slot_backup; do
+for f in system_info oe_font oe_draw system_status boot_slot_info maintenance_log slot_backup ifs_image; do
     $CC $CFLAGS $CCOMMON -c -o "$OUT/$f.o" "$REPO/targets/entune-2.0/$f.c"
 done
 
 echo "==> linking openentuned"
-$CXX -o "$OUT/openentuned" $OBJS "$OUT/acua_gotfix.o" "$OUT/acua_gotfix_table.o" "$OUT/system_info.o" "$OUT/oe_font.o" "$OUT/oe_draw.o" "$OUT/system_status.o" "$OUT/boot_slot_info.o" "$OUT/maintenance_log.o" "$OUT/slot_backup.o" $LDFLAGS $LIBS
+$CXX -o "$OUT/openentuned" $OBJS "$OUT/acua_gotfix.o" "$OUT/acua_regs.o" "$OUT/oe_elf.o" "$OUT/oe_state.o" "$OUT/system_info.o" "$OUT/oe_font.o" "$OUT/oe_draw.o" "$OUT/system_status.o" "$OUT/boot_slot_info.o" "$OUT/maintenance_log.o" "$OUT/slot_backup.o" "$OUT/ifs_image.o" $LDFLAGS $LIBS
 $STRIP -o "$OUT/openentuned.stripped" "$OUT/openentuned" 2>/dev/null || cp "$OUT/openentuned" "$OUT/openentuned.stripped"
 echo "==> $OUT/openentuned"
 ls -l "$OUT/openentuned" "$OUT/openentuned.stripped"

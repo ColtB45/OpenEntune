@@ -42,10 +42,12 @@ $CC -O2 $ARCHFLAGS -include stddef.h \
     -I"$ROOT/targets/entune-2.0" \
     -I"$ROOT/targets/entune-2.0/include" \
     -I"$ROOT/targets/entune-2.0/acua" \
+    -I"$ROOT/targets/entune-2.0/compat" \
     "$ROOT/tools/touch_diag.c" \
     "$ROOT/targets/entune-2.0/oe_font.c" \
     "$ROOT/targets/entune-2.0/acua/acua_gotfix.c" \
-    "$ROOT/targets/entune-2.0/acua/acua_gotfix_table.c" \
+    "$ROOT/targets/entune-2.0/acua/acua_regs.c" \
+    "$ROOT/targets/entune-2.0/compat/oe_elf.c" \
     -o "$OUT/touch_diag" \
     -L"$PREFIX/lib" -lscreen -lsocket
 
@@ -62,6 +64,7 @@ $CC -O2 -Wall -Wextra $ARCHFLAGS -include stddef.h \
     -I"$ROOT/framework/include" \
     -I"$ROOT/targets/entune-2.0/include" \
     -I"$ROOT/targets/entune-2.0/acua" \
+    -I"$ROOT/targets/entune-2.0/compat" \
     "$ROOT/tools/entune-menu.c" \
     "$ROOT/targets/entune-2.0/system_info.c" \
     "$ROOT/targets/entune-2.0/oe_font.c" \
@@ -74,7 +77,8 @@ $CC -O2 -Wall -Wextra $ARCHFLAGS -include stddef.h \
     "$ROOT/targets/entune-2.0/ifs_image.c" \
     "$ROOT/targets/entune-2.0/install_payload.c" \
     "$ROOT/targets/entune-2.0/acua/acua_gotfix.c" \
-    "$ROOT/targets/entune-2.0/acua/acua_gotfix_table.c" \
+    "$ROOT/targets/entune-2.0/acua/acua_regs.c" \
+    "$ROOT/targets/entune-2.0/compat/oe_elf.c" \
     -o "$OUT/entune-menu" \
     -L"$PREFIX/lib" -lscreen -lsocket -lnbutil
 
@@ -83,13 +87,14 @@ $CC -O2 -Wall -Wextra $ARCHFLAGS -include stddef.h \
     -I"$ROOT/framework/include" \
     -I"$ROOT/targets/entune-2.0" \
     -I"$ROOT/targets/entune-2.0/acua" \
+    -I"$ROOT/targets/entune-2.0/compat" \
     "$ROOT/tools/entune-bootslot.c" \
     "$ROOT/targets/entune-2.0/slot_maintenance.c" \
     "$ROOT/targets/entune-2.0/slot_backup.c" \
     "$ROOT/targets/entune-2.0/maintenance_log.c" \
     "$ROOT/targets/entune-2.0/system_info.c" \
     "$ROOT/targets/entune-2.0/acua/acua_gotfix.c" \
-    "$ROOT/targets/entune-2.0/acua/acua_gotfix_table.c" \
+    "$ROOT/targets/entune-2.0/compat/oe_elf.c" \
     -o "$OUT/entune-bootslot"
 $STRIP -o "$OUT/entune-bootslot.stripped" "$OUT/entune-bootslot" \
     2>/dev/null || cp "$OUT/entune-bootslot" "$OUT/entune-bootslot.stripped"

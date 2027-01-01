@@ -21,8 +21,9 @@ are shared services owned by the `openentuned` platform daemon
   Screen posting run on the daemon's video worker thread while the app's
   asio thread continues USB/touch/control handling.  ACKs return after the
   daemon processed each packet, preserving two-credit pacing.
-* 48 kHz stereo media audio and 16/48 kHz mono guidance audio on card 1/dev 1
-  software mixer with low CPU/memory usage and bounded queue.
+* 48 kHz stereo media audio and 16/48 kHz mono guidance audio on the
+  runtime-discovered ALSA software-mixer endpoint (card 1/dev 1 on the verified target)
+  with low CPU/memory usage and bounded queue.
 * 16 kHz mono microphone upstream through Sound.exe VoiceIn/ECNR (ALSA
   fallback available).
 * Panel touch through the daemon's ACUA listener with native touch
@@ -108,12 +109,12 @@ transfer as `.new` and `mv`.
 | :--- | :--- |
 | `AA_TOUCH_NO_TAKEOVER=1` | Do not unregister native touch listeners; passive listen/overlay only (read by `openentuned`). |
 | `AA_TOUCH_CMD=1` | Also listen for synthetic touch commands appended to `/map/touch.cmd` (`x y down|up|move`). |
-| `AA_AUDIO_DEVICE=card,dev` | Override playback device; default 1,1.  `preferred` warns and falls back to 1,1 (read by `openentuned`). |
-| `AA_MIC_RAW=1` | Bypass Sound.exe and capture from ALSA `pcmC0D0c` (card 0/dev 0). |
+| `AA_AUDIO_DEVICE=card,dev` | Override playback device; otherwise discovered from stock MME SQL or `/dev/snd`.  `preferred` warns and uses discovered output (read by `openentuned`). |
+| `AA_MIC_RAW=1` | Bypass Sound.exe and capture from the discovered ALSA capture node (card 0/dev 0 on the verified target). |
 | `AA_MIC_ECNR=0` | Keep Sound VoiceIn but do not enable ECNR. |
 | `AA_MIC_FILE=<path>` | Stream raw 16 kHz mono S16LE PCM from a file for bench testing. |
 | `AA_MIC_FILE_LOOP=1` | Loop the file source instead of silence after EOF. |
-| `AA_MIC_DEVICE=preferred\|card,dev` | ALSA capture device override; default card 0/dev 0. |
+| `AA_MIC_DEVICE=preferred\|card,dev` | ALSA capture device override; otherwise discovered from `/dev/snd`. |
 | `AA_VIDEO_CORES=1` | Restrict H.264 decode to one core (default two; can reduce CPU but may stutter on complex frames). |
 | `AA_VERBOSE=1` | Enable verbose app/video logging (alias for `OPENENTUNE_VERBOSE=1`). |
 | `OPENENTUNE_LOG_LEVEL=warn\|info\|verbose` | Log threshold; default `warn` shows warnings/errors only. |

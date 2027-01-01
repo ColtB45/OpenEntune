@@ -2141,10 +2141,12 @@ class Session : public aasdk::channel::control::IControlServiceChannelEventHandl
     aap_protobuf::service::control::message::ServiceDiscoveryResponse response;
 
     auto *headUnit = response.mutable_headunit_info();
+    const char *unit_id = std::getenv("OPENENTUNE_HEAD_UNIT_MODEL");
+    if (!unit_id || !*unit_id) unit_id = "Entune 2.0";
     headUnit->set_make("Panasonic");
-    headUnit->set_model("13TDANNA-DA11");
+    headUnit->set_model(unit_id);
     headUnit->set_year("2013");
-    headUnit->set_vehicle_id("13TDANNA-DA11");
+    headUnit->set_vehicle_id(unit_id);
     headUnit->set_head_unit_make("Panasonic");
     headUnit->set_head_unit_model("Entune");
     headUnit->set_head_unit_software_build("1");

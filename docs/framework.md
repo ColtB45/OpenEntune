@@ -12,7 +12,7 @@ Entune internals directly.
   for Entune 2.0.  It owns ACUA touch takeover/restore and the persistent key
   listener, physical focus (HOME single/double), the double-APPS app selector
   and touch_diag launcher, the single QNX Screen H.264 decode/convert/post
-  worker, ALSA playback on card 1/dev 1, Sound.exe VoiceIn/ECNR microphone
+  worker, runtime-discovered ALSA playback (card 1/dev 1 on the verified target), Sound.exe VoiceIn/ECNR microphone
   capture, and USB phone arbitration/child lifecycle.
 * `framework/include/openentune/IpcProtocol.hpp` defines the AF_UNIX wire
   protocol; `framework/include/openentune/PlatformClient.hpp` and
@@ -44,7 +44,7 @@ The contract header `framework/include/openentune/Platform.hpp` exposes:
 | Service | Responsibility on Entune 2.0 |
 | :--- | :--- |
 | `VideoOutput` | QNX Screen overlay window, 800×480, Z-order above stock UI (1000000 for AA), lazy open, frame posting, visibility for native/projected focus. |
-| `AudioOutput` | QNX ALSA playback on card 1/dev 1 with a bounded queue/writer thread. |
+| `AudioOutput` | QNX ALSA playback on the runtime-discovered speaker endpoint with a bounded queue/writer thread. |
 | `AudioInput` | 16 kHz mono S16LE capture through Sound.exe VoiceIn/ECNR with ALSA fallback; never route 48 kHz stereo media through 8 kHz HFP. |
 | `InputSource` | ACUA touch (`0x80000040`/`0x210`, pno `0x7f03`) with takeover/restore, and additive physical keys (`0x80000041`/`0x211`, pno `0x7f02`). |
 | `FileSystem` | Stable access to persistent `/fs/sd0/p6/openentune` and staging `/map`, respecting storage policy. |

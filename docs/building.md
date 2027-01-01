@@ -112,15 +112,11 @@ These files come from hardware/firmware you own and are **not distributed**:
    firmware image.  Set `STOCK_IFS` to its path when running
    `scripts/build-ifs.sh` / `scripts/build-all.sh`.  Keep the stock image
    untouched as your reference and fallback.
-3. **`libacua.so`** (only if regenerating the checked-in ACUA GOT table) —
-   copy `/fs/sd0/libacua.so` from the unit or extract it from firmware.  The
-   generated `targets/entune-2.0/acua/acua_gotfix_table.c` is already checked
-   in for the verified Entune 2.0 library, so a normal build does not need the
-   binary.  To regenerate:
-
-   ```sh
-   scripts/gen-acua-gotfix.py /path/to/libacua.so
-   ```
+3. **`libacua.so`** — no longer needed at build time.  OpenEntune repairs
+   `libacua.so` dynamically at runtime by parsing its ELF32 program headers,
+   dynamic relocations, and exported symbols; there is no generated per-
+   firmware GOT table.  The stock binary stays on the target and is not
+   redistributed.
 
 Place `libscreen.so.1` at `$OPENENTUNE_BUILD/target-libs/libscreen.so.1` if
 you want to use the default `OPENENTUNE_LIBSCREEN` path.
@@ -369,24 +365,27 @@ Builds a hooked `secondary.ifs` from the stock image:
    `START_OFFSET` and `START_SIZE` explicitly; on the verified Entune 2.0
    stock image they are `START_OFFSET=0x0a03a000` and
    `START_SIZE=0x00000a28` (2600 bytes).
-2. Extracts `start.sh`, applies
-   `targets/entune-2.0/patches/start.sh-persistent-hook.patch` (inserts the
-   `/fs/sd0/p6/openentune/boot.sh` hook before the stock USB/HfofshbSnnk block).
+2. Extracts `start.sh` and plans a generic hook: inserts a marked idempotent
+   `/fs/sd0/p6/openentune/boot.sh` block at the stock `GenericTool` boundary if
+   present, otherwise after the top-level `cd /fs/sd0` line.  Ambiguous or
+   missing anchors fail closed.  If the block does not fit, only full-line
+   comments/blank lines are compacted; if it still does not fit, the script
+   refuses to write.
 3. Writes the patched script back into the same slot, padded with newlines to
-   the original size.
-4. Recomputes and writes the IFS trailing little-endian 32-bit checksum
-   (`-sum(preceding LE32 words) mod 2^32`).
+   the original size, through a staged output file.
+4. Recomputes and verifies the IFS trailing little-endian 32-bit checksum
+   (`-sum(preceding LE32 words) mod 2^32`) and checks the hook marker.
 
-For the verified stock Entune 2.0 image the output SHA-256 is:
+For the verified stock Entune 2.0 image the generic hook build output SHA-256 is:
 
 ```
-6b7e245105da0d05ab8a738ee743cc36f30e12a3256c7b27d43390b6bbe39356
+77684803022d132f49f6f962fc3fd78e54efeecc9c8f042c850776927cd79a3c
 ```
 
 The stock input verified here has SHA-256
 `b6023a6980d9a4494b0a85cb9e17614fa087dabfdf38bb0b99ead7eb7aa4d86b`.
-A different stock image triggers a warning and is still patched only if
-`start.sh` is found and the patch applies cleanly.
+A different stock image triggers a warning and is still planned generically
+only when a safe anchor, fitting slot, and checksum verification succeed.
 
 Output default: `$OPENENTUNE_BUILD/secondary.ifs.hook`.  **Only flash this to
 `/prog1/secondary.ifs`; leave `/prog2/secondary.ifs` stock.**

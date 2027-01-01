@@ -331,8 +331,45 @@ status "RUNNING|32|DUMPING EMMC - ABOUT 15 MINUTES|$OUT"
 BAKSECONDS=$((BAKSECONDS + SECONDS))
 SECONDS=0
 echo Dumping eMMC...
-dd if=/dev/sd0 of="$OUT/sd0.dump" bs=65536 > "$OUT/sd0.dump.log" 2>&1
-RC=$?
+# Use the whole-device /dev/sd0 row (the partition row above it has a mount).
+EMMC_TOTAL_KB=$(awk '$1 == "/dev/sd0" && $2 ~ /^[0-9]+$/ { v=$2 } END { if (v != "") print v }' "$OUT/df.log" 2>/dev/null)
+[ -z "$EMMC_TOTAL_KB" ] && EMMC_TOTAL_KB=0
+EMMC_DONE="${STATUS}.emmc.done"
+EMMC_RC="${STATUS}.emmc.rc"
+rm -f "$EMMC_DONE" "$EMMC_RC"
+(
+	dd if=/dev/sd0 of="$OUT/sd0.dump" bs=65536 > "$OUT/sd0.dump.log" 2>&1
+	echo $? > "$EMMC_RC"
+	: > "$EMMC_DONE"
+) &
+EMMC_PID=$!
+EMMC_PCT=32
+while test ! -f "$EMMC_DONE" ;do
+	sleep 1
+	test -f "$EMMC_DONE" && break
+	if test "$EMMC_TOTAL_KB" -gt 0 ;then
+		CUR_BYTES=$(ls -l "$OUT/sd0.dump" 2>/dev/null | awk '{ print $5; exit }')
+		[ -z "$CUR_BYTES" ] && CUR_BYTES=0
+		PCT=$(awk -v cur="$CUR_BYTES" -v total="$EMMC_TOTAL_KB" 'BEGIN {
+			if (total <= 0 || cur < 0) { print 32; exit }
+			p = 32 + int((cur / 1024) * 62 / total)
+			if (p < 32) p = 32
+			if (p > 93) p = 93
+			print p
+		}')
+		if test "$PCT" != "$EMMC_PCT" ;then
+			EMMC_PCT=$PCT
+			status "RUNNING|$PCT|DUMPING EMMC - ABOUT 15 MINUTES|$OUT"
+		fi
+	fi
+done
+wait "$EMMC_PID" 2>/dev/null
+if test -f "$EMMC_RC" ;then
+	RC=$(cat "$EMMC_RC")
+else
+	RC=1
+fi
+rm -f "$EMMC_DONE" "$EMMC_RC"
 echo Dumping eMMC took $SECONDS seconds... >> "$OUT/sd0.dump.log" 2>&1
 echo Dumping eMMC took $SECONDS seconds...
 if test "$RC" != "0" ;then

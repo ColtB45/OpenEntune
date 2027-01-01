@@ -10,8 +10,8 @@ class AcuaInputService;
 
 // Serializes libacua bootstrap/GOT repair across touch/key/mic threads.
 extern std::mutex g_acuaBootstrapMutex;
-// Apply the one-per-process libacua GOT repair (caller holds the bootstrap lock).
-bool acuaGotfixApply(void *handle, unsigned base);
+// Runtime ELF/GOT repair for dlopen()ed libacua (caller holds bootstrap lock).
+bool acuaGotfixApply(void *handle, const char *path, unsigned *base_out);
 
 // Persistent ACUA touch + key service for the platform daemon.
 // The touch listener owns the native touch takeover/restore lifecycle; the

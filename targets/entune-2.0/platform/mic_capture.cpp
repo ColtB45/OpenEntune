@@ -18,6 +18,7 @@
 #include <atomic>
 
 #include "acua_input.h"
+#include "audio_discovery.h"
 #include "platform_log.h"
 
 extern "C" {
@@ -42,7 +43,6 @@ class SoundVoiceIn {
 
  private:
   static constexpr unsigned short kPno = 0x7f10;
-  static constexpr unsigned kOffGetPno = 0x6a584u;
   static constexpr size_t kRingBytes = 0x410;
   static constexpr size_t kBufBytes = 640;  /* 20 ms at 16 kHz mono s16 */
   static constexpr int kBufCount = 20;      /* same count as libVBTAudioStream */
@@ -138,9 +138,9 @@ bool SoundVoiceIn::ensureBootstrapped() {
     logf("microphone: SoundVoiceIn dlopen libacua failed: %s", dlerror());
     return false;
   }
-  unsigned base = (unsigned)dlsym(handle_, "_sys_GetPno") - kOffGetPno;
-  if (!openentune::acuaGotfixApply(handle_, base)) {
-    logf("microphone: SoundVoiceIn GOT repair failed (base 0x%08x)", base);
+  unsigned base = 0;
+  if (!openentune::acuaGotfixApply(handle_, "/fs/sd0/libacua.so", &base)) {
+    logf("microphone: SoundVoiceIn runtime ELF/GOT repair failed");
     return false;
   }
 
@@ -666,22 +666,33 @@ class MicCapture {
     dev_ = 0;
     usePreferred_ = false;
     const char *env = getenv("AA_MIC_DEVICE");
-    if (env == nullptr || *env == '\0') {
+    if (env != nullptr && *env != '\0') {
+      if (strcmp(env, "preferred") == 0) {
+        usePreferred_ = true;
+        return true;
+      }
+      int card = 0, dev = 0;
+      if (sscanf(env, "%d,%d", &card, &dev) == 2 && card >= 0 && dev >= 0) {
+        card_ = card;
+        dev_ = dev;
+        return true;
+      }
+      logf("microphone: bad AA_MIC_DEVICE='%s' (expected preferred or card,dev)",
+           env);
+      return false;
+    }
+    OeAudioDevice discovered;
+    char why[80] = {0};
+    if (oe_audio_discover_capture(&discovered, why, sizeof(why)) == 0) {
+      card_ = discovered.card;
+      dev_ = discovered.dev;
+      vlogf("microphone: discovered capture %s (card %d dev %d)",
+            discovered.source, card_, dev_);
       return true;
     }
-    if (strcmp(env, "preferred") == 0) {
-      usePreferred_ = true;
-      return true;
-    }
-    int card = 0, dev = 0;
-    if (sscanf(env, "%d,%d", &card, &dev) == 2 && card >= 0 && dev >= 0) {
-      card_ = card;
-      dev_ = dev;
-      return true;
-    }
-    logf("microphone: bad AA_MIC_DEVICE='%s' (expected preferred or card,dev)",
-         env);
-    return false;
+    vlogf("microphone: capture discovery failed (%s); using card 0 dev 0",
+          why[0] ? why : "unknown");
+    return true;
   }
 
   bool openAlsa() {
