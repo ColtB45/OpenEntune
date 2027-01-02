@@ -685,6 +685,14 @@ static int screen_init(void)
     int vis = 1;
     screen_buffer_t bufs[2] = {NULL, NULL};
 
+    {
+        const char *z = getenv("OPENENTUNE_TERM_ZORDER");
+        if (z != NULL && *z != '\0') {
+            int vz = atoi(z);
+            if (vz > 0) zorder = vz;
+        }
+    }
+
     if (screen_create_context(&g_sctx, SCREEN_APPLICATION_CONTEXT) != 0) {
         fprintf(stderr, "entune-term: screen_create_context failed errno %d\n",
                 errno);

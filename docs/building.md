@@ -380,9 +380,9 @@ A separate Jacinto 5 pipeline targets the TI Jacinto 5 / DM814x
   `touch_diag`, `entune-term`, `entune-bootslot`, `entune-keyd`,
   `README-J5-MENU.txt`, and licenses; it excludes `openentuned`, `aa-app`,
   `cp-app`, `boot.sh`, installer payload, and SSH files.
-* `scripts/make-j5-diag-release.sh v0.0.4` (with
-  `J5_DIAG_VARIANT=menu`) produces `openentune-j5-diag-v0.0.4.files.tar.gz`
-  and `openentune-j5-diag-v0.0.4.img.bmap.zip` from a clean tagged tree.
+* `scripts/make-j5-diag-release.sh v0.0.5` (with
+  `J5_DIAG_VARIANT=menu`) produces `openentune-j5-diag-v0.0.5.files.tar.gz`
+  and `openentune-j5-diag-v0.0.5.img.bmap.zip` from a clean tagged tree.
   The display launcher runs `entune-menu-j5 --no-touch --diag-seconds 90`;
   the touch launcher runs `touch_diag-j5 90 0x7f05 3000000 -N -v`.  Both
   show a 90-second countdown, log to `/fs/U0/openentune-j5.log`, and exit

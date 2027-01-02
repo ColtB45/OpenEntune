@@ -1,4 +1,4 @@
-OpenEntune Jacinto 5 USB menu (v0.0.4 DEV-TESTING)
+OpenEntune Jacinto 5 USB menu (v0.0.5 DEV-TESTING)
 ==================================================
 
 This image is for the 13TDDANA-DA10 (TI Jacinto 5 / DM814x) head unit,

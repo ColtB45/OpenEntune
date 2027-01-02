@@ -2704,9 +2704,21 @@ static int term_read_home_count(unsigned int *out)
 
 static void term_show_menu_window(int visible)
 {
+    int rc, e1, frc, e2;
+
     if (!g_screen_ok || !g_win) return;
-    screen_set_window_property_iv(g_win, SCREEN_PROPERTY_VISIBLE,
-                                  &visible);
+    errno = 0;
+    rc = screen_set_window_property_iv(g_win, SCREEN_PROPERTY_VISIBLE,
+                                       &visible);
+    e1 = errno;
+    /* QNX Screen defers compositing a VISIBLE change until the next post or
+     * context flush.  The menu stops posting while the terminal is active,
+     * so without this flush its old frame stays above entune-term. */
+    errno = 0;
+    frc = screen_flush_context(g_ctx, 0);
+    e2 = errno;
+    say("menu window visible=%d set=%d/%d flush=%d/%d",
+        visible, rc, e1, frc, e2);
 }
 
 static void term_forward_touch(int state, int x, int y)
@@ -2869,6 +2881,7 @@ static void start_terminal(void)
             if (fd > 2) close(fd);
         }
         setenv("OPENENTUNE_SOCKET", TERM_SOCK_PATH, 1);
+        setenv("OPENENTUNE_TERM_ZORDER", "3200000", 1);
         close_extra_fds();
         execl(path, path, (char *)NULL);
         _exit(127);
