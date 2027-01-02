@@ -69,8 +69,8 @@ exit status.
 ## SHA-256
 
 ```text
-SHA256_PLACEHOLDER  openentune-j5-diag-v0.0.1.img.bmap.zip
-SHA256_PLACEHOLDER  openentune-j5-diag-v0.0.1.files.tar.gz
+838627c7334e638c268fe52b6c821cdca688bc6d20199acc36d44bd6620177d8  openentune-j5-diag-v0.0.1.img.bmap.zip
+ae822f5804fc1ebd0c46a9ee43fa5c05084a6f257f2e249e78e60193602ffe73  openentune-j5-diag-v0.0.1.files.tar.gz
 ```
 
 ## License
