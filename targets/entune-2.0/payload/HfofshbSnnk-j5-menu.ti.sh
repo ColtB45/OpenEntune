@@ -7,6 +7,7 @@
 LOG=/fs/U0/openentune-j5.log
 MENU=/fs/U0/entune-menu
 TDIAG=/fs/U0/touch_diag
+KEYD=/fs/U0/entune-keyd
 
 slay -f dumper 2>/dev/null
 
@@ -26,6 +27,12 @@ slay -f dumper 2>/dev/null
             echo "launcher done"
             exit 1
         fi
+    fi
+    if test -x "$KEYD"; then
+        "$KEYD" > /tmp/entune-j5-keyd.out 2>&1 &
+        echo "entune-keyd started"
+    else
+        echo "entune-keyd not found; physical HOME key unavailable"
     fi
     if test -x "$MENU"; then
         "$MENU"

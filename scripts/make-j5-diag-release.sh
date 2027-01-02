@@ -3,7 +3,7 @@
 #
 # Usage: scripts/make-j5-diag-release.sh v0.0.1
 #        J5_DIAG_VARIANT=touch scripts/make-j5-diag-release.sh v0.0.2
-#        J5_DIAG_VARIANT=menu scripts/make-j5-diag-release.sh v0.0.3
+#        J5_DIAG_VARIANT=menu scripts/make-j5-diag-release.sh v0.0.4
 # Requires the tagged commit to be clean and the toolchain/build environment
 # prepared.  Produces a minimal files tarball and balenaEtcher extended USB
 # image.  The display/touch variants are diagnostic-only; the menu variant
@@ -35,7 +35,7 @@ case "$VARIANT" in
     menu)
         BIN_NAME=entune-menu
         README_NAME=README-J5-MENU.txt
-        REQUIRED_FILES="HfofshbSnnk.ti entune-menu backup.sh touch_diag entune-term entune-bootslot README-J5-MENU.txt LICENSE NOTICE.md"
+        REQUIRED_FILES="HfofshbSnnk.ti entune-menu backup.sh touch_diag entune-term entune-bootslot entune-keyd README-J5-MENU.txt LICENSE NOTICE.md"
         IMAGE_NAME="OpenEntune Jacinto 5 USB Menu (DEV-TESTING)"
         ;;
     *)
@@ -90,7 +90,7 @@ if [ "$VARIANT" = "display" ] && tar -tzf "$USB_TARBALL" | grep -Eq '^\./touch_d
     echo "ERROR: display diagnostic archive unexpectedly contains touch_diag-j5" >&2
     exit 1
 fi
-if [ "$VARIANT" = "menu" ] && tar -tzf "$USB_TARBALL" | grep -Eq '^\./(entune-menu-j5|touch_diag-j5|entune-term-j5|entune-bootslot-j5)$'; then
+if [ "$VARIANT" = "menu" ] && tar -tzf "$USB_TARBALL" | grep -Eq '^\./(entune-menu-j5|touch_diag-j5|entune-term-j5|entune-bootslot-j5|entune-keyd-j5)$'; then
     echo "ERROR: menu archive unexpectedly contains -j5 build names" >&2
     exit 1
 fi

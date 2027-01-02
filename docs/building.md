@@ -367,8 +367,8 @@ A separate Jacinto 5 pipeline targets the TI Jacinto 5 / DM814x
 (13TDDANA-DA10) head unit:
 
 * `scripts/build-j5-diag.sh` builds `entune-menu-j5`, `entune-menu-j5-menu`
-  (`-DOPENENTUNE_J5=1`), `touch_diag-j5`, `entune-term-j5`, and
-  `entune-bootslot-j5` with Cortex-A8-safe flags
+  (`-DOPENENTUNE_J5=1`), `touch_diag-j5`, `entune-term-j5`,
+  `entune-bootslot-j5`, and `entune-keyd-j5` with Cortex-A8-safe flags
   (`-mcpu=cortex-a8 -mfpu=neon -mfloat-abi=softfp`) and encodes the
   launchers under `targets/entune-2.0/payload/`.  Build checks reject
   fused-MAC attributes and non-Cortex-A8 instructions (SDIV/UDIV/VFMA).
@@ -377,19 +377,23 @@ A separate Jacinto 5 pipeline targets the TI Jacinto 5 / DM814x
   variants contain only the selected launcher/binary,
   `README-J5-DIAG.txt`, and licenses.  The `menu` variant contains
   `HfofshbSnnk.ti` (J5 menu launcher), `entune-menu`, `backup.sh`,
-  `touch_diag`, `entune-term`, `entune-bootslot`, `README-J5-MENU.txt`,
-  and licenses; it excludes `openentuned`, `aa-app`, `cp-app`, `boot.sh`,
-  installer payload, and SSH files.
-* `scripts/make-j5-diag-release.sh v0.0.3` (with
-  `J5_DIAG_VARIANT=menu`) produces `openentune-j5-diag-v0.0.3.files.tar.gz`
-  and `openentune-j5-diag-v0.0.3.img.bmap.zip` from a clean tagged tree.
+  `touch_diag`, `entune-term`, `entune-bootslot`, `entune-keyd`,
+  `README-J5-MENU.txt`, and licenses; it excludes `openentuned`, `aa-app`,
+  `cp-app`, `boot.sh`, installer payload, and SSH files.
+* `scripts/make-j5-diag-release.sh v0.0.4` (with
+  `J5_DIAG_VARIANT=menu`) produces `openentune-j5-diag-v0.0.4.files.tar.gz`
+  and `openentune-j5-diag-v0.0.4.img.bmap.zip` from a clean tagged tree.
   The display launcher runs `entune-menu-j5 --no-touch --diag-seconds 90`;
   the touch launcher runs `touch_diag-j5 90 0x7f05 3000000 -N -v`.  Both
   show a 90-second countdown, log to `/fs/U0/openentune-j5.log`, and exit
   back to the native UI without touching native ACUA listeners.  The menu
-  launcher preflights touch takeover/restore with `touch_diag -T`, runs
+  launcher preflights touch takeover/restore with `touch_diag -T`, starts
+  `entune-keyd` to drain physical keys and publish HOME presses, runs
   `entune-menu` with Run OpenEntune, Manage Installation, and Boot Slot
-  disabled, and always runs `entune-menu --restore` afterward.
+  disabled, and always runs `entune-menu --restore` afterward.  The J5 menu
+  exposes a TERMINAL tile that launches `entune-term`; while the terminal is
+  active the menu forwards ACUA touch events to its right-edge scrollbar and
+  closes it on physical HOME, returning to the menu on HOME or Ctrl-Alt-Q.
 
 ### `scripts/build-ifs.sh`
 

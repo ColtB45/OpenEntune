@@ -11,6 +11,7 @@
 #   $OPENENTUNE_BUILD/j5-diag/HfofshbSnnk-touch.ti
 #   $OPENENTUNE_BUILD/j5-diag/entune-term-j5
 #   $OPENENTUNE_BUILD/j5-diag/entune-bootslot-j5
+#   $OPENENTUNE_BUILD/j5-diag/entune-keyd-j5
 set -eu
 
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
@@ -137,9 +138,25 @@ $STRIP -o "$OUT/entune-bootslot-j5" "$OUT/entune-bootslot-j5.unstripped" \
     2>/dev/null || cp "$OUT/entune-bootslot-j5.unstripped" "$OUT/entune-bootslot-j5"
 rm -f "$OUT/entune-bootslot-j5.unstripped"
 
+echo "==> building J5 key daemon entune-keyd ($ARCHFLAGS)"
+$CC -O2 -Wall -Wextra $ARCHFLAGS -include stddef.h \
+    -I"$ROOT/framework/include" \
+    -I"$ROOT/targets/entune-2.0" \
+    -I"$ROOT/targets/entune-2.0/acua" \
+    -I"$ROOT/targets/entune-2.0/compat" \
+    "$ROOT/tools/entune-keyd.c" \
+    "$ROOT/targets/entune-2.0/acua/acua_gotfix.c" \
+    "$ROOT/targets/entune-2.0/acua/acua_regs.c" \
+    "$ROOT/targets/entune-2.0/compat/oe_elf.c" \
+    -o "$OUT/entune-keyd-j5.unstripped" \
+    -L"$OPENENTUNE_PREFIX/lib" -lsocket
+$STRIP -o "$OUT/entune-keyd-j5" "$OUT/entune-keyd-j5.unstripped" \
+    2>/dev/null || cp "$OUT/entune-keyd-j5.unstripped" "$OUT/entune-keyd-j5"
+rm -f "$OUT/entune-keyd-j5.unstripped"
+
 for bin in "$OUT/entune-menu-j5" "$OUT/entune-menu-j5-menu" \
            "$OUT/touch_diag-j5" "$OUT/entune-term-j5" \
-           "$OUT/entune-bootslot-j5"; do
+           "$OUT/entune-bootslot-j5" "$OUT/entune-keyd-j5"; do
     if command -v "${CROSS}-readelf" >/dev/null 2>&1; then
         if "${CROSS}-readelf" -A "$bin" | grep -q 'Fused-MAC'; then
             echo "ERROR: J5 diagnostic binary has fused-MAC attributes: $bin" >&2
@@ -169,9 +186,9 @@ ls -l "$OUT/entune-menu-j5" "$OUT/entune-menu-j5-menu" \
     "$OUT/HfofshbSnnk.ti" \
     "$OUT/HfofshbSnnk-menu.ti" "$OUT/touch_diag-j5" \
     "$OUT/HfofshbSnnk-touch.ti" "$OUT/entune-term-j5" \
-    "$OUT/entune-bootslot-j5"
+    "$OUT/entune-bootslot-j5" "$OUT/entune-keyd-j5"
 sha256sum "$OUT/entune-menu-j5" "$OUT/entune-menu-j5-menu" \
     "$OUT/HfofshbSnnk.ti" \
     "$OUT/HfofshbSnnk-menu.ti" "$OUT/touch_diag-j5" \
     "$OUT/HfofshbSnnk-touch.ti" "$OUT/entune-term-j5" \
-    "$OUT/entune-bootslot-j5"
+    "$OUT/entune-bootslot-j5" "$OUT/entune-keyd-j5"

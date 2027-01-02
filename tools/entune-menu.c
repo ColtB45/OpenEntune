@@ -40,8 +40,11 @@
 #include <sys/wait.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
+#include <sys/socket.h>
+#include <sys/un.h>
 #include <dirent.h>
 #include <pthread.h>
+#include <stdint.h>
 #include <dlfcn.h>
 
 #include <screen/screen.h>
@@ -73,6 +76,18 @@
 #define DEFAULT_ZORDER  3000000
 #define DRAIN_MAX       40
 #define POLL_US         5000
+
+/* J5 terminal bridge: entune-term connects to this AF_UNIX socket using the
+ * same platform touch IPC framing it already speaks for openentuned. */
+#define TERM_SOCK_PATH  "/tmp/entune-j5-term.sock"
+#define TERM_LOG_PATH   "/tmp/entune-term.run.log"
+#define HOME_COUNT_PATH "/tmp/entune-j5-home.count"
+#define TERM_IPC_MAGIC  0x4e45504fu
+#define TERM_IPC_MSG_HELLO        1
+#define TERM_IPC_MSG_HELLO_ACK    2
+#define TERM_IPC_MSG_TOUCH_ATTACH 11
+#define TERM_IPC_MSG_TOUCH_EVENT  13
+#define TERM_IPC_HDR_SIZE 16
 
 /* Child processes must not inherit this menu's QNX Screen / ACUA / socket
  * connections.  Keeping those connections open across fork+exec into the
@@ -708,6 +723,7 @@ enum {
     BTN_MAIN_REBOOT = 104,
     BTN_MAIN_EXIT = 105,
     BTN_MAIN_BOOT = 106,
+    BTN_MAIN_TERMINAL = 107,
     BTN_CONFIRM_START = 200,
     BTN_CONFIRM_CANCEL = 201,
     BTN_MSG_OK = 300,
@@ -772,6 +788,17 @@ static int g_have_touch_diag;
 static int g_have_cp_app;
 static int g_have_aa_app;
 static int g_have_start_ssh;
+static int g_have_term;
+static int g_start_terminal;
+static pid_t g_term_child = -1;
+static int g_term_listen = -1;
+static int g_term_client = -1;
+static int g_term_ready;
+static unsigned char g_term_rx[512];
+static size_t g_term_rxlen;
+static unsigned int g_home_count_seen;
+static long g_term_home_poll_ms;
+static long g_term_home_kill_ms;
 static char g_backup_out[256];
 static int g_confirm_done;
 static int g_backup_child = -1;
@@ -2600,6 +2627,320 @@ static void open_restore_select(void)
     g_screen = SCR_BOOT_RESTORE_SELECT;
 }
 
+/* ---- J5 terminal bridge --------------------------------------------- */
+
+static int term_send_all(int fd, const unsigned char *p, size_t len)
+{
+    while (len > 0) {
+        ssize_t n = send(fd, p, len, 0);
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            return -1;
+        }
+        if (n == 0) return -1;
+        p += n;
+        len -= (size_t)n;
+    }
+    return 0;
+}
+
+static void term_client_close(void)
+{
+    if (g_term_client >= 0) {
+        close(g_term_client);
+        g_term_client = -1;
+    }
+    g_term_ready = 0;
+    g_term_rxlen = 0;
+}
+
+static void term_socket_close(void)
+{
+    term_client_close();
+    if (g_term_listen >= 0) {
+        close(g_term_listen);
+        g_term_listen = -1;
+    }
+    unlink(TERM_SOCK_PATH);
+}
+
+static int term_send_frame(uint16_t type, uint32_t seq,
+                           const void *payload, uint32_t len)
+{
+    unsigned char frame[TERM_IPC_HDR_SIZE + 64];
+
+    if (g_term_client < 0) return -1;
+    if (len > (uint32_t)sizeof(frame) - TERM_IPC_HDR_SIZE) return -1;
+    {
+        uint32_t magic = TERM_IPC_MAGIC;
+        uint16_t flags = 0;
+        memcpy(frame + 0, &magic, 4);
+        memcpy(frame + 4, &type, 2);
+        memcpy(frame + 6, &flags, 2);
+        memcpy(frame + 8, &len, 4);
+        memcpy(frame + 12, &seq, 4);
+    }
+    if (len > 0 && payload) memcpy(frame + TERM_IPC_HDR_SIZE, payload, len);
+    if (term_send_all(g_term_client, frame,
+                      TERM_IPC_HDR_SIZE + (size_t)len) != 0) {
+        say("terminal socket send failed: %s", strerror(errno));
+        term_client_close();
+        return -1;
+    }
+    return 0;
+}
+
+static int term_read_home_count(unsigned int *out)
+{
+    FILE *f = fopen(HOME_COUNT_PATH, "r");
+    unsigned int v = 0;
+
+    if (!f) return -1;
+    if (fscanf(f, "%u", &v) != 1) v = 0;
+    fclose(f);
+    if (out) *out = v;
+    return 0;
+}
+
+static void term_show_menu_window(int visible)
+{
+    if (!g_screen_ok || !g_win) return;
+    screen_set_window_property_iv(g_win, SCREEN_PROPERTY_VISIBLE,
+                                  &visible);
+}
+
+static void term_forward_touch(int state, int x, int y)
+{
+    int32_t ev[3];
+    int action;
+
+    if (g_term_child <= 0 || g_term_client < 0 || !g_term_ready) return;
+    if (state == 2) action = 0;       /* ACUA press -> platform down */
+    else if (state == 1) action = 2;  /* ACUA move -> platform move */
+    else if (state == 4) action = 1;  /* ACUA release -> platform up */
+    else return;
+    ev[0] = x;
+    ev[1] = y;
+    ev[2] = action;
+    (void)term_send_frame(TERM_IPC_MSG_TOUCH_EVENT, 0, ev, sizeof(ev));
+}
+
+static void term_net_tick(void)
+{
+    if (g_term_child <= 0 || g_term_listen < 0) return;
+
+    if (g_term_client < 0) {
+        int fd = accept(g_term_listen, NULL, NULL);
+        if (fd >= 0) {
+            int fl = fcntl(fd, F_GETFL, 0);
+            if (fl >= 0) fcntl(fd, F_SETFL, fl | O_NONBLOCK);
+            g_term_client = fd;
+            g_term_ready = 0;
+            g_term_rxlen = 0;
+            say("terminal touch socket connected");
+        }
+    }
+    if (g_term_client < 0) return;
+
+    for (;;) {
+        ssize_t n;
+        if (g_term_rxlen >= sizeof(g_term_rx)) {
+            say("terminal socket frame too large; reconnecting");
+            term_client_close();
+            return;
+        }
+        n = recv(g_term_client, g_term_rx + g_term_rxlen,
+                 sizeof(g_term_rx) - g_term_rxlen, 0);
+        if (n > 0) {
+            g_term_rxlen += (size_t)n;
+        } else if (n == 0) {
+            say("terminal touch socket closed");
+            term_client_close();
+            return;
+        } else {
+            if (errno == EINTR) continue;
+            if (errno == EAGAIN || errno == EWOULDBLOCK) break;
+            say("terminal socket recv failed: %s", strerror(errno));
+            term_client_close();
+            return;
+        }
+        /* Parse any complete frames in the receive buffer. */
+        for (;;) {
+            uint32_t magic = 0, len = 0, seq = 0;
+            uint16_t type = 0, flags = 0;
+            if (g_term_rxlen < TERM_IPC_HDR_SIZE) break;
+            memcpy(&magic, g_term_rx + 0, 4);
+            memcpy(&type, g_term_rx + 4, 2);
+            memcpy(&flags, g_term_rx + 6, 2);
+            memcpy(&len, g_term_rx + 8, 4);
+            memcpy(&seq, g_term_rx + 12, 4);
+            (void)flags;
+            if (magic != TERM_IPC_MAGIC ||
+                len > sizeof(g_term_rx) - TERM_IPC_HDR_SIZE) {
+                say("terminal socket bad frame magic/length");
+                term_client_close();
+                return;
+            }
+            if (g_term_rxlen < TERM_IPC_HDR_SIZE + (size_t)len) break;
+            if (type == TERM_IPC_MSG_HELLO) {
+                (void)term_send_frame(TERM_IPC_MSG_HELLO_ACK, seq, NULL, 0);
+            } else if (type == TERM_IPC_MSG_TOUCH_ATTACH) {
+                g_term_ready = 1;
+                say("terminal touch attached");
+            }
+            {
+                size_t used = TERM_IPC_HDR_SIZE + (size_t)len;
+                memmove(g_term_rx, g_term_rx + used,
+                        g_term_rxlen - used);
+                g_term_rxlen -= used;
+            }
+        }
+    }
+}
+
+static void start_terminal(void)
+{
+    char path[320];
+    int s, fl;
+    struct sockaddr_un addr;
+    pid_t pid;
+
+    if (!g_j5_mode || !g_have_term) return;
+    if (g_term_child > 0) return;
+    snprintf(path, sizeof(path), "%s/entune-term", g_root);
+    if (access(path, X_OK) != 0) {
+        set_message("TERMINAL NOT FOUND",
+                    "ENTUNE-TERM IS MISSING FROM THIS USB DRIVE.",
+                    g_root, SCR_MAIN);
+        return;
+    }
+
+    unlink(TERM_SOCK_PATH);
+    s = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (s < 0) {
+        set_message("TERMINAL START FAILED",
+                    "CANNOT CREATE TERMINAL TOUCH SOCKET.",
+                    strerror(errno), SCR_MAIN);
+        return;
+    }
+    memset(&addr, 0, sizeof(addr));
+    addr.sun_family = AF_UNIX;
+    snprintf(addr.sun_path, sizeof(addr.sun_path), "%s", TERM_SOCK_PATH);
+    if (bind(s, (struct sockaddr *)&addr, sizeof(addr)) != 0 ||
+        listen(s, 1) != 0) {
+        char err[64];
+        snprintf(err, sizeof(err), "%s", strerror(errno));
+        close(s);
+        unlink(TERM_SOCK_PATH);
+        set_message("TERMINAL START FAILED",
+                    "CANNOT LISTEN FOR TERMINAL TOUCH.", err, SCR_MAIN);
+        return;
+    }
+    fl = fcntl(s, F_GETFL, 0);
+    if (fl >= 0) fcntl(s, F_SETFL, fl | O_NONBLOCK);
+    g_term_listen = s;
+    term_client_close();
+    g_home_count_seen = 0;
+    (void)term_read_home_count(&g_home_count_seen);
+    g_term_home_poll_ms = now_ms();
+    g_term_home_kill_ms = 0;
+
+    pid = fork();
+    if (pid < 0) {
+        int e = errno;
+        term_socket_close();
+        set_message("TERMINAL START FAILED", "FORK FAILED.",
+                    strerror(e), SCR_MAIN);
+        return;
+    }
+    if (pid == 0) {
+        int fd;
+        /* Do not call setsid(): on QNX 6.5 it tears down the shared
+         * ArtMsg_Server/ACUA session services. */
+        fd = open(TERM_LOG_PATH, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        if (fd >= 0) {
+            dup2(fd, STDOUT_FILENO);
+            dup2(fd, STDERR_FILENO);
+            if (fd > 2) close(fd);
+        }
+        fd = open("/dev/null", O_RDONLY);
+        if (fd >= 0) {
+            dup2(fd, STDIN_FILENO);
+            if (fd > 2) close(fd);
+        }
+        setenv("OPENENTUNE_SOCKET", TERM_SOCK_PATH, 1);
+        close_extra_fds();
+        execl(path, path, (char *)NULL);
+        _exit(127);
+    }
+    g_term_child = pid;
+    g_pressed = BTN_NONE;
+    term_show_menu_window(0);
+    say("terminal started pid %d", (int)pid);
+}
+
+static void finish_terminal(int status)
+{
+    int code = -1, sig = 0;
+
+    if (WIFEXITED(status)) code = WEXITSTATUS(status);
+    else if (WIFSIGNALED(status)) sig = WTERMSIG(status);
+    say("terminal exited status=%d exit=%d signal=%d", status, code, sig);
+    term_socket_close();
+    g_term_child = -1;
+    g_term_home_kill_ms = 0;
+    g_pressed = BTN_NONE;
+    g_screen = SCR_MAIN;
+    term_show_menu_window(1);
+}
+
+static void stop_terminal_child(void)
+{
+    if (g_term_child > 0) {
+        int status;
+        int i;
+        pid_t pid = g_term_child;
+        say("stopping terminal pid %d", (int)pid);
+        kill(pid, SIGTERM);
+        for (i = 0; i < 100; i++) {
+            pid_t r = waitpid(pid, &status, WNOHANG);
+            if (r == pid || (r < 0 && errno == ECHILD)) break;
+            usleep(20000);
+        }
+        if (i >= 100) {
+            kill(pid, SIGKILL);
+            waitpid(pid, &status, 0);
+        }
+        g_term_child = -1;
+    }
+    term_socket_close();
+}
+
+static void term_check_home(void)
+{
+    long now = now_ms();
+    unsigned int cur;
+
+    if (g_term_child <= 0) return;
+    if (g_term_home_kill_ms != 0) {
+        if (now - g_term_home_kill_ms > 2000) {
+            say("terminal ignored HOME exit; sending SIGKILL");
+            kill(g_term_child, SIGKILL);
+            g_term_home_kill_ms = now - 1500;
+        }
+        return;
+    }
+    if (now - g_term_home_poll_ms < 100) return;
+    g_term_home_poll_ms = now;
+    if (term_read_home_count(&cur) != 0) return;
+    if (cur != g_home_count_seen) {
+        g_home_count_seen = cur;
+        say("terminal: physical HOME pressed (count %u)", cur);
+        kill(g_term_child, SIGTERM);
+        g_term_home_kill_ms = now;
+    }
+}
+
 static void activate_button(int btn)
 {
     if (g_j5_mode &&
@@ -2659,6 +3000,10 @@ static void activate_button(int btn)
     }
     if (btn == BTN_MAIN_BOOT) {
         open_boot_manager();
+        return;
+    }
+    if (btn == BTN_MAIN_TERMINAL) {
+        if (g_j5_mode && g_have_term) start_terminal();
         return;
     }
     if (btn == BTN_MAIN_REBOOT) {
@@ -2814,19 +3159,20 @@ static void grid_cell_rect(int slot, int *x, int *y, int *w, int *h)
 
 static void draw_main(canvas_t *cv)
 {
-    static const char *titles[7] = {
+    static const char *titles[8] = {
         "BACKUP\nUNIT",
         "RUN\nOPENENTUNE\nFROM USB",
         "SYSTEM\nINFO",
         "MANAGE\nINSTALLATION",
         "REBOOT\nUNIT",
         "EXIT TO\nSTOCK UI",
-        "BOOT\nSLOT"
+        "BOOT\nSLOT",
+        "TERMINAL\nUSB KEYBOARD"
     };
     char footer[200];
     char subtitle[128];
     int i;
-    int avail[7];
+    int avail[8];
 
     avail[0] = g_have_backup_script;
     avail[1] = g_j5_mode ? 0 : g_have_openentuned;
@@ -2835,6 +3181,7 @@ static void draw_main(canvas_t *cv)
     avail[4] = 1;
     avail[5] = 1;
     avail[6] = g_j5_mode ? 0 : 1;
+    avail[7] = g_j5_mode ? g_have_term : 0;
 
     fill_rect(cv, 0, 0, SCR_W, SCR_H, rgb(9, 13, 20));
     if (g_diag_seconds > 0) {
@@ -2848,8 +3195,10 @@ static void draw_main(canvas_t *cv)
 
     for (i = 0; i < GRID_SLOTS; i++) {
         int x, y, w, h;
+        int is_tile;
         grid_cell_rect(i, &x, &y, &w, &h);
-        if (i >= 7) {
+        is_tile = (i < 7) || (i == 7 && g_j5_mode);
+        if (!is_tile) {
             if (i == 7 && g_diag_seconds > 0) {
                 char cbuf[48];
                 int left = g_diag_left > 0 ? g_diag_left : 0;
@@ -3610,6 +3959,7 @@ static void destroy_screen(void)
 static void cleanup_all(void)
 {
     if (g_cleaned) return;
+    stop_terminal_child();
     live_close();
     stop_backup_child();
     acua_cleanup();
@@ -3623,7 +3973,8 @@ static int ui_hit(int x, int y)
 {
     if (g_screen == SCR_MAIN) {
         int i;
-        for (i = 0; i < 7; i++) {
+        int count = (g_j5_mode && g_have_term) ? 8 : 7;
+        for (i = 0; i < count; i++) {
             int bx, by, bw, bh;
             if (g_j5_mode && (i == 1 || i == 3 || i == 6)) continue;
             grid_cell_rect(i, &bx, &by, &bw, &bh);
@@ -3732,6 +4083,11 @@ static int handle_touch_msg(const unsigned char *buf, int *dirty)
     if (y < 0) y = 0;
     if (y >= SCR_H) y = SCR_H - 1;
 
+    if (g_term_child > 0) {
+        term_forward_touch(state, x, y);
+        return 1;
+    }
+
     if (state == 2) { /* press */
         int hit = ui_hit(x, y);
         if (hit != g_pressed) {
@@ -3766,6 +4122,7 @@ static void usage(const char *prog)
 "  --zorder <n>       Screen overlay z-order (default 3000000)\n"
 "  --no-touch         skip ACUA touch initialization/takeover\n"
 "  --diag-seconds <n> auto-exit after <n> seconds with a countdown\n"
+"  --terminal         start the J5 TERMINAL tile immediately (bench test)\n"
 "  --restore          restore the saved native touch snapshot and exit\n"
 "  -h, --help         this help\n", prog);
 }
@@ -3810,6 +4167,8 @@ int main(int argc, char **argv)
         } else if (!strcmp(argv[i], "--diag-seconds") && i + 1 < argc) {
             g_diag_seconds = atoi(argv[++i]);
             if (g_diag_seconds < 0) g_diag_seconds = 0;
+        } else if (!strcmp(argv[i], "--terminal")) {
+            g_start_terminal = 1;
         } else if (!strcmp(argv[i], "--restore")) {
             restore_only = 1;
         } else {
@@ -3825,6 +4184,7 @@ int main(int argc, char **argv)
     sigaction(SIGINT, &st, NULL);
     sigaction(SIGTERM, &st, NULL);
     sigaction(SIGHUP, &st, NULL);
+    signal(SIGPIPE, SIG_IGN);
 
     memset(&sa, 0, sizeof(sa));
     sa.sa_sigaction = on_fault_signal;
@@ -3863,10 +4223,12 @@ int main(int argc, char **argv)
         snprintf(p, sizeof(p), "%s/ssh/start_ssh.sh", g_root);
         g_have_start_ssh = access(p, R_OK) == 0 ||
                            access(p, X_OK) == 0;
+        snprintf(p, sizeof(p), "%s/entune-term", g_root);
+        g_have_term = access(p, X_OK) == 0;
     }
-    say("usb: backup=%d openentuned=%d aa=%d cp=%d diag=%d ssh=%d",
+    say("usb: backup=%d openentuned=%d aa=%d cp=%d diag=%d ssh=%d term=%d",
         g_have_backup_script, g_have_openentuned, g_have_aa_app,
-        g_have_cp_app, g_have_touch_diag, g_have_start_ssh);
+        g_have_cp_app, g_have_touch_diag, g_have_start_ssh, g_have_term);
     oe_read_system_info(&g_sysinfo);
     refresh_p6_payload();
     resolve_helper();
@@ -3894,6 +4256,10 @@ int main(int argc, char **argv)
     }
     render_ui();
     last_render = now_ms();
+    if (g_start_terminal) {
+        start_terminal();
+        if (g_term_child <= 0) g_stop = 1;
+    }
 
     while (!g_stop) {
         long now = now_ms();
@@ -3913,6 +4279,22 @@ int main(int argc, char **argv)
                 say("libacua fault in receive loop");
                 g_exit_code = 9;
                 break;
+            }
+        }
+
+        if (g_term_child > 0) {
+            int tstatus;
+            pid_t tr;
+            term_net_tick();
+            term_check_home();
+            tr = waitpid(g_term_child, &tstatus, WNOHANG);
+            if (tr == g_term_child) {
+                finish_terminal(tstatus);
+                dirty = 1;
+                last_render = 0;
+            } else {
+                usleep(POLL_US);
+                continue;
             }
         }
 
