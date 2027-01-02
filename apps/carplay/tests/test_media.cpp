@@ -97,6 +97,16 @@ int main() {
     check(same, "mic PCM is big-endian RTP payload");
   }
   mic.stop();
+
+  // 20 ms of mono 16 kHz input must yield exactly one 20 ms 8 kHz packet.
+  check(mic.start(to, key, CP_CODEC_LPCM, 8000, 1, 100, 160),
+        "8 kHz microphone starts");
+  mic.feed(reinterpret_cast<const uint8_t *>(pcm), sizeof(pcm));
+  mic.stop();
+  check(net_recvfrom(rx, pkt, sizeof(pkt), 1000, &from) == 12 + 320 + 16 + 8,
+        "one 8 kHz packet for 20 ms of capture");
+  check(net_recvfrom(rx, pkt, sizeof(pkt), 100, &from) <= 0,
+        "no extra packet from unconverted 16 kHz input");
   net_close(rx);
 
   std::printf("%s (%d checks)\n",

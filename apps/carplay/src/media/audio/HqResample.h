@@ -43,7 +43,7 @@
 #define HQRS_NEON 1
 #endif
 
-#define HQRS_MAX_TAPS 96   /* a multiple of 4 */
+#define HQRS_MAX_TAPS 144   /* a multiple of 4; 16 kHz to 8 kHz needs 140 */
 #define HQRS_TABLES 16
 #define HQRS_ATTEN_DB 100.0
 #define HQRS_PASS (20000.0 / 44100.0)   /* the pass band's end, of the lower rate */
