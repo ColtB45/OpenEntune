@@ -361,24 +361,35 @@ licenses/
 drive, or install/update the persistent `/fs/sd0/p6/openentune/` payload and
 hooked passive boot image through **MANAGE INSTALLATION**.
 
-### Jacinto 5 diagnostic bundle (`scripts/make-j5-diag-release.sh`)
+### Jacinto 5 USB bundle (`scripts/make-j5-diag-release.sh`)
 
-A separate diagnostic-only pipeline targets the TI Jacinto 5 / DM814x
-(13TDDANA-DA10) display bring-up test:
+A separate Jacinto 5 pipeline targets the TI Jacinto 5 / DM814x
+(13TDDANA-DA10) head unit:
 
-* `scripts/build-j5-diag.sh` builds `entune-menu-j5` and `touch_diag-j5`
-  with Cortex-A8-safe flags (`-mcpu=cortex-a8 -mfpu=neon -mfloat-abi=softfp`)
-  and encodes their launchers under `targets/entune-2.0/payload/`.
-* `scripts/package-j5-diag.sh` assembles a minimal USB tree containing only
-  the selected diagnostic launcher/binary, `README-J5-DIAG.txt`, and license
-  files (`J5_DIAG_VARIANT=display` or `touch`).
-* `scripts/make-j5-diag-release.sh v0.0.1` produces
-  `openentune-j5-diag-v0.0.1.files.tar.gz` and
-  `openentune-j5-diag-v0.0.1.img.bmap.zip` from a clean tagged tree.  The
-  display launcher runs `entune-menu-j5 --no-touch --diag-seconds 90`; the
-  touch launcher runs `touch_diag-j5 90 0x7f05 3000000 -N -v`.  Both show a
-  90-second countdown, log to `/fs/U0/openentune-j5.log`, and exit back to
-  the native UI without touching native ACUA listeners.
+* `scripts/build-j5-diag.sh` builds `entune-menu-j5`, `entune-menu-j5-menu`
+  (`-DOPENENTUNE_J5=1`), `touch_diag-j5`, `entune-term-j5`, and
+  `entune-bootslot-j5` with Cortex-A8-safe flags
+  (`-mcpu=cortex-a8 -mfpu=neon -mfloat-abi=softfp`) and encodes the
+  launchers under `targets/entune-2.0/payload/`.  Build checks reject
+  fused-MAC attributes and non-Cortex-A8 instructions (SDIV/UDIV/VFMA).
+* `scripts/package-j5-diag.sh` assembles a minimal USB tree and files
+  tarball (`J5_DIAG_VARIANT=display`, `touch`, or `menu`).  Diagnostic
+  variants contain only the selected launcher/binary,
+  `README-J5-DIAG.txt`, and licenses.  The `menu` variant contains
+  `HfofshbSnnk.ti` (J5 menu launcher), `entune-menu`, `backup.sh`,
+  `touch_diag`, `entune-term`, `entune-bootslot`, `README-J5-MENU.txt`,
+  and licenses; it excludes `openentuned`, `aa-app`, `cp-app`, `boot.sh`,
+  installer payload, and SSH files.
+* `scripts/make-j5-diag-release.sh v0.0.3` (with
+  `J5_DIAG_VARIANT=menu`) produces `openentune-j5-diag-v0.0.3.files.tar.gz`
+  and `openentune-j5-diag-v0.0.3.img.bmap.zip` from a clean tagged tree.
+  The display launcher runs `entune-menu-j5 --no-touch --diag-seconds 90`;
+  the touch launcher runs `touch_diag-j5 90 0x7f05 3000000 -N -v`.  Both
+  show a 90-second countdown, log to `/fs/U0/openentune-j5.log`, and exit
+  back to the native UI without touching native ACUA listeners.  The menu
+  launcher preflights touch takeover/restore with `touch_diag -T`, runs
+  `entune-menu` with Run OpenEntune, Manage Installation, and Boot Slot
+  disabled, and always runs `entune-menu --restore` afterward.
 
 ### `scripts/build-ifs.sh`
 

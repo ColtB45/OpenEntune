@@ -121,6 +121,8 @@ static void usage(FILE *out, const char *argv0)
             "                  logged toggle for the menus (requires USB drive)\n"
             "  backup <prog1|prog2> <usb-root> [status-file]\n"
             "                  back up one slot image to the USB backup folder\n"
+            "  backup-image <prog1|prog2> <usb-root> [status-file]\n"
+            "                  copy a slot image without touching the boot record\n"
             "  restore <backup-slot> <target-slot> <usb-root> [status-file]\n"
             "                  restore a slot backup to the passive slot\n"
             "  wait-commit     wait until the QSPI boot record is committed/stable\n"
@@ -834,6 +836,24 @@ int main(int argc, char **argv)
                        sizeof(next), &counter, &have_counter);
         return oe_slot_backup_run(slot, usb_root, status_path, active, next,
                                   counter, have_counter);
+    }
+
+    if (strcmp(cmd, "backup-image") == 0) {
+        const char *slot, *usb_root, *status_path;
+        if (argc != 4 && argc != 5) {
+            fprintf(stderr,
+                    "entune-bootslot: backup-image requires <prog1|prog2> <usb-root> [status-file]\n");
+            return 2;
+        }
+        slot = argv[2];
+        usb_root = argv[3];
+        status_path = argc == 5 ? argv[4] : NULL;
+        if (strcmp(slot, "prog1") != 0 && strcmp(slot, "prog2") != 0) {
+            fprintf(stderr, "entune-bootslot: backup-image slot must be prog1 or prog2\n");
+            return 2;
+        }
+        return oe_slot_backup_run(slot, usb_root, status_path, "unknown",
+                                  "unknown", 0, 0);
     }
 
     if (strcmp(cmd, "restore") == 0) {

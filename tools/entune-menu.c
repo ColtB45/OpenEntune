@@ -60,6 +60,12 @@
 #include "oe_draw.h"
 #include "openentune/Logging.h"
 
+#ifdef OPENENTUNE_J5
+#define OE_J5_BUILD 1
+#else
+#define OE_J5_BUILD 0
+#endif
+
 #define CMD_TOUCH       0x80000040u
 #define MSG_TOUCH       0x210
 #define RCV_SIZE        0x410
@@ -758,6 +764,7 @@ static int g_no_touch;
 static int g_diag_seconds;
 static long g_diag_end_ms;
 static int g_diag_left;
+static int g_j5_mode = OE_J5_BUILD;
 static char g_root[256];
 static int g_have_backup_script;
 static int g_have_openentuned;
@@ -981,6 +988,7 @@ static int reload_boot_info(void)
 {
     memset(&g_boot_info, 0, sizeof(g_boot_info));
     g_boot_loaded = 0;
+    if (g_j5_mode) return -1;
     if (resolve_helper() != 0) return -1;
     if (oe_boot_slot_query(g_helper, &g_boot_info) == 0)
         g_boot_loaded = 1;
@@ -1901,6 +1909,7 @@ static int spawn_maint_helper(char *const argv[], const char *logpath)
 
 static void open_boot_manager(void)
 {
+    if (g_j5_mode) return;
     reload_boot_info();
     g_screen = SCR_BOOT_MANAGER;
 }
@@ -2002,6 +2011,7 @@ static void open_confirm_boot(int kind, int slot)
 
 static void open_manage_install(void)
 {
+    if (g_j5_mode) return;
     refresh_manage_state();
     g_screen = SCR_MANAGE_INSTALL;
 }
@@ -2592,6 +2602,14 @@ static void open_restore_select(void)
 
 static void activate_button(int btn)
 {
+    if (g_j5_mode &&
+        (btn == BTN_MAIN_RUN || btn == BTN_MAIN_INSTALL ||
+         btn == BTN_MAIN_BOOT || btn == BTN_MANAGE_INSTALL ||
+         btn == BTN_MANAGE_UNINSTALL || btn == BTN_BOOT_TOGGLE ||
+         btn == BTN_BOOT_BACKUP1 || btn == BTN_BOOT_BACKUP2 ||
+         btn == BTN_BOOT_RESTORE || btn == BTN_BOOT_BRESTORE1 ||
+         btn == BTN_BOOT_BRESTORE2))
+        return;
     if (btn == BTN_MAIN_BACKUP) {
         if (!g_have_backup_script) {
             set_message("BACKUP UNAVAILABLE",
@@ -2811,12 +2829,12 @@ static void draw_main(canvas_t *cv)
     int avail[7];
 
     avail[0] = g_have_backup_script;
-    avail[1] = g_have_openentuned;
+    avail[1] = g_j5_mode ? 0 : g_have_openentuned;
     avail[2] = 1;
-    avail[3] = 1;
+    avail[3] = g_j5_mode ? 0 : 1;
     avail[4] = 1;
     avail[5] = 1;
-    avail[6] = 1;
+    avail[6] = g_j5_mode ? 0 : 1;
 
     fill_rect(cv, 0, 0, SCR_W, SCR_H, rgb(9, 13, 20));
     if (g_diag_seconds > 0) {
@@ -3063,7 +3081,11 @@ static void draw_system_info(canvas_t *cv)
         }
 
         y = 276;
-        if (g_boot_loaded && g_boot_info.active_known) {
+        if (g_j5_mode) {
+            draw_text(cv, xleft, y, 2, "BOOT SLOT INFO:", rgb(230, 239, 250));
+            draw_text(cv, xleft, y + 24, 2, "NOT USED ON JACINTO 5",
+                      rgb(178, 208, 235));
+        } else if (g_boot_loaded && g_boot_info.active_known) {
             snprintf(buf, sizeof(buf), "ACTIVE SLOT: %s", g_boot_info.active);
             draw_text(cv, xleft, y, 2, buf, rgb(230, 239, 250));
             snprintf(buf, sizeof(buf), "NEXT SLOT: %s",
@@ -3603,6 +3625,7 @@ static int ui_hit(int x, int y)
         int i;
         for (i = 0; i < 7; i++) {
             int bx, by, bw, bh;
+            if (g_j5_mode && (i == 1 || i == 3 || i == 6)) continue;
             grid_cell_rect(i, &bx, &by, &bw, &bh);
             if (x >= bx && x < bx + bw && y >= by && y < by + bh)
                 return BTN_MAIN_BACKUP + i;
@@ -3809,23 +3832,20 @@ int main(int argc, char **argv)
     sigaction(SIGSEGV, &sa, NULL);
     sigaction(SIGBUS, &sa, NULL);
 
-    say("root=%s pno=0x%04x zorder=%d no_touch=%d diag_seconds=%d",
-        g_root, g_pno, zorder, g_no_touch, g_diag_seconds);
-    if (g_no_touch) {
-        if (restore_only) {
+    say("root=%s pno=0x%04x zorder=%d no_touch=%d diag_seconds=%d j5=%d",
+        g_root, g_pno, zorder, g_no_touch, g_diag_seconds, g_j5_mode);
+    if (restore_only) {
+        if (g_no_touch) {
             say("--restore cannot be combined with --no-touch");
             return 2;
         }
-    } else {
-        if (acua_init((int)g_pno, restore_only) != 0) {
-            say("ACUA initialization failed");
+        if (acua_init((int)g_pno, 1) != 0) {
+            say("ACUA restore failed");
             acua_cleanup();
             return 1;
         }
-        if (restore_only) {
-            say("native touch listeners restored");
-            return 0;
-        }
+        say("native touch listeners restored");
+        return 0;
     }
 
     {
@@ -3859,6 +3879,13 @@ int main(int argc, char **argv)
     if (init_screen(zorder) != 0) {
         cleanup_all();
         return 1;
+    }
+    if (!g_no_touch) {
+        if (acua_init((int)g_pno, 0) != 0) {
+            say("ACUA initialization failed");
+            cleanup_all();
+            return 1;
+        }
     }
     if (g_diag_seconds > 0) {
         g_diag_left = g_diag_seconds;

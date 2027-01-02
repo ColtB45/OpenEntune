@@ -269,52 +269,76 @@ cpio_trailer "$RAM_ARCHIVE"
 echo Archiving volatile RAM filesystems took $SECONDS seconds... > "$OUT/ramfs.log" 2>&1
 echo Archiving volatile RAM filesystems took $SECONDS seconds...
 
-# Dump QSPI NOR flash
-status "RUNNING|22|DUMPING QSPI NOR FLASH|$OUT"
+# Detect the Jacinto 5 / DM814x-DM816x target.  Its flash/boot layout is not
+# the DRA74x QSPI map, so skip the DRA74x /dev/mem QSPI dump and use the
+# boot-record-free slot image copier.
+UNAME_A=$(uname -a 2>&1)
+IS_J5=0
+case "$UNAME_A" in
+	*DM814*|*DM816*) IS_J5=1 ;;
+esac
+if test -e /fs/sd0/j5_version.dat ;then
+	IS_J5=1
+fi
+
+# Dump QSPI NOR flash (DRA74x only)
+if test "$IS_J5" = "1" ;then
+	status "RUNNING|22|SKIPPING QSPI NOR FLASH|$OUT"
+else
+	status "RUNNING|22|DUMPING QSPI NOR FLASH|$OUT"
+fi
 BAKSECONDS=$((BAKSECONDS + SECONDS))
 SECONDS=0
-echo Dumping QSPI NOR flash...
-dd if=/dev/mem of="$OUT/qspi_nor.dump" bs=4096 skip=376832 count=8192 > "$OUT/qspi_nor.dump.log" 2>&1
-RC=$?
-echo Dumping QSPI NOR flash took $SECONDS seconds... >> "$OUT/qspi_nor.dump.log" 2>&1
-echo Dumping QSPI NOR flash took $SECONDS seconds...
-if test "$RC" != "0" ;then
-	echo "WARNING: QSPI NOR dump failed (status $RC)" >> "$OUT/qspi_nor.dump.log" 2>&1
-	FAILED=1
+if test "$IS_J5" = "1" ;then
+	echo "QSPI NOR dump skipped on Jacinto 5 (DRA74x memory map does not apply)" > "$OUT/qspi_nor.dump.log" 2>&1
+	echo "QSPI NOR dump skipped on Jacinto 5" >> "$OUT/ident.txt" 2>&1
+	echo "Skipping QSPI NOR dump on Jacinto 5..."
+else
+	echo Dumping QSPI NOR flash...
+	dd if=/dev/mem of="$OUT/qspi_nor.dump" bs=4096 skip=376832 count=8192 > "$OUT/qspi_nor.dump.log" 2>&1
+	RC=$?
+	echo Dumping QSPI NOR flash took $SECONDS seconds... >> "$OUT/qspi_nor.dump.log" 2>&1
+	echo Dumping QSPI NOR flash took $SECONDS seconds...
+	if test "$RC" != "0" ;then
+		echo "WARNING: QSPI NOR dump failed (status $RC)" >> "$OUT/qspi_nor.dump.log" 2>&1
+		FAILED=1
+	fi
+
+	# Append the NOR boot record (if this unit still has one).
+	NOR="$OUT/qspi_nor.dump"
+	if test -s "$NOR" ;then
+		NOR_VER=$(dd if="$NOR" bs=1 skip=$((0x380078)) count=10 2>/dev/null | clean_text)
+		NOR_PART=$(dd if="$NOR" bs=1 skip=$((0x380094)) count=5 2>/dev/null | clean_text)
+		NOR_MODEL=$(dd if="$NOR" bs=1 skip=$((0x3800F0)) count=15 2>/dev/null | clean_text)
+		{
+			echo "NOR boot record (QSPI dump offset 0x380078)"
+			echo "---------------------------------------------"
+			if test -n "$NOR_VER" ;then
+				echo "Version                   : $NOR_VER"
+				echo "Part number               : $NOR_PART"
+				echo "Model/ID                  : $NOR_MODEL"
+			else
+				echo "Not present (record area is zeroed on this unit)"
+			fi
+			echo ""
+		} >> "$OUT/ident.txt" 2>&1
+	fi
 fi
 
-# Append the NOR boot record (if this unit still has one).
-NOR="$OUT/qspi_nor.dump"
-if test -s "$NOR" ;then
-	NOR_VER=$(dd if="$NOR" bs=1 skip=$((0x380078)) count=10 2>/dev/null | clean_text)
-	NOR_PART=$(dd if="$NOR" bs=1 skip=$((0x380094)) count=5 2>/dev/null | clean_text)
-	NOR_MODEL=$(dd if="$NOR" bs=1 skip=$((0x3800F0)) count=15 2>/dev/null | clean_text)
-	{
-		echo "NOR boot record (QSPI dump offset 0x380078)"
-		echo "---------------------------------------------"
-		if test -n "$NOR_VER" ;then
-			echo "Version                   : $NOR_VER"
-			echo "Part number               : $NOR_PART"
-			echo "Model/ID                  : $NOR_MODEL"
-		else
-			echo "Not present (record area is zeroed on this unit)"
-		fi
-		echo ""
-	} >> "$OUT/ident.txt" 2>&1
-fi
-
-# Save both boot-slot images (and manifests) through the shared helper so
-# the Boot Slot Manager can restore either backup to the passive slot.
+# Save both boot-slot images (and manifests) through the shared helper.
+# On Jacinto 5 use backup-image: copy /progX/secondary.ifs and write its
+# manifest without opening the DRA74x boot-record/QSPI APIs.
 status "RUNNING|28|BACKING UP BOOT SLOTS|$OUT"
 BAKSECONDS=$((BAKSECONDS + SECONDS))
 SECONDS=0
 echo Backing up boot slots...
 if test -x "$ROOT/entune-bootslot" ;then
+	if test "$IS_J5" = "1" ;then SLOT_CMD=backup-image; else SLOT_CMD=backup; fi
 	echo "=== prog1 ===" > "$OUT/slot_backup.log"
-	"$ROOT/entune-bootslot" backup prog1 "$ROOT" >> "$OUT/slot_backup.log" 2>&1
+	"$ROOT/entune-bootslot" "$SLOT_CMD" prog1 "$ROOT" >> "$OUT/slot_backup.log" 2>&1
 	RC1=$?
 	echo "=== prog2 ===" >> "$OUT/slot_backup.log"
-	"$ROOT/entune-bootslot" backup prog2 "$ROOT" >> "$OUT/slot_backup.log" 2>&1
+	"$ROOT/entune-bootslot" "$SLOT_CMD" prog2 "$ROOT" >> "$OUT/slot_backup.log" 2>&1
 	RC2=$?
 	if test "$RC1" != "0" -o "$RC2" != "0" ;then
 		echo "WARNING: boot-slot backup failed (status $RC1/$RC2)" >> "$OUT/ident.txt" 2>&1
