@@ -65,7 +65,7 @@
  *        - fading trail of recent points
  *        - panel with X/Y, press/move/release state, message counters,
  *          the raw 16-byte 0x210 payload, and observed min/max
- *        - bottom bar with pno, rate, receive rc and uptime
+ *        - bottom bar with pno, rate, receive rc and countdown to exit
  *
  *   4. Receive _sys_RcvMsg(pno, 0x410, buf, ...) on the SAME thread
  *      that was registered, repaint on change and once a second when
@@ -318,6 +318,7 @@ static int g_minx = 9999, g_miny = 9999, g_maxx = -1, g_maxy = -1;
 static int g_rate, g_rate_cnt;
 static long g_rate_t;
 static long g_t0;
+static int g_total_secs;
 
 #define TRAIL 48
 static int tr_x[TRAIL], tr_y[TRAIL], tr_s[TRAIL];
@@ -491,8 +492,11 @@ static frame_txt ft;
 
 static void render_prepare(unsigned short pno)
 {
-    long up = ms() - g_t0;
+    long rem_ms = (long)g_total_secs * 1000L - (ms() - g_t0);
+    long rem_s = rem_ms > 0 ? (rem_ms + 999L) / 1000L : 0;
     int lx = g_x + 34, ly = g_y - 34;
+
+    if (rem_s > g_total_secs) rem_s = g_total_secs;
 
     if (lx > SCR_W - 120) lx = g_x - 34 - 120;
     if (ly < 4) ly = 4;
@@ -535,8 +539,8 @@ static void render_prepare(unsigned short pno)
     else
         sprintf(ft.key, "KEY ---  %d", g_nkey);
 
-    sprintf(ft.bar, "PNO %04X  %d MSG/S  RC %d  UP %ldS",
-            pno, g_rate, g_lastrc, up / 1000);
+    sprintf(ft.bar, "PNO %04X  %d MSG/S  RC %d  CLOSING IN %ldS",
+            pno, g_rate, g_lastrc, rem_s);
 }
 
 /* ---- background fill ------------------------------------------------
@@ -1160,6 +1164,7 @@ int main(int argc, char **argv)
     secs = nai > 0 ? atoi(argv[ai[0]]) : 120;
     if (secs < 1)    secs = 1;
     if (secs > 3600) secs = 3600;
+    g_total_secs = secs;
     want = nai > 1 ? (unsigned short)strtoul(argv[ai[1]], 0, 0) : DEFAULT_PNO;
     zorder = nai > 2 ? atoi(argv[ai[2]]) : 2000000;
 

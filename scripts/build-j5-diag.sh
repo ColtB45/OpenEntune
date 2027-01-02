@@ -1,9 +1,11 @@
 #!/bin/sh
-# Cross-build the Jacinto 5 (Cortex-A8) display diagnostic for entune-menu.
+# Cross-build the Jacinto 5 (Cortex-A8) display and touch diagnostics.
 #
 # Output:
 #   $OPENENTUNE_BUILD/j5-diag/entune-menu-j5
 #   $OPENENTUNE_BUILD/j5-diag/HfofshbSnnk.ti
+#   $OPENENTUNE_BUILD/j5-diag/touch_diag-j5
+#   $OPENENTUNE_BUILD/j5-diag/HfofshbSnnk-touch.ti
 set -eu
 
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
@@ -54,23 +56,48 @@ $STRIP -o "$OUT/entune-menu-j5" "$OUT/entune-menu-j5.unstripped" \
     2>/dev/null || cp "$OUT/entune-menu-j5.unstripped" "$OUT/entune-menu-j5"
 rm -f "$OUT/entune-menu-j5.unstripped"
 
-if command -v "${CROSS}-readelf" >/dev/null 2>&1; then
-    if "${CROSS}-readelf" -A "$OUT/entune-menu-j5" | grep -q 'Fused-MAC'; then
-        echo "ERROR: J5 diagnostic binary has fused-MAC attributes" >&2
-        exit 1
+echo "==> building J5 diagnostic touch_diag ($ARCHFLAGS)"
+$CC -O2 $ARCHFLAGS -include stddef.h \
+    -I"$ROOT/framework/include" \
+    -I"$ROOT/targets/entune-2.0" \
+    -I"$ROOT/targets/entune-2.0/include" \
+    -I"$ROOT/targets/entune-2.0/acua" \
+    -I"$ROOT/targets/entune-2.0/compat" \
+    "$ROOT/tools/touch_diag.c" \
+    "$ROOT/targets/entune-2.0/oe_font.c" \
+    "$ROOT/targets/entune-2.0/acua/acua_gotfix.c" \
+    "$ROOT/targets/entune-2.0/acua/acua_regs.c" \
+    "$ROOT/targets/entune-2.0/compat/oe_elf.c" \
+    -o "$OUT/touch_diag-j5.unstripped" \
+    -L"$OPENENTUNE_PREFIX/lib" -lscreen -lsocket
+$STRIP -o "$OUT/touch_diag-j5" "$OUT/touch_diag-j5.unstripped" \
+    2>/dev/null || cp "$OUT/touch_diag-j5.unstripped" "$OUT/touch_diag-j5"
+rm -f "$OUT/touch_diag-j5.unstripped"
+
+for bin in "$OUT/entune-menu-j5" "$OUT/touch_diag-j5"; do
+    if command -v "${CROSS}-readelf" >/dev/null 2>&1; then
+        if "${CROSS}-readelf" -A "$bin" | grep -q 'Fused-MAC'; then
+            echo "ERROR: J5 diagnostic binary has fused-MAC attributes: $bin" >&2
+            exit 1
+        fi
     fi
-fi
-if command -v "${CROSS}-objdump" >/dev/null 2>&1; then
-    if "${CROSS}-objdump" -d "$OUT/entune-menu-j5" 2>/dev/null | \
-            grep -Eiq '\b(sdiv|udiv|vfma|vfms|vfnma|vfnms)\b'; then
-        echo "ERROR: J5 diagnostic binary contains unsupported instructions" >&2
-        exit 1
+    if command -v "${CROSS}-objdump" >/dev/null 2>&1; then
+        if "${CROSS}-objdump" -d "$bin" 2>/dev/null | \
+                grep -Eiq '\b(sdiv|udiv|vfma|vfms|vfnma|vfnms)\b'; then
+            echo "ERROR: J5 diagnostic binary contains unsupported instructions: $bin" >&2
+            exit 1
+        fi
     fi
-fi
+done
 
 python3 "$ROOT/tools/entune_encode.py" \
     "$ROOT/targets/entune-2.0/payload/HfofshbSnnk-j5-diag.ti.sh" \
     "$OUT/HfofshbSnnk.ti"
+python3 "$ROOT/tools/entune_encode.py" \
+    "$ROOT/targets/entune-2.0/payload/HfofshbSnnk-j5-touch-diag.ti.sh" \
+    "$OUT/HfofshbSnnk-touch.ti"
 
-ls -l "$OUT/entune-menu-j5" "$OUT/HfofshbSnnk.ti"
-sha256sum "$OUT/entune-menu-j5" "$OUT/HfofshbSnnk.ti"
+ls -l "$OUT/entune-menu-j5" "$OUT/HfofshbSnnk.ti" \
+    "$OUT/touch_diag-j5" "$OUT/HfofshbSnnk-touch.ti"
+sha256sum "$OUT/entune-menu-j5" "$OUT/HfofshbSnnk.ti" \
+    "$OUT/touch_diag-j5" "$OUT/HfofshbSnnk-touch.ti"

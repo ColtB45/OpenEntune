@@ -366,17 +366,19 @@ hooked passive boot image through **MANAGE INSTALLATION**.
 A separate diagnostic-only pipeline targets the TI Jacinto 5 / DM814x
 (13TDDANA-DA10) display bring-up test:
 
-* `scripts/build-j5-diag.sh` builds `entune-menu-j5` with Cortex-A8-safe
-  flags (`-mcpu=cortex-a8 -mfpu=neon -mfloat-abi=softfp`) and encodes
-  `targets/entune-2.0/payload/HfofshbSnnk-j5-diag.ti.sh`.
+* `scripts/build-j5-diag.sh` builds `entune-menu-j5` and `touch_diag-j5`
+  with Cortex-A8-safe flags (`-mcpu=cortex-a8 -mfpu=neon -mfloat-abi=softfp`)
+  and encodes their launchers under `targets/entune-2.0/payload/`.
 * `scripts/package-j5-diag.sh` assembles a minimal USB tree containing only
-  the launcher, `entune-menu-j5`, `README-J5-DIAG.txt`, and license files.
+  the selected diagnostic launcher/binary, `README-J5-DIAG.txt`, and license
+  files (`J5_DIAG_VARIANT=display` or `touch`).
 * `scripts/make-j5-diag-release.sh v0.0.1` produces
   `openentune-j5-diag-v0.0.1.files.tar.gz` and
   `openentune-j5-diag-v0.0.1.img.bmap.zip` from a clean tagged tree.  The
-  launcher runs `entune-menu-j5 --no-touch --diag-seconds 90`, displays a
-  90-second countdown without ACUA touch takeover, logs to
-  `/fs/U0/openentune-j5.log`, and exits back to the native UI.
+  display launcher runs `entune-menu-j5 --no-touch --diag-seconds 90`; the
+  touch launcher runs `touch_diag-j5 90 0x7f05 3000000 -N -v`.  Both show a
+  90-second countdown, log to `/fs/U0/openentune-j5.log`, and exit back to
+  the native UI without touching native ACUA listeners.
 
 ### `scripts/build-ifs.sh`
 

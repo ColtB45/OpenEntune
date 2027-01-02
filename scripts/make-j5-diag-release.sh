@@ -2,6 +2,7 @@
 # Assemble the public Jacinto 5 diagnostic release assets for a tagged version.
 #
 # Usage: scripts/make-j5-diag-release.sh v0.0.1
+#        J5_DIAG_VARIANT=touch scripts/make-j5-diag-release.sh v0.0.2
 # Requires the tagged commit to be clean and the toolchain/build environment
 # prepared.  Produces a minimal diagnostic-only files tarball and
 # balenaEtcher extended USB image; no OpenEntune install/backup payload is
@@ -15,6 +16,21 @@ fi
 : "${OPENENTUNE_BUILD:?source scripts/env.sh first}"
 
 VERSION=${1:?usage: scripts/make-j5-diag-release.sh <tag, e.g. v0.0.1>}
+VARIANT=${J5_DIAG_VARIANT:-display}
+case "$VARIANT" in
+    display)
+        BIN_NAME=entune-menu-j5
+        IMAGE_NAME="OpenEntune Jacinto 5 Diagnostic (DEV-TESTING)"
+        ;;
+    touch)
+        BIN_NAME=touch_diag-j5
+        IMAGE_NAME="OpenEntune Jacinto 5 Touch Diagnostic (DEV-TESTING)"
+        ;;
+    *)
+        echo "ERROR: unknown J5_DIAG_VARIANT: $VARIANT" >&2
+        exit 1
+        ;;
+esac
 if [ -n "$(git -C "$ROOT" status --porcelain)" ]; then
     echo "ERROR: working tree is not clean" >&2
     exit 1
@@ -32,26 +48,35 @@ mkdir -p "$RELEASE_DIR"
 
 sh "$ROOT/scripts/build-j5-diag.sh"
 
-J5_DIAG_USB_OUT="$USB_OUT" J5_DIAG_TARBALL="$USB_TARBALL" \
+J5_DIAG_VARIANT="$VARIANT" J5_DIAG_USB_OUT="$USB_OUT" \
+    J5_DIAG_TARBALL="$USB_TARBALL" \
     sh "$ROOT/scripts/package-j5-diag.sh"
 
 if tar -tzf "$USB_TARBALL" | grep -E '(^|/)(authorized_keys|openentune\.conf)$|\.(dump|ifs|log)$'; then
     echo "ERROR: diagnostic archive contains private/config/dump/log content" >&2
     exit 1
 fi
-for f in ./HfofshbSnnk.ti ./entune-menu-j5 ./README-J5-DIAG.txt ./LICENSE ./NOTICE.md; do
+for f in ./HfofshbSnnk.ti "./$BIN_NAME" ./README-J5-DIAG.txt ./LICENSE ./NOTICE.md; do
     if ! tar -tzf "$USB_TARBALL" | grep -qx "$f"; then
         echo "ERROR: diagnostic archive is missing required file $f" >&2
         exit 1
     fi
 done
-if tar -tzf "$USB_TARBALL" | grep -Eq '^\./(openentuned|aa-app|cp-app|touch_diag|entune-term|entune-bootslot|backup\.sh|boot\.sh|ssh)(/|$)'; then
+if tar -tzf "$USB_TARBALL" | grep -Eq '^\./(openentuned|aa-app|cp-app|entune-term|entune-bootslot|backup\.sh|boot\.sh|ssh)(/|$)'; then
     echo "ERROR: diagnostic archive unexpectedly contains normal OpenEntune payload" >&2
     exit 1
 fi
+if [ "$VARIANT" = "touch" ] && tar -tzf "$USB_TARBALL" | grep -Eq '^\./entune-menu-j5$'; then
+    echo "ERROR: touch diagnostic archive unexpectedly contains entune-menu-j5" >&2
+    exit 1
+fi
+if [ "$VARIANT" = "display" ] && tar -tzf "$USB_TARBALL" | grep -Eq '^\./touch_diag-j5$'; then
+    echo "ERROR: display diagnostic archive unexpectedly contains touch_diag-j5" >&2
+    exit 1
+fi
 
-USB_IMAGE_NAME="OpenEntune Jacinto 5 Diagnostic (DEV-TESTING)" \
-USB_REQUIRED_FILES="HfofshbSnnk.ti entune-menu-j5 README-J5-DIAG.txt LICENSE NOTICE.md" \
+USB_IMAGE_NAME="$IMAGE_NAME" \
+USB_REQUIRED_FILES="HfofshbSnnk.ti $BIN_NAME README-J5-DIAG.txt LICENSE NOTICE.md" \
     sh "$ROOT/scripts/make-usb-image.sh" "$USB_OUT" "$USB_IMAGE" 6960 "$VERSION"
 
 (
