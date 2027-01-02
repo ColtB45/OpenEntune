@@ -128,14 +128,15 @@ LOOP=
 
 # Generate the block map balenaEtcher uses to write/verify mapped blocks.
 bmaptool create "$IMG" -o "$BMAP"
-python3 - "$VERSION" "$MANIFEST" <<'PY'
+IMAGE_NAME=${USB_IMAGE_NAME:-"OpenEntune Entune 2.0 USB"}
+python3 - "$VERSION" "$MANIFEST" "$IMAGE_NAME" <<'PY'
 import json
 import sys
 
-version, path = sys.argv[1], sys.argv[2]
+version, path, name = sys.argv[1], sys.argv[2], sys.argv[3]
 with open(path, "w", encoding="utf-8") as f:
     json.dump({
-        "name": "OpenEntune Entune 2.0 USB",
+        "name": name,
         "version": version,
     }, f, indent=2)
     f.write("\n")

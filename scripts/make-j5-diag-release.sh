@@ -50,6 +50,7 @@ if tar -tzf "$USB_TARBALL" | grep -Eq '^\./(openentuned|aa-app|cp-app|touch_diag
     exit 1
 fi
 
+USB_IMAGE_NAME="OpenEntune Jacinto 5 Diagnostic (DEV-TESTING)" \
 USB_REQUIRED_FILES="HfofshbSnnk.ti entune-menu-j5 README-J5-DIAG.txt LICENSE NOTICE.md" \
     sh "$ROOT/scripts/make-usb-image.sh" "$USB_OUT" "$USB_IMAGE" 6960 "$VERSION"
 
