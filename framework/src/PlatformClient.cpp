@@ -1,5 +1,6 @@
 #include "openentune/PlatformClient.hpp"
 
+#include <algorithm>
 #include <cerrno>
 #include <chrono>
 #include <cstdio>
@@ -216,6 +217,23 @@ void PlatformClient::enqueue(uint16_t type, uint32_t seq,
     return;
   }
   std::lock_guard<std::mutex> lock(outMutex_);
+  // Resets take priority over bulk frames. An older queued packet for
+  // this stream would otherwise reopen the PCM output after the reset.
+  if (type == MsgAudioReset && payload.size() == sizeof(AudioReset)) {
+    AudioReset reset;
+    memcpy(&reset, payload.data(), sizeof(reset));
+    auto stale = [this, reset](const OutFrame &queued) {
+      if (queued.type != MsgAudioData || queued.payload.size() < sizeof(AudioData))
+        return false;
+      AudioData audio;
+      memcpy(&audio, queued.payload.data(), sizeof(audio));
+      if (audio.stream != reset.stream) return false;
+      outBytes_ -= queued.payload.size();
+      return true;
+    };
+    outQueue_.erase(std::remove_if(outQueue_.begin(), outQueue_.end(), stale),
+                    outQueue_.end());
+  }
   if (droppable && outBytes_ + payload.size() > kMaxAudioQueueBytes) {
     return;
   }

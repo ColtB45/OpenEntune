@@ -70,6 +70,12 @@ gcc -O2 -fPIC -include stddef.h -DSA_RESTART=0 $INC -w -c "$SRC/media/audio/Audi
 gcc -O2 -fPIC -include stddef.h -DSA_RESTART=0 $INC -w -c "$SRC/iap2/Iap2.c" -o "$OUT/Iap2.o"
 gcc -O2 -fPIC -include stddef.h -DSA_RESTART=0 $INC -w -c "$SRC/airplay/AirPlay.c" -o "$OUT/AirPlay.o"
 
+echo "==> testing audio reset over local IPC"
+g++ -O2 -std=c++17 $INC -o "$OUT/test_audio_reset" \
+    "$ROOT/framework/tests/test_audio_reset.cpp" "$ROOT/framework/src/PlatformClient.cpp" \
+    -Wl,--wrap=send -lpthread
+"$OUT/test_audio_reset"
+
 echo "==> building tests"
 gcc -O2 $INC -o "$OUT/test_bplist" "$TESTS/test_bplist.c" "$OUT/Bplist.o"
 gcc -O2 $INC -o "$OUT/test_crypto" "$TESTS/test_crypto.c" "$OUT/Compat.o" "$OUT/Crypto.o" $COMMON
