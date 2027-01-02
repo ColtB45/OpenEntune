@@ -10,12 +10,6 @@ only the Jacinto 5 (J5) asset is DEV-TESTING:**
   pre-release for the `13TDDANA-DA10` unit with stock firmware
   `13TDDANA-DA10_0127.kwi`, CPU-safe for Cortex-A8.
 
-> **J5 is DEV-TESTING; J6 is not.** The first J5 release runs OpenEntune from
-> the USB drive only.  **MANAGE INSTALLATION** and **BOOT SLOT** are disabled
-> in the J5 menu; this release does not install to `/fs/sd0`, modify `/prog1`
-> or `/prog2`, or change boot slots.  J6 remains the verified full-install
-> target.
-
 ## Changes in v0.2.1
 
 - **CarPlay 8 kHz microphone resampling ([#14](https://github.com/ColtB45/OpenEntune/pull/14), contributed by [@parker-woolaver](https://github.com/parker-woolaver)):** raised the polyphase filter
