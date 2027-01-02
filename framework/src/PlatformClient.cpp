@@ -102,12 +102,12 @@ bool PlatformClient::connect(const char *appId, int timeoutMs) {
   connected_.store(true);
   quit_.store(false);
   helloAcked_ = false;
-  micResponseReady_ = false;
   parkedMode_.store(false);
   {
     std::lock_guard<std::mutex> lock(waitMutex_);
     ackSeqs_.clear();
     ctrlSeqs_.clear();
+    micReplies_.clear();
   }
   {
     std::lock_guard<std::mutex> lock(outMutex_);
@@ -378,8 +378,10 @@ void PlatformClient::handleFrame(uint16_t type, uint32_t seq,
       MicOpenResponse resp;
       memcpy(&resp, data, sizeof(resp));
       std::lock_guard<std::mutex> lock(waitMutex_);
-      micStatus_ = resp.status;
-      micResponseReady_ = true;
+      auto pending = micReplies_.find(seq);
+      if (pending == micReplies_.end() || pending->second.ready) break;
+      pending->second.status = resp.status;
+      pending->second.ready = true;
       waitCv_.notify_all();
       break;
     }
@@ -516,23 +518,24 @@ void PlatformClient::sendAudio(uint32_t stream, uint32_t rate,
 
 int PlatformClient::micOpen(int timeoutMs) {
   uint32_t seq = nextSeq_.fetch_add(1);
+  // Register before sending. A response can arrive before sendRaw returns.
   {
     std::lock_guard<std::mutex> lock(waitMutex_);
-    micResponseReady_ = false;
-    micStatus_ = -1;
+    if (!micReplies_.emplace(seq, MicReply{}).second) return -1;
   }
-  if (!sendRaw(MsgMicOpen, seq, nullptr, 0)) {
-    return -1;
-  }
+  bool sent = sendRaw(MsgMicOpen, seq, nullptr, 0);
   std::unique_lock<std::mutex> lock(waitMutex_);
-  bool ok = waitCv_.wait_for(lock, std::chrono::milliseconds(timeoutMs),
-                             [this]() {
-                               return micResponseReady_ || !connected_.load();
-                             });
-  if (!ok || !connected_.load() || !micResponseReady_) {
-    return -1;
+  if (sent) {
+    waitCv_.wait_for(lock, std::chrono::milliseconds(timeoutMs), [this, seq]() {
+      auto it = micReplies_.find(seq);
+      return it == micReplies_.end() || it->second.ready || !connected_.load();
+    });
   }
-  return micStatus_;
+  auto it = micReplies_.find(seq);
+  if (it == micReplies_.end()) return -1;
+  int status = sent && connected_.load() && it->second.ready ? it->second.status : -1;
+  micReplies_.erase(it);
+  return status;
 }
 
 void PlatformClient::micClose() { sendRaw(MsgMicClose, 0, nullptr, 0); }

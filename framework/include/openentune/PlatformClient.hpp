@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <deque>
 #include <functional>
+#include <map>
 #include <mutex>
 #include <set>
 #include <string>
@@ -118,11 +119,11 @@ class PlatformClient {
   std::condition_variable waitCv_;
   std::set<uint32_t> ackSeqs_;
   std::set<uint32_t> ctrlSeqs_;
+  struct MicReply { bool ready = false; int status = -1; };
+  std::map<uint32_t, MicReply> micReplies_;  // Only outstanding calls
   std::atomic<uint32_t> nextSeq_{1};
   std::atomic<uint32_t> nextVideoId_{1};
   bool helloAcked_ = false;
-  bool micResponseReady_ = false;
-  int micStatus_ = -1;
 };
 
 }  // namespace openentune

@@ -80,11 +80,15 @@ g++ -O2 -std=c++17 $INC -o "$OUT/test_media" "$TESTS/test_media.cpp" \
     "$SRC/media/video/H264.cpp" "$SRC/media/mic/MicSender.cpp" "$SRC/util/Log.cpp" \
     "$OUT/Compat.o" "$OUT/Crypto.o" "$OUT/NetPosix.o" "$OUT/AudioFormat.o" $COMMON
 
+g++ -O2 -std=c++17 $INC -o "$OUT/test_mic_open" "$TESTS/test_mic_open.cpp" \
+    "$ROOT/framework/src/PlatformClient.cpp" -lpthread
+
 echo "==> running non-network tests"
 "$OUT/test_bplist"
 "$OUT/test_crypto"
 "$OUT/test_media"
 "$OUT/test_protocol"
+"$OUT/test_mic_open"
 
 # Host lwIP for the NCM end-to-end test.
 echo "==> building host lwIP for NCM test"
