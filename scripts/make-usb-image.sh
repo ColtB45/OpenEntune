@@ -20,7 +20,7 @@ set -eu
 SRC=${1:?usage: scripts/make-usb-image.sh <usb-tree> <output.img.zip> [size-mib] [version]}
 OUT_ZIP=${2:?usage: scripts/make-usb-image.sh <usb-tree> <output.img.zip> [size-mib] [version]}
 SIZE_MIB=${3:-6960}
-VERSION=${4:-${IMAGE_VERSION:-v0.1.6}}
+VERSION=${4:-${IMAGE_VERSION:-v0.1.7}}
 
 if [ ! -d "$SRC" ]; then
     echo "ERROR: USB tree not found: $SRC" >&2
@@ -44,7 +44,7 @@ if find "$SRC" \( -name authorized_keys -o -name openentune.conf -o -name '*.dum
     echo "ERROR: USB tree contains private/config/dump/log content" >&2
     exit 1
 fi
-for f in boot.sh openentuned aa-app cp-app touch_diag entune-bootslot \
+for f in boot.sh openentuned aa-app cp-app touch_diag entune-term entune-bootslot \
          ssh/start_ssh.sh ssh/dropbearmulti; do
     if [ ! -f "$SRC/$f" ]; then
         echo "ERROR: required USB payload file missing: $f" >&2

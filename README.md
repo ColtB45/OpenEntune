@@ -21,30 +21,31 @@ backup-camera app remains a placeholder only.
 
 ## First release
 
-**v0.1.6** is the current Entune 2.0 pre-release.  For end users:
+**v0.1.7** is the current Entune 2.0 pre-release.  For end users:
 
 - [Installation guide](docs/install.md)
-- [v0.1.6 release notes](docs/release-notes-v0.1.6.md)
+- [v0.1.7 release notes](docs/release-notes-v0.1.7.md)
 - [Entune 2.0 DRA74x model ID list](docs/entune-2.0-models.md)
 
-The v0.1.6 pre-release provides two USB artifacts:
+The v0.1.7 pre-release provides two USB artifacts:
 
-- [`openentune-entune-2.0-usb-v0.1.6.img.bmap.zip`](https://github.com/ColtB45/OpenEntune/releases/download/v0.1.6/openentune-entune-2.0-usb-v0.1.6.img.bmap.zip)
+- [`openentune-entune-2.0-usb-v0.1.7.img.bmap.zip`](https://github.com/ColtB45/OpenEntune/releases/download/v0.1.7/openentune-entune-2.0-usb-v0.1.7.img.bmap.zip)
   — balenaEtcher extended image with `.meta/image.bmap` and `.meta/manifest.json`
-- [`openentune-entune-2.0-usb-v0.1.6.files.tar.gz`](https://github.com/ColtB45/OpenEntune/releases/download/v0.1.6/openentune-entune-2.0-usb-v0.1.6.files.tar.gz)
+- [`openentune-entune-2.0-usb-v0.1.7.files.tar.gz`](https://github.com/ColtB45/OpenEntune/releases/download/v0.1.7/openentune-entune-2.0-usb-v0.1.7.files.tar.gz)
   — manual FAT32 copy alternative
 
 Download the `.img.bmap.zip`, then in balenaEtcher choose **Flash from file**
 and select it.  Do not use **Flash from URL**, because it does not use the bmap
-sparse mode.  The v0.1.5, v0.1.4, v0.1.3, v0.1.2 and v0.1.1 releases and tags
-remain for source/history, but their USB image assets have been withdrawn;
-v0.1.6 supersedes them and adds firmware-agnostic runtime compatibility
+sparse mode.  The v0.1.6, v0.1.5, v0.1.4, v0.1.3, v0.1.2 and v0.1.1 releases
+and tags remain for source/history, but their USB image assets have been
+withdrawn; v0.1.7 supersedes them and adds the USB-keyboard terminal overlay
+(classic VGA 8x16 font, full-page scrollback, right-edge touch scrollbar, and
+physical HOME close), the installer progress display fix, and the corrected
+DRA74x model documentation, on top of firmware-agnostic runtime compatibility
 (verified on 0146 and 0167), the touch restore fix after USB menu exit, the
 System Info identity version string, continuous eMMC backup progress and
-elapsed-time display, and the stock-boot SSH helper fix, on top of the
-CarPlay NCM, input/HOME handoff, install recovery, boot-slot, and USB logging
-fixes from prior releases.  The historical v0.1.0 tag remains available for
-source history.
+elapsed-time display, and the stock-boot SSH helper fix from prior releases.
+The historical v0.1.0 tag remains available for source history.
 No manual FAT32 formatting, extraction, or file copying is needed when using
 the image.  Source tags and build instructions remain in
 [docs/building.md](docs/building.md).

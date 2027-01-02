@@ -1,7 +1,7 @@
 # OpenEntune v0.1.5 — Entune 2.0 release (pre-release)
 
 > **USB image assets withdrawn:** The v0.1.5 USB artifacts have been removed.
-> Use the [v0.1.6 pre-release](https://github.com/ColtB45/OpenEntune/releases/tag/v0.1.6)
+> Use the [v0.1.7 pre-release](https://github.com/ColtB45/OpenEntune/releases/tag/v0.1.7)
 > for USB installation.  This page and the v0.1.5 source tag are retained for
 > historical reference.
 
@@ -122,7 +122,7 @@ drive attached during install and keep the unit backup for recovery.
   alternative
 
 The v0.1.5, v0.1.4, v0.1.3, v0.1.2, and v0.1.1 releases and tags remain for
-source/history, but their USB image assets have been withdrawn; use v0.1.6 for
+source/history, but their USB image assets have been withdrawn; use v0.1.7 for
 USB installation.  Source is available from the `v0.1.5`, `v0.1.4`, `v0.1.3`,
 `v0.1.2`, `v0.1.1`, and historical `v0.1.0` tags.  No separate payload tarball
 or separate checksum asset is published.  Stock firmware, vendor libraries,
