@@ -89,6 +89,7 @@ openentuned
 aa-app
 cp-app
 touch_diag
+entune-term
 entune-bootslot
 ssh/start_ssh.sh
 ssh/dropbearmulti
@@ -193,6 +194,7 @@ openentuned
 aa-app
 cp-app
 touch_diag
+entune-term
 entune-bootslot
 ssh/start_ssh.sh
 ssh/dropbearmulti

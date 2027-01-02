@@ -740,6 +740,22 @@ class AppHost {
       }
       if (touchDiagPath_.empty()) touchDiagPath_ = "/map/touch_diag";
     }
+    const char *envTerm = getenv("OPENENTUNE_TERM_APP");
+    if (envTerm != nullptr && *envTerm != '\0') {
+      terminalPath_ = envTerm;
+    } else {
+      static const char *candidates[] = {
+          "/fs/sd0/p6/openentune/entune-term",
+          "/map/entune-term",
+      };
+      for (const char *p : candidates) {
+        if (access(p, X_OK) == 0) {
+          terminalPath_ = p;
+          break;
+        }
+      }
+      if (terminalPath_.empty()) terminalPath_ = "/map/entune-term";
+    }
   }
 
   ~AppHost() { stop(); }
@@ -764,6 +780,7 @@ class AppHost {
       waitpid(touchDiagPid_, nullptr, 0);
       touchDiagPid_ = -1;
     }
+    stopTerminal();
     if (ctx_ != nullptr) {
       libusb_exit(ctx_);
       ctx_ = nullptr;
@@ -779,9 +796,12 @@ class AppHost {
   bool wantsFastPoll() const { return stockWaitActive_; }
   pid_t touchDiagPid() const { return touchDiagPid_; }
   bool touchDiagRunning() const { return touchDiagPid_ > 0; }
+  pid_t terminalPid() const { return terminalPid_; }
+  bool terminalRunning() const { return terminalPid_ > 0; }
 
   bool selectAndroidAuto() {
     if (childIsAa()) return true;
+    stopTerminal();
     if (child_ > 0) stopChild();
     launchAa();
     return child_ > 0;
@@ -789,6 +809,7 @@ class AppHost {
 
   bool selectCarPlay() {
     if (childIsCp()) return true;
+    stopTerminal();
     if (child_ > 0) stopChild();
     cpFailures_ = 0;
     cpBlocked_ = false;
@@ -802,6 +823,7 @@ class AppHost {
 
   bool launchTouchDiag() {
     if (touchDiagPid_ > 0) return true;
+    stopTerminal();
     if (access(touchDiagPath_.c_str(), X_OK) != 0) {
       logf("selector: touch_diag not found at %s", touchDiagPath_.c_str());
       return false;
@@ -831,6 +853,42 @@ class AppHost {
       vlogf("selector: stopping touch_diag pid %d", (int)touchDiagPid_);
       kill(touchDiagPid_, SIGTERM);
     }
+  }
+
+  bool launchTerminal() {
+    if (terminalPid_ > 0) return true;
+    if (access(terminalPath_.c_str(), X_OK) != 0) {
+      logf("selector: entune-term not found at %s",
+           terminalPath_.c_str());
+      return false;
+    }
+    pid_t pid = -1;
+    char *argv[] = { (char *)terminalPath_.c_str(), (char *)nullptr };
+    int rc = posix_spawn(&pid, terminalPath_.c_str(), nullptr, nullptr, argv,
+                         environ);
+    if (rc != 0) {
+      logf("selector: posix_spawn entune-term failed: %d", rc);
+      return false;
+    }
+    terminalPid_ = pid;
+    vlogf("selector: launched entune-term pid %d", (int)pid);
+    return true;
+  }
+
+  void stopTerminal() {
+    if (terminalPid_ <= 0) return;
+    pid_t pid = terminalPid_;
+    terminalPid_ = -1;
+    vlogf("selector: stopping entune-term pid %d", (int)pid);
+    kill(pid, SIGTERM);
+    for (int i = 0; i < 75; ++i) {
+      int status = 0;
+      pid_t r = waitpid(pid, &status, WNOHANG);
+      if (r == pid || (r < 0 && errno == ECHILD)) return;
+      usleep(20000);
+    }
+    kill(pid, SIGKILL);
+    waitpid(pid, nullptr, 0);
   }
 
   void poll() {
@@ -1148,6 +1206,14 @@ class AppHost {
         }
       }
     }
+    if (terminalPid_ > 0) {
+      int status = 0;
+      pid_t r = waitpid(terminalPid_, &status, WNOHANG);
+      if (r == terminalPid_) {
+        terminalPid_ = -1;
+        vlogf("selector: entune-term exited (status 0x%x)", status);
+      }
+    }
     if (child_ > 0) {
       int status = 0;
       pid_t r = waitpid(child_, &status, WNOHANG);
@@ -1392,9 +1458,11 @@ class AppHost {
   std::string aaPath_;
   std::string cpPath_;
   std::string touchDiagPath_;
+  std::string terminalPath_;
   pid_t child_ = -1;
   ChildKind childKind_ = ChildNone;
   pid_t touchDiagPid_ = -1;
+  pid_t terminalPid_ = -1;
   std::chrono::steady_clock::time_point lastPoll_;
   std::chrono::steady_clock::time_point ignoreNormalUntil_;
   std::chrono::steady_clock::time_point lastFailedAt_;
@@ -1637,6 +1705,12 @@ class Server {
         activeConn_.reset();
         if (old) old->shutdown();
       }
+      if (terminalConn_) {
+        auto old = terminalConn_;
+        terminalConn_.reset();
+        terminalTouchAttached_ = false;
+        if (old) old->shutdown();
+      }
       selectorOpen_ = false;
       appTouchAttached_ = false;
     }
@@ -1708,6 +1782,30 @@ class Server {
         Hello hello;
         if (!payloadAs(data, len, hello)) return;
         hello.app[sizeof(hello.app) - 1] = '\0';
+        if (strcmp(hello.app, "entune-term") == 0) {
+          std::shared_ptr<Connection> old;
+          {
+            std::lock_guard<std::mutex> lock(stateMutex_);
+            if (terminalConn_ != conn) {
+              old = terminalConn_;
+              terminalConn_ = conn;
+              conn->appId = hello.app;
+              terminalTouchAttached_ = false;
+            }
+          }
+          if (old) old->shutdown();
+          vlogf("app: terminal touch client connected: %s (pid %u)",
+               hello.app, hello.pid);
+          ParkedMode parked;
+          {
+            std::lock_guard<std::mutex> lock(stateMutex_);
+            parked.enabled = parkedMode_ ? 1u : 0u;
+          }
+          conn->send(MsgParkedMode, 0, &parked, sizeof(parked));
+          conn->send(MsgHelloAck, seq, nullptr, 0);
+          updateTouchRoute();
+          break;
+        }
         std::shared_ptr<Connection> old;
         {
           std::lock_guard<std::mutex> lock(stateMutex_);
@@ -1758,8 +1856,13 @@ class Server {
       case MsgTouchAttach: {
         {
           std::lock_guard<std::mutex> lock(stateMutex_);
-          if (activeConn_ != conn) return;
-          appTouchAttached_ = true;
+          if (terminalConn_ == conn) {
+            terminalTouchAttached_ = true;
+          } else if (activeConn_ == conn) {
+            appTouchAttached_ = true;
+          } else {
+            return;
+          }
         }
         updateTouchRoute();
         if (seq != 0) {
@@ -1771,8 +1874,13 @@ class Server {
       case MsgTouchDetach: {
         {
           std::lock_guard<std::mutex> lock(stateMutex_);
-          if (activeConn_ != conn) return;
-          appTouchAttached_ = false;
+          if (terminalConn_ == conn) {
+            terminalTouchAttached_ = false;
+          } else if (activeConn_ == conn) {
+            appTouchAttached_ = false;
+          } else {
+            return;
+          }
         }
         updateTouchRoute();
         TouchAck ack{seq};
@@ -1866,6 +1974,7 @@ class Server {
 
   void onConnectionClosed(std::shared_ptr<Connection> conn) {
     bool wasActive = false;
+    bool wasTerminal = false;
     {
       std::lock_guard<std::mutex> lock(stateMutex_);
       if (activeConn_ == conn) {
@@ -1874,10 +1983,20 @@ class Server {
         projecting_ = false;
         wasActive = true;
       }
+      if (terminalConn_ == conn) {
+        terminalConn_.reset();
+        terminalTouchAttached_ = false;
+        wasTerminal = true;
+      }
     }
     if (wasActive) {
       vlogf("app: client disconnected");
       resetPlatformForClient();
+    }
+    if (wasTerminal) {
+      vlogf("app: terminal touch client disconnected");
+    }
+    if (wasActive || wasTerminal) {
       updateTouchRoute();
     }
   }
@@ -1885,9 +2004,15 @@ class Server {
   void updateTouchRoute() {
     std::lock_guard<std::mutex> routeLock(routeMutex_);
     bool desired = false;
+    const char *source = "projection";
     {
       std::lock_guard<std::mutex> lock(stateMutex_);
-      desired = selectorOpen_ || appTouchAttached_;
+      desired = selectorOpen_ || appTouchAttached_ || terminalTouchAttached_;
+      if (selectorOpen_) {
+        source = "selector";
+      } else if (terminalTouchAttached_) {
+        source = "terminal";
+      }
     }
     if (touchDiagActive_ || app_.touchDiagRunning()) {
       desired = false;
@@ -1898,8 +2023,7 @@ class Server {
         handleTouch(x, y, action);
       });
       touchAttached_ = true;
-      vlogf("touch: listener attached (%s)",
-           selectorOpen_ ? "selector" : "projection");
+      vlogf("touch: listener attached (%s)", source);
     } else {
       acua_.detachTouch();
       touchAttached_ = false;
@@ -1909,11 +2033,15 @@ class Server {
 
   void handleTouch(int x, int y, int action) {
     bool selectorOpen;
+    bool terminalTouch;
     std::shared_ptr<Connection> conn;
+    std::shared_ptr<Connection> terminalConn;
     {
       std::lock_guard<std::mutex> lock(stateMutex_);
       selectorOpen = selectorOpen_;
+      terminalTouch = terminalTouchAttached_;
       conn = activeConn_;
+      terminalConn = terminalConn_;
     }
     if (selectorOpen) {
       int row = selector_.handleTouch(x, y, action);
@@ -1928,8 +2056,15 @@ class Server {
           queueAction(ActionToggleParkedMode);
         } else if (row == 5) {
           queueAction(ActionReboot);
+        } else if (row == 7) {
+          queueAction(ActionSelectTerminal);
         }
       }
+      return;
+    }
+    if (terminalConn && terminalTouch) {
+      TouchEvent ev{x, y, action};
+      terminalConn->send(MsgTouchEvent, 0, &ev, sizeof(ev));
       return;
     }
     if (conn) {
@@ -1964,7 +2099,12 @@ class Server {
       /* HOME dismisses the menu, then continues its normal native/projected
        * focus behavior.  Do not dismiss while a boot-slot operation runs. */
       if (isSelectorOpen() && selector_.isBusy()) return;
-      closeSelectorIfOpen();
+      bool selectorWasOpen = closeSelectorIfOpen();
+      if (!selectorWasOpen && app_.terminalRunning()) {
+        vlogf("keys: HOME press -> closing Terminal");
+        queueAction(ActionCloseTerminal);
+        return;
+      }
       if (doublePress) {
         vlogf("keys: HOME double press -> requesting projected focus");
         sendToActive(MsgFocusProjected, 0, nullptr, 0);
@@ -2149,6 +2289,13 @@ class Server {
           touchDiagActive_ = true;
           updateTouchRoute();
         }
+      } else if (action == ActionSelectTerminal) {
+        closeSelectorIfOpen();
+        if (app_.launchTerminal()) {
+          vlogf("selector: selected Terminal");
+        } else {
+          logf("selector: entune-term not available");
+        }
       } else if (action == ActionToggleParkedMode) {
         bool enabled = false;
         {
@@ -2164,6 +2311,11 @@ class Server {
         if (isSelectorOpen()) {
           selector_.show(selectorStatus(), enabled);
         }
+      } else if (action == ActionCloseTerminal) {
+        if (app_.terminalRunning()) {
+          vlogf("selector: HOME closing Terminal");
+          app_.stopTerminal();
+        }
       } else if (action == ActionReboot) {
         vlogf("selector: reboot requested");
         closeSelectorIfOpen();
@@ -2175,7 +2327,8 @@ class Server {
 
   enum { ActionNone = -1, ActionSelectAA = 0, ActionSelectCarplay = 1,
          ActionSelectTouchDiag = 2, ActionToggleParkedMode = 3,
-         ActionReboot = 4 };
+         ActionReboot = 4, ActionSelectTerminal = 5,
+         ActionCloseTerminal = 6 };
 
   std::string settingsPath() const {
     const char *env = getenv("OPENENTUNE_CONFIG");
@@ -2234,7 +2387,9 @@ class Server {
 
   std::mutex stateMutex_;
   std::shared_ptr<Connection> activeConn_;
+  std::shared_ptr<Connection> terminalConn_;
   bool appTouchAttached_ = false;
+  bool terminalTouchAttached_ = false;
   bool selectorOpen_ = false;
   bool parkedMode_ = false;
   bool projecting_ = false;

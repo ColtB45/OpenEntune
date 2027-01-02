@@ -74,7 +74,9 @@ Focus switching is owned by `openentuned`: single HOME asks the active app to
 yield to native UI, double HOME asks it to return to projection, and
 `SIGUSR2` remains an aa-app-local projected-focus request.  Double APPS opens
 the daemon selector (Android Auto, CarPlay, Touch Diagnostic, Parked Mode,
-System Info, Reboot Unit, Boot Slot).  System Info displays live CPU/memory/
+System Info, Reboot Unit, Boot Slot, Terminal).  Terminal launches the
+USB-keyboard `entune-term` overlay (touch events are routed to it from the
+platform daemon for its right-edge scrollbar).  System Info displays live CPU/memory/
 storage status and SPID/firmware/uname identity; Boot Slot manages the
 persistent boot record and slot backups/restores;
 Reboot Unit confirms and restarts via `/proc/boot/shutdown` after daemon
@@ -119,6 +121,7 @@ The current deployment package is:
   aa-app                Android Auto projection app
   cp-app                CarPlay projection client (GPLv3; wired bench-verified)
   touch_diag            selector-launched panel diagnostic
+  entune-term           selector-launched USB-keyboard terminal
   entune-bootslot       persistent boot-slot selector + slot backup/restore worker
   ssh/start_ssh.sh
   ssh/dropbearmulti

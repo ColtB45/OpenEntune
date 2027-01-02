@@ -293,11 +293,13 @@ Cross-builds the curated target tools from `tools/`:
   install/update/uninstall and hook-image creation) linked against the screen
   stub, shared status/font/NEON-draw/backup/SHA-256/IFS/payload modules and
   `libacua` GOT support.
+* `entune-term` — USB-keyboard terminal using raw `usbdi` HID input, a PTY
+  shell, and a classic VGA/console 8x16 bitmap font.
 * `entune-bootslot` — boot-slot selector plus logged backup/restore worker
   commands using the stock backup API and shared slot-maintenance modules.
 
-Outputs: `$OPENENTUNE_BUILD/tools/{b64recv,b64send,touch_diag,entune-menu,entune-bootslot}`
-(plus stripped copies of the last two).
+Outputs: `$OPENENTUNE_BUILD/tools/{b64recv,b64send,touch_diag,entune-menu,entune-term,entune-bootslot}`
+(plus stripped copies of the last three).
 
 ### `scripts/package-payload.sh`
 
@@ -311,6 +313,7 @@ openentune/             # install to /fs/sd0/p6/openentune/
   aa-app
   cp-app
   touch_diag
+  entune-term
   ssh/start_ssh.sh
   ssh/dropbearmulti
 map/                    # stage/copy to /map/
@@ -319,6 +322,7 @@ map/                    # stage/copy to /map/
   aa-app
   cp-app
   touch_diag
+  entune-term
   ssh/start_ssh.sh
   ssh/dropbearmulti
 ```
@@ -342,6 +346,7 @@ openentuned
 aa-app
 cp-app
 touch_diag
+entune-term
 entune-bootslot
 ssh/start_ssh.sh
 ssh/dropbearmulti

@@ -166,6 +166,7 @@ static volatile sig_atomic_t g_acua_fault;
 static volatile sig_atomic_t g_stop;
 static int g_touch_registered;
 static int g_native_touched;
+static int g_wait_root_space;
 
 static void on_stop_signal(int sig)
 {
@@ -1260,12 +1261,12 @@ static void worker_early_fail(const char *op, const char *extra,
     maint_status_write("FAIL", 0, err, extra ? extra : "");
 }
 
-static int worker_stop_openentuned(void)
+static int worker_stop_openentuned(int pct)
 {
     pid_t pid = find_process_pid("openentuned");
     int i;
     if (pid <= 0) return 0;
-    maint_status_write("RUNNING", 2, "STOPPING OPENENTUNED", "PLEASE WAIT");
+    maint_status_write("RUNNING", pct, "STOPPING OPENENTUNED", "PLEASE WAIT");
     kill(pid, SIGTERM);
     for (i = 0; i < 50; i++) {
         if (!process_alive(pid)) return 0;
@@ -1531,6 +1532,11 @@ static void manage_worker(int op)
         goto fail;                                                             \
     } while (0)
 
+    if (op == 5)
+        maint_status_write("RUNNING", 1, "CHECKING USB PAYLOAD", g_root);
+    else if (op == 6 || op == 7)
+        maint_status_write("RUNNING", 1, "CHECKING BOOT IMAGES", "");
+
     if (op == 5 || op == 6) {
         if (oe_payload_source_missing(g_root, missing, sizeof(missing)) != 0) {
             snprintf(err, sizeof(err), "MISSING USB PAYLOAD: %s", missing);
@@ -1544,8 +1550,9 @@ static void manage_worker(int op)
         snprintf(extra2, sizeof(extra2),
                  "source=%s dest=%s mode=payload-only", g_root, dest);
         MANAGER_BEGIN("install-payload", extra2);
-        if (worker_stop_openentuned() != 0)
+        if (worker_stop_openentuned(2) != 0)
             MANAGER_FAIL("STOP OPENENTUNED FIRST");
+        maint_status_write("RUNNING", 5, "INSTALLING PAYLOAD", g_root);
         wp.base = 5;
         wp.span = 70;
         if (oe_install_payload(g_root, dest, worker_prog_cb, &wp, err,
@@ -1573,6 +1580,21 @@ static void manage_worker(int op)
     }
 
     if (op == 6) {
+        if (g_wait_root_space && worker_root_space_for(prog1) != 0) {
+            /* Deleting VUPDATA_RESUME.BIN frees the blocks on the underlying
+             * QNX6 filesystem, but statvfs() can lag briefly before the
+             * reclaimed space is visible.  Wait for it instead of failing the
+             * automatic retry immediately. */
+            int waited = 0;
+            sync();
+            while (waited < 15000 && worker_root_space_for(prog1) != 0) {
+                maint_status_write("RUNNING", 1, "WAITING FOR ROOT SPACE",
+                                   prog1);
+                usleep(100000);
+                waited += 100;
+                if ((waited % 1000) == 0) sync();
+            }
+        }
         if (worker_root_space_for(prog1) != 0) {
             const char *space_err = "NOT ENOUGH ROOT SPACE FOR PROG1";
             int identical_stock = 0;
@@ -1580,6 +1602,8 @@ static void manage_worker(int op)
             /* Free space is checked first.  Only when it fails, inspect and
              * compare the slots so the menu can offer the resume-file cleanup
              * prompt without hashing both 168 MiB images on the normal path. */
+            maint_status_write("RUNNING", 2, "CHECKING BOOT IMAGES",
+                               "COMPARING STOCK SLOTS");
             if (oe_ifs_inspect(prog1, &i1, NULL, 0) == 0 &&
                 oe_ifs_inspect(prog2, &i2, NULL, 0) == 0 &&
                 !i1.hooked && !i2.hooked &&
@@ -1602,6 +1626,8 @@ static void manage_worker(int op)
             }
             _exit(1);
         }
+        maint_status_write("RUNNING", 2, "CHECKING BOOT IMAGES",
+                           "READING SLOT HEADERS");
         if (oe_ifs_inspect(prog1, &i1, err, sizeof(err)) != 0 ||
             oe_ifs_inspect(prog2, &i2, err, sizeof(err)) != 0 ||
             i1.hooked || i2.hooked) {
@@ -1611,8 +1637,16 @@ static void manage_worker(int op)
                               active, next, count, err);
             _exit(1);
         }
-        if (oe_sha256_file(prog1, sha1, err, sizeof(err)) != 0 ||
-            oe_sha256_file(prog2, sha2, err, sizeof(err)) != 0) {
+        maint_status_write("RUNNING", 3, "CHECKING BOOT IMAGES",
+                           "HASHING PROG1");
+        if (oe_sha256_file(prog1, sha1, err, sizeof(err)) != 0) {
+            worker_early_fail("install-image", "source=/prog2/secondary.ifs dest=/prog1/secondary.ifs",
+                              active, next, count, err);
+            _exit(1);
+        }
+        maint_status_write("RUNNING", 4, "CHECKING BOOT IMAGES",
+                           "HASHING PROG2");
+        if (oe_sha256_file(prog2, sha2, err, sizeof(err)) != 0) {
             worker_early_fail("install-image", "source=/prog2/secondary.ifs dest=/prog1/secondary.ifs",
                               active, next, count, err);
             _exit(1);
@@ -1628,11 +1662,13 @@ static void manage_worker(int op)
                  prog2, prog1, prog1_new, sha1);
         MANAGER_BEGIN("install-image", extra2);
         unlink(prog1_new);
+        maint_status_write("RUNNING", 5, "BUILDING BOOT IMAGE", prog1_new);
         wp.base = 5;
         wp.span = 45;
         if (oe_ifs_build_hooked(prog2, prog1_new, worker_prog_cb, &wp, err,
                                 sizeof(err)) != 0)
             goto fail;
+        maint_status_write("RUNNING", 51, "VERIFYING BOOT IMAGE", prog1_new);
         if (oe_sha256_file(prog1_new, sha2, err, sizeof(err)) != 0) goto fail;
         if (rename(prog1_new, prog1) != 0) {
             unlink(prog1_new);
@@ -1648,8 +1684,9 @@ static void manage_worker(int op)
         snprintf(extra2, sizeof(extra2),
                  "source=%s dest=%s mode=install-or-update", g_root, dest);
         MANAGER_BEGIN("install-payload", extra2);
-        if (worker_stop_openentuned() != 0)
+        if (worker_stop_openentuned(52) != 0)
             MANAGER_FAIL("STOP OPENENTUNED FIRST");
+        maint_status_write("RUNNING", 52, "INSTALLING PAYLOAD", g_root);
         wp.base = 52;
         wp.span = 38;
         if (oe_install_payload(g_root, dest, worker_prog_cb, &wp, err,
@@ -1678,6 +1715,8 @@ static void manage_worker(int op)
     }
 
     if (op == 7) {
+        maint_status_write("RUNNING", 2, "CHECKING BOOT IMAGES",
+                           "READING SLOT HEADERS");
         if (oe_ifs_inspect(prog1, &i1, err, sizeof(err)) != 0 ||
             oe_ifs_inspect(prog2, &i2, err, sizeof(err)) != 0 ||
             i1.hooked || i2.hooked) {
@@ -1687,10 +1726,22 @@ static void manage_worker(int op)
                               active, next, count, err);
             _exit(1);
         }
-        if (oe_sha256_file(prog1, sha1, err, sizeof(err)) != 0 ||
-            oe_sha256_file(prog2, sha2, err, sizeof(err)) != 0 ||
-            strcmp(sha1, sha2) != 0) {
-            if (!err[0]) snprintf(err, sizeof(err), "SLOT IMAGES DIFFER");
+        maint_status_write("RUNNING", 3, "CHECKING BOOT IMAGES",
+                           "HASHING PROG1");
+        if (oe_sha256_file(prog1, sha1, err, sizeof(err)) != 0) {
+            worker_early_fail("install-switch-slot", "target=prog2",
+                              active, next, count, err);
+            _exit(1);
+        }
+        maint_status_write("RUNNING", 4, "CHECKING BOOT IMAGES",
+                           "HASHING PROG2");
+        if (oe_sha256_file(prog2, sha2, err, sizeof(err)) != 0) {
+            worker_early_fail("install-switch-slot", "target=prog2",
+                              active, next, count, err);
+            _exit(1);
+        }
+        if (strcmp(sha1, sha2) != 0) {
+            snprintf(err, sizeof(err), "SLOT IMAGES DIFFER");
             worker_early_fail("install-switch-slot", "target=prog2",
                               active, next, count, err);
             _exit(1);
@@ -1779,7 +1830,7 @@ static void manage_worker(int op)
             snprintf(extra2, sizeof(extra2),
                      "path=%s removes=config,carplay-state", dest);
             MANAGER_BEGIN("uninstall-payload", extra2);
-            if (worker_stop_openentuned() != 0)
+            if (worker_stop_openentuned(2) != 0)
                 MANAGER_FAIL("STOP OPENENTUNED FIRST");
             unlink(removing);
             if (rename(dest, removing) != 0)
@@ -2236,7 +2287,9 @@ static void start_resume_cleanup_retry(void)
              VUPDATA_RESUME_PATH);
     oe_log_operation(g_root, "%s", note);
     say("user deleted %s; retrying install", VUPDATA_RESUME_PATH);
+    g_wait_root_space = 1;
     start_manage_worker(6);
+    g_wait_root_space = 0;
 }
 
 static void finish_maint_child(int status)
@@ -2313,18 +2366,20 @@ static int spawn_script_bg(const char *script, const char *logpath)
 static int spawn_openentuned_bg(void)
 {
     char path[320];
-    char aa[320], cp[320], diag[320], cfg[320];
+    char aa[320], cp[320], diag[320], term[320], cfg[320];
     pid_t pid;
 
     snprintf(path, sizeof(path), "%s/openentuned", g_root);
     snprintf(aa, sizeof(aa), "%s/aa-app", g_root);
     snprintf(cp, sizeof(cp), "%s/cp-app", g_root);
     snprintf(diag, sizeof(diag), "%s/touch_diag", g_root);
+    snprintf(term, sizeof(term), "%s/entune-term", g_root);
     snprintf(cfg, sizeof(cfg), "%s/openentune.conf", g_root);
 
     setenv("OPENENTUNE_AA_APP", aa, 1);
     setenv("OPENENTUNE_CP_APP", cp, 1);
     setenv("OPENENTUNE_TOUCH_DIAG", diag, 1);
+    setenv("OPENENTUNE_TERM_APP", term, 1);
     setenv("OPENENTUNE_CONFIG", cfg, 1);
 
     pid = fork();

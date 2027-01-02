@@ -29,8 +29,8 @@ constexpr int kWidth = 800;
 constexpr int kHeight = 480;
 constexpr int kStorageRows = 8;
 
-/* Main menu grid: 2 rows x 4 columns.  Slots 0..6 are occupied; slot 7
- * remains reserved. */
+/* Main menu grid: 2 rows x 4 columns.  Slots 0..7 are occupied; slot 7 is
+ * the USB-keyboard terminal. */
 constexpr int kGridCols = 4;
 constexpr int kGridRows = 2;
 constexpr int kGridSlots = 8;
@@ -298,12 +298,6 @@ void SelectorOverlay::drawMenu(const char *status) {
   for (int slot = 0; slot < kGridSlots; ++slot) {
     int x, y, w, h;
     gridCellRect(slot, &x, &y, &w, &h);
-    if (slot >= 7) {
-      fillRect(dst, stridePx, x, y, w, h, bgra(29, 37, 48));
-      fillRect(dst, stridePx, x + 2, y + 2, w - 4, h - 4,
-               bgra(13, 18, 25));
-      continue;
-    }
     uint32_t bg = bgra(30, 54, 80);
     uint32_t edge = bgra(68, 112, 155);
     uint32_t fg = bgra(240, 245, 255);
@@ -331,8 +325,10 @@ void SelectorOverlay::drawMenu(const char *status) {
       label = "SYSTEM\nINFO";
     } else if (slot == 5) {
       label = "REBOOT\nUNIT";
-    } else {
+    } else if (slot == 6) {
       label = "BOOT\nSLOT";
+    } else {
+      label = "TERMINAL";
     }
     drawLinesCentered(x + 8, y + 8, w - 16, h - 16, 2, label, fg);
   }
@@ -1303,7 +1299,7 @@ int SelectorOverlay::handleTouch(int x, int y, int action) {
   }
 
   int row = -1;
-  for (int i = 0; i < 7; ++i) {
+  for (int i = 0; i < kGridSlots; ++i) {
     int bx, by, bw, bh;
     gridCellRect(i, &bx, &by, &bw, &bh);
     if (x >= bx && x < bx + bw && y >= by && y < by + bh) {

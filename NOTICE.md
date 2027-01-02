@@ -25,6 +25,9 @@ Release binaries are built from the pinned upstream revisions listed in
 - **Dropbear 2024.86** (with LibTomMath/LibTomCrypt) — permissive
   MIT-style/public-domain licenses; see
   [licenses/LICENSE-Dropbear-2024.86.txt](licenses/LICENSE-Dropbear-2024.86.txt).
+- **VGA 8x16 terminal font** (`u_vga16.bdf` / Lat15-VGA16 from Debian
+  console-setup) — permissive BSD-style notice; see
+  [licenses/LICENSE-VGA16-font.txt](licenses/LICENSE-VGA16-font.txt).
 - **Boost 1.83.0** (headers only, via aasdk/Asio) — Boost Software
   License 1.0.
 - **nbt_carplay ported sources** — GPL-3.0-only; see

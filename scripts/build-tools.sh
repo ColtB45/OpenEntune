@@ -82,6 +82,18 @@ $CC -O2 -Wall -Wextra $ARCHFLAGS -include stddef.h \
     -o "$OUT/entune-menu" \
     -L"$PREFIX/lib" -lscreen -lsocket -lnbutil
 
+echo "==> building entune-term"
+$CC -O2 -Wall -Wextra $ARCHFLAGS -include stddef.h \
+    -I"$ROOT/targets/entune-2.0" \
+    -I"$ROOT/targets/entune-2.0/include" \
+    "$ROOT/tools/entune-term.c" \
+    "$ROOT/targets/entune-2.0/oe_term_font.c" \
+    "$ROOT/targets/entune-2.0/oe_draw.c" \
+    -o "$OUT/entune-term" \
+    -L"$PREFIX/lib" -lscreen -lsocket -lnbutil -lusbdi
+$STRIP -o "$OUT/entune-term.stripped" "$OUT/entune-term" \
+    2>/dev/null || cp "$OUT/entune-term" "$OUT/entune-term.stripped"
+
 echo "==> building entune-bootslot"
 $CC -O2 -Wall -Wextra $ARCHFLAGS -include stddef.h \
     -I"$ROOT/framework/include" \
@@ -104,4 +116,5 @@ $STRIP -o "$OUT/entune-menu.stripped" "$OUT/entune-menu" \
 
 ls -l "$OUT/b64recv" "$OUT/b64send" "$OUT/touch_diag" "$OUT/screen_watch" \
     "$OUT/entune-menu" "$OUT/entune-menu.stripped" \
+    "$OUT/entune-term" "$OUT/entune-term.stripped" \
     "$OUT/entune-bootslot" "$OUT/entune-bootslot.stripped"

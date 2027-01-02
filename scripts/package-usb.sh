@@ -12,6 +12,7 @@
 #   aa-app                Android Auto client
 #   cp-app                CarPlay client
 #   touch_diag            touch diagnostic
+#   entune-term           USB-keyboard terminal
 #   entune-bootslot       boot-slot selector and logged backup/restore worker
 #   ssh/start_ssh.sh      SSH bring-up script
 #   ssh/dropbearmulti     Dropbear multi-call binary
@@ -21,6 +22,7 @@
 #   $OPENENTUNE_BUILD/aa-app/aa-app.stripped
 #   $OPENENTUNE_BUILD/cp-app/cp-app.stripped
 #   $OPENENTUNE_BUILD/tools/touch_diag
+#   $OPENENTUNE_BUILD/tools/entune-term.stripped
 #   $OPENENTUNE_BUILD/tools/entune-menu.stripped
 #   $OPENENTUNE_BUILD/tools/entune-bootslot.stripped
 #   $OPENENTUNE_BUILD/dropbear/dropbearmulti
@@ -41,13 +43,14 @@ AA_APP=${AA_APP:-$OPENENTUNE_BUILD/aa-app/aa-app.stripped}
 CP_APP=${CP_APP:-$OPENENTUNE_BUILD/cp-app/cp-app.stripped}
 PLATFORM_BIN=${PLATFORM_BIN:-$OPENENTUNE_BUILD/platform/openentuned.stripped}
 TOUCH_DIAG=${TOUCH_DIAG:-$OPENENTUNE_BUILD/tools/touch_diag}
+TERM_BIN=${TERM_BIN:-$OPENENTUNE_BUILD/tools/entune-term.stripped}
 MENU_BIN=${MENU_BIN:-$OPENENTUNE_BUILD/tools/entune-menu.stripped}
 BOOTSLOT=${BOOTSLOT:-$OPENENTUNE_BUILD/tools/entune-bootslot.stripped}
 DROPBEAR=${DROPBEAR:-$OPENENTUNE_BUILD/dropbear/dropbearmulti}
 OUT=${USB_OUT:-$OPENENTUNE_BUILD/usb-stick}
 TARBALL=${USB_TARBALL:-$OPENENTUNE_BUILD/openentune-entune-2.0-usb.tar.gz}
 
-for f in "$AA_APP" "$CP_APP" "$PLATFORM_BIN" "$TOUCH_DIAG" \
+for f in "$AA_APP" "$CP_APP" "$PLATFORM_BIN" "$TOUCH_DIAG" "$TERM_BIN" \
          "$MENU_BIN" "$BOOTSLOT" "$DROPBEAR"; do
     if [ ! -f "$f" ]; then
         echo "ERROR: missing input $f (build components first)" >&2
@@ -81,6 +84,7 @@ cp "$PLATFORM_BIN" "$OUT/openentuned"
 cp "$AA_APP" "$OUT/aa-app"
 cp "$CP_APP" "$OUT/cp-app"
 cp "$TOUCH_DIAG" "$OUT/touch_diag"
+cp "$TERM_BIN" "$OUT/entune-term"
 cp "$BOOTSLOT" "$OUT/entune-bootslot"
 cp "$ROOT/targets/entune-2.0/payload/start_ssh.sh" "$OUT/ssh/start_ssh.sh"
 cp "$DROPBEAR" "$OUT/ssh/dropbearmulti"
@@ -90,12 +94,12 @@ mkdir -p "$OUT/licenses"
 cp "$ROOT"/licenses/* "$OUT/licenses/"
 
 chmod 755 "$OUT/backup.sh" "$OUT/boot.sh" "$OUT/entune-menu" "$OUT/openentuned" \
-    "$OUT/aa-app" "$OUT/cp-app" "$OUT/touch_diag" \
+    "$OUT/aa-app" "$OUT/cp-app" "$OUT/touch_diag" "$OUT/entune-term" \
     "$OUT/entune-bootslot" "$OUT/ssh/start_ssh.sh" \
     "$OUT/ssh/dropbearmulti"
 
-for f in boot.sh openentuned aa-app cp-app touch_diag entune-bootslot \
-         ssh/start_ssh.sh ssh/dropbearmulti; do
+for f in boot.sh openentuned aa-app cp-app touch_diag entune-term \
+         entune-bootslot ssh/start_ssh.sh ssh/dropbearmulti; do
     if [ ! -f "$OUT/$f" ]; then
         echo "ERROR: required USB payload file missing: $f" >&2
         exit 1

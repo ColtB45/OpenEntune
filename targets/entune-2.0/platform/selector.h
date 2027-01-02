@@ -31,7 +31,8 @@ class SelectorOverlay {
 
   // action: 0 down, 1 up, 2 move.  Returns selected row on a completed tap:
   //   0 = Android Auto, 1 = CarPlay, 2 = Touch Diagnostic,
-  //   3 = toggle parked mode, 5 = Reboot confirmed, -1 = none/internal.
+  //   3 = toggle parked mode, 5 = Reboot confirmed, 7 = Terminal,
+  //   -1 = none/internal.
   int handleTouch(int x, int y, int action);
 
   // Periodic work: live status refresh and background maintenance polling.

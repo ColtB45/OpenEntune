@@ -8,6 +8,7 @@
 #   <out>/openentune/aa-app                 -> /fs/sd0/p6/openentune/aa-app
 #   <out>/openentune/cp-app                 -> /fs/sd0/p6/openentune/cp-app
 #   <out>/openentune/touch_diag             -> /fs/sd0/p6/openentune/touch_diag
+#   <out>/openentune/entune-term            -> /fs/sd0/p6/openentune/entune-term
 #   <out>/openentune/entune-bootslot        -> /fs/sd0/p6/openentune/entune-bootslot
 #   <out>/openentune/ssh/start_ssh.sh       -> /fs/sd0/p6/openentune/ssh/start_ssh.sh
 #   <out>/openentune/ssh/dropbearmulti      -> /fs/sd0/p6/openentune/ssh/dropbearmulti
@@ -20,6 +21,7 @@
 #   $OPENENTUNE_BUILD/aa-app/aa-app.stripped
 #   $OPENENTUNE_BUILD/cp-app/cp-app.stripped
 #   $OPENENTUNE_BUILD/tools/touch_diag
+#   $OPENENTUNE_BUILD/tools/entune-term.stripped
 #   $OPENENTUNE_BUILD/tools/entune-bootslot.stripped
 #   $OPENENTUNE_BUILD/dropbear/dropbearmulti
 #
@@ -38,6 +40,7 @@ AA_APP=${AA_APP:-$OPENENTUNE_BUILD/aa-app/aa-app.stripped}
 CP_APP=${CP_APP:-$OPENENTUNE_BUILD/cp-app/cp-app.stripped}
 PLATFORM_BIN=${PLATFORM_BIN:-$OPENENTUNE_BUILD/platform/openentuned.stripped}
 TOUCH_DIAG=${TOUCH_DIAG:-$OPENENTUNE_BUILD/tools/touch_diag}
+TERM_BIN=${TERM_BIN:-$OPENENTUNE_BUILD/tools/entune-term.stripped}
 BOOTSLOT=${BOOTSLOT:-$OPENENTUNE_BUILD/tools/entune-bootslot.stripped}
 DROPBEAR=${DROPBEAR:-$OPENENTUNE_BUILD/dropbear/dropbearmulti}
 OUT=${PAYLOAD_OUT:-$OPENENTUNE_BUILD/payload}
@@ -57,6 +60,10 @@ if [ ! -f "$PLATFORM_BIN" ]; then
 fi
 if [ ! -f "$TOUCH_DIAG" ]; then
     echo "ERROR: $TOUCH_DIAG not found (run scripts/build-tools.sh)" >&2
+    exit 1
+fi
+if [ ! -f "$TERM_BIN" ]; then
+    echo "ERROR: $TERM_BIN not found (run scripts/build-tools.sh)" >&2
     exit 1
 fi
 if [ ! -f "$BOOTSLOT" ]; then
@@ -83,6 +90,8 @@ cp "$CP_APP" "$OUT/openentune/cp-app"
 cp "$CP_APP" "$OUT/map/cp-app"
 cp "$TOUCH_DIAG" "$OUT/openentune/touch_diag"
 cp "$TOUCH_DIAG" "$OUT/map/touch_diag"
+cp "$TERM_BIN" "$OUT/openentune/entune-term"
+cp "$TERM_BIN" "$OUT/map/entune-term"
 cp "$BOOTSLOT" "$OUT/openentune/entune-bootslot"
 cp "$BOOTSLOT" "$OUT/map/entune-bootslot"
 cp "$DROPBEAR" "$OUT/openentune/ssh/dropbearmulti"
@@ -90,10 +99,11 @@ cp "$DROPBEAR" "$OUT/map/ssh/dropbearmulti"
 
 chmod 755 "$OUT/openentune/boot.sh" "$OUT/openentune/openentuned" \
     "$OUT/openentune/aa-app" "$OUT/openentune/cp-app" "$OUT/openentune/touch_diag" \
-    "$OUT/openentune/entune-bootslot" \
+    "$OUT/openentune/entune-term" "$OUT/openentune/entune-bootslot" \
     "$OUT/openentune/ssh/start_ssh.sh" "$OUT/openentune/ssh/dropbearmulti" \
     "$OUT/map/boot.sh" "$OUT/map/openentuned" "$OUT/map/aa-app" \
-    "$OUT/map/cp-app" "$OUT/map/touch_diag" "$OUT/map/entune-bootslot" \
+    "$OUT/map/cp-app" "$OUT/map/touch_diag" "$OUT/map/entune-term" \
+    "$OUT/map/entune-bootslot" \
     "$OUT/map/ssh/start_ssh.sh" "$OUT/map/ssh/dropbearmulti"
 
 if find "$OUT" -name authorized_keys -print | grep -q .; then

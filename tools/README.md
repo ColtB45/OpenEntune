@@ -12,6 +12,7 @@ here; only the transfer tools and maintained diagnostics/test tools are kept.
 | `b64pull.py` | Host | Pull a file from the target using `b64send`. |
 | `entune_encode.py` | Host | Encode/decode Entune `.ti` files (bitwise NOT). |
 | `touch_diag.c` | Target | Panel touch/button diagnostic with touch takeover/restore. |
+| `entune-term.c` | Target | Full-screen USB-keyboard terminal (raw `usbdi` HID keyboard + PTY `ksh`). |
 | `screen_watch.c` | Target | Sample the panel display and print CRC/timestamp changes for focus-latency tests. |
 | `entune-menu.c` | Target | Stock-unit fullscreen USB menu for backup, run-from-USB, live System Info, boot-slot manager, and USB-only uninstall. |
 | `../targets/entune-2.0/payload/backup.sh` | Target | Backup script used by `entune-menu` (adapted from `tools/start.sh`). |
@@ -186,6 +187,32 @@ shows touch events only.
 Knob rotation is not observable on the ACUA broadcast.
 
 ---
+
+## 3b. USB terminal (`entune-term`)
+
+`entune-term` is a full-screen 800x480 terminal launched from the double-APPS
+selector (**TERMINAL**).  It uses a classic VGA/console 8x16 bitmap font on a
+96x26 character grid.  The stock image has no USB HID input driver, so it
+attaches directly to `io-usb` through `libusbdi`, puts a boot-protocol
+keyboard into boot mode, and feeds keystrokes to `/proc/boot/ksh` over a PTY.
+It supports ANSI/VT100 cursor movement, erase, scroll regions, SGR colours,
+scrollback, arrows/function keys, and Ctrl-letter combinations.
+
+Controls:
+- `Ctrl-Alt-Q` — exit the terminal
+- Physical `HOME` button — close the terminal overlay
+- `PageUp` / `PageDown` — scrollback by one full screen page
+- Touch scrollbar on the right edge — tap to jump or drag the thumb through scrollback
+
+The default prompt is controlled by `PS1` and shows the current directory
+(with `$HOME` abbreviated to `~`) followed by `#`, e.g. `~#`, `/#`, `/map#`.
+While no keyboard is attached the header shows `USB KEYBOARD: WAITING`.
+The terminal is a root shell; treat it as a diagnostic/debug feature and keep
+it out of normal use.  It only writes through the shell command the user
+types; the app itself does not touch stock files or boot slots.
+
+Build: `scripts/build-tools.sh` produces `$OPENENTUNE_BUILD/tools/entune-term`
+and `entune-term.stripped`.
 
 ## 4. Focus latency test tools (`screen_watch` + HOME injection)
 

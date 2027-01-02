@@ -8,6 +8,7 @@ OpenEntune Entune 2.0 USB menu
 3. Choose an action on the touchscreen:
    - BACKUP UNIT: dumps logs, RAM, QSPI NOR, eMMC and both boot-slot images.
    - RUN OPENENTUNE FROM USB: starts SSH and openentuned from this drive.
+     Double-APPS then offers TERMINAL for a USB-keyboard shell overlay.
    - SYSTEM INFO: live CPU, memory, persistent storage, boot slot; identity page.
    - BOOT SLOT: toggle next slot, back up either slot, restore passive slot.
    - MANAGE INSTALLATION: status page with INSTALL / UPDATE and UNINSTALL.
