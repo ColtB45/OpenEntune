@@ -85,9 +85,3 @@ c9ca4a44ada5adf8f25f507b8018be2a31be3a0b4524905fc269c0c158b819e1  openentune-j6-
 
 v0.1.7 (J6 full release) and the J5 diagnostic releases v0.0.1–v0.0.5
 remain available and are not withdrawn.
-
-## License
-
-OpenEntune is licensed under **GPL-3.0-only**; see `LICENSE` and `NOTICE.md`.
-Third-party components retain their licenses (see `licenses/`).  `apps/carplay/`
-remains a separate GPL-3.0-only component.
