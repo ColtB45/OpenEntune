@@ -112,15 +112,6 @@ dabc2416b64a0eb880a3cd1b0b07294c954df5dbca5bba4230a5d98e57f3cb46  openentune-j5-
 v0.2.0, v0.1.7 (J6 full release) and the J5 releases v0.0.1–v0.0.5 remain
 available and are not withdrawn.
 
-## Contributors
-
-Thanks to [@parker-woolaver](https://github.com/parker-woolaver) for the
-CarPlay/microphone and audio-queue fixes in PRs
-[#13](https://github.com/ColtB45/OpenEntune/pull/13),
-[#14](https://github.com/ColtB45/OpenEntune/pull/14),
-[#15](https://github.com/ColtB45/OpenEntune/pull/15), and
-[#16](https://github.com/ColtB45/OpenEntune/pull/16).
-
 ## License
 
 OpenEntune is licensed under **GPL-3.0-only**; see `LICENSE` and `NOTICE.md`.
