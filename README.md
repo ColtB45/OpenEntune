@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/openentune-icon-180.png" width="120" alt="OpenEntune emblem">
+</p>
+
 # OpenEntune
 
 OpenEntune is an open application platform for Toyota Entune head units running

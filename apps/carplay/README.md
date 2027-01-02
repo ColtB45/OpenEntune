@@ -35,7 +35,7 @@ and iOS 19+ testing remain.
 | `src/bplist/` | Apple binary plist (`bplist00`) encoder/decoder with bounded decoding. |
 | `src/lockdown/` | usbmux v2 framing, lockdown pairing (`Trust`), TLS StartSession/StartService to `com.apple.carkit.service`; transport injected via `mux_io` callbacks. |
 | `src/iap2/` | iAP2 link framing/SYN/ACK, identification, MFi auth, media HID remote, `CarPlayStartSession`. |
-| `src/airplay/` | Port 7000 receiver: HTTP/plist, `/info` (800x480 touch), pair-setup/pair-verify, auth-setup, SETUP streams, encrypted control/event channels, touch/media HID. |
+| `src/airplay/` | Port 7000 receiver: HTTP/plist, `/info` (800x480 touch, OEM car icon/label), pair-setup/pair-verify, auth-setup, SETUP streams, encrypted control/event channels, touch/media HID, and inbound `requestUI` handling (CarPlay car icon returns to native UI). |
 | `src/net/` | CDC-NCM NTB16 framing + in-process lwIP IPv6/TCP/UDP (`NetLwip.c`, `Ncm.c`, `lwip_port/`); host `NetPosix.c`. |
 | `src/mfi/` | `/dev/i2c2` + GPIO2 bit-30 MFi driver (lazy cert read, signing with certificate self-check/retry, guaranteed power-off) and Phase 1 probe. |
 | `src/media/video/` | Stream 110 receiver: avcC -> Annex-B, ChaCha20-Poly1305 frames, sends `VideoConfig`/`VideoFrame` via `PlatformBridge`. |
@@ -47,6 +47,10 @@ and iOS 19+ testing remain.
 | `src/transport/UsbLink.*` | Owns `CpUsb`, starts in-process lwIP/NCM, pumps NCM receive blocks, and exposes the mux as lockdown `mux_io` callbacks. |
 | `src/util/Log.*` | Monotonic timestamped logging; defaults to stdout at warning/error threshold, honors `OPENENTUNE_LOG_LEVEL`/`OPENENTUNE_LOG_FILE`/`OPENENTUNE_VERBOSE`. Optional `CP_PROFILE=1` emits per-stage CPU profile summaries. |
 | `src/state/` | Reserved for a pairing-state helper. Pairing/identity state is written only under `/fs/sd0/p6/openentune/carplay/`, or `/tmp/openentune-carplay/` until reboot when running from USB without the installed payload folder. |
+
+Project emblem assets used for the CarPlay OEM "Exit" tile live in
+[`assets/`](../../assets/) (`openentune-icon-120.png`, `-180.png`, `-512.png`);
+the 120/180 PNGs are embedded into `/info` by `src/airplay/OemIcon.h`.
 
 ## Build
 

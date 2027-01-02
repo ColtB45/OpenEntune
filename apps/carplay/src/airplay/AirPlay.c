@@ -6,6 +6,7 @@
  * panel.  See apps/carplay/NOTICE.md for attribution.
  */
 #include "airplay/AirPlay.h"
+#include "airplay/OemIcon.h"
 
 #include <errno.h>
 #include <pthread.h>
@@ -383,6 +384,15 @@ static void format(struct bp *list, int type, const char *audio_type,
     if (in) bp_set(e, "audioInputFormats", bp_uint(in));
 }
 
+static void add_oem_icon(struct bp *icons, const unsigned char *png,
+                         unsigned n, unsigned w, unsigned h) {
+    struct bp *icon = bp_add(icons, bp_dict());
+    bp_set(icon, "imageData", bp_data(png, n));
+    bp_set(icon, "widthPixels", bp_int((long long)w));
+    bp_set(icon, "heightPixels", bp_int((long long)h));
+    bp_set(icon, "prerendered", bp_bool(1));
+}
+
 struct bp *airplay_build_info_plist(void) {
     struct bp *d = bp_dict();
     struct bp *modes, *list, *disp, *area;
@@ -434,6 +444,16 @@ struct bp *airplay_build_info_plist(void) {
     list = bp_set(d, "extendedFeatures", bp_array());
     bp_add(list, bp_str("vocoderInfo"));
     bp_add(list, bp_str("enhancedRequestCarUI"));
+    /* CarPlay OEM "Exit" tile (returns to stock Entune).  Pressing it makes
+     * the iPhone send requestUI on the event channel; openentuned focus is
+     * switched back to native UI by the Session hook. */
+    bp_set(d, "oemIconVisible", bp_bool(1));
+    bp_set(d, "oemIconLabel", bp_str(AIRPLAY_OEM_ICON_LABEL));
+    list = bp_set(d, "oemIcons", bp_array());
+    add_oem_icon(list, kOemIcon120, sizeof(kOemIcon120),
+                 OEMICON120_WIDTH, OEMICON120_HEIGHT);
+    add_oem_icon(list, kOemIcon180, sizeof(kOemIcon180),
+                 OEMICON180_WIDTH, OEMICON180_HEIGHT);
     list = bp_set(d, "displays", bp_array());
     disp = bp_add(list, bp_dict());
     bp_set(disp, "uuid", bp_str(MAIN_UUID));
@@ -896,6 +916,8 @@ void airplay_request_ui(const char *url) {
     send_simple("requestUI", p);
 }
 
+static void handle_command(const struct bp *body);
+
 static void *event_thread(void *arg) {
     struct session *s = (struct session *)arg;
     unsigned char *buf = s->ev_raw;
@@ -937,6 +959,9 @@ static void *event_thread(void *arg) {
                 struct airplay_response a;
                 unsigned char *wire;
                 unsigned wn;
+                if (!strcmp(q.method, "POST") &&
+                    strstr(q.path, "/command"))
+                    airplay_handle_command_plist(q.body, q.body_n);
                 memset(&a, 0, sizeof(a));
                 a.status = 200;
                 wire = airplay_build_response(&q, &a, &wn);
@@ -1194,6 +1219,12 @@ static void handle_command(const struct bp *body) {
                     sayv("airplay: voice mode %lld", mode);
                 }
             }
+    } else if (!strcmp(type, "requestUI")) {
+        const char *url = params ? bp_text(params, "url") : 0;
+        say("airplay: iPhone requestUI%s%s", url ? " url=" : "",
+            url ? url : "");
+        if (g_hooks && g_hooks->host_ui_request)
+            g_hooks->host_ui_request(g_hooks->ctx);
     } else if (!strcmp(type, "requestViewArea") && params) {
         struct bp *p = bp_dict();
         bp_set(p, "uuid", bp_str(MAIN_UUID));
@@ -1201,6 +1232,14 @@ static void handle_command(const struct bp *body) {
         bp_set(p, "adjacentViewAreas", bp_array());
         bp_set(p, "animationDurationMillis", bp_int(0));
         send_simple("updateViewArea", p);
+    }
+}
+
+void airplay_handle_command_plist(const unsigned char *body, unsigned n) {
+    struct bp *d = bp_decode(body, n);
+    if (d) {
+        handle_command(d);
+        bp_free(d);
     }
 }
 
@@ -1252,9 +1291,7 @@ static void handle(struct session *s, const struct airplay_request *q,
         return;
     }
     if (!strcmp(q->method, "POST") && strstr(q->path, "/command")) {
-        struct bp *d = bp_decode(q->body, q->body_n);
-        handle_command(d);
-        bp_free(d);
+        airplay_handle_command_plist(q->body, q->body_n);
         return;
     }
     if (!strcmp(q->method, "POST") && strstr(q->path, "/feedback")) {

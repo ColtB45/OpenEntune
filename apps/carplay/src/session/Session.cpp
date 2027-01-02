@@ -114,6 +114,21 @@ void Session::hookMicStop(void *ctx) {
   self->platform_.micClose();
 }
 
+void Session::hookHostUiRequest(void *ctx) {
+  auto *self = static_cast<Session *>(ctx);
+  cpLog("airplay: iPhone car icon pressed (requestUI) -> native UI");
+  self->requestNativeFocus();
+}
+
+void Session::requestNativeFocus() {
+  {
+    std::lock_guard<std::mutex> lock(focusMutex_);
+    focusProjected_ = false;
+    focusHave_ = true;
+  }
+  focusCv_.notify_one();
+}
+
 void Session::activateProjectionVideo() {
   bool projected = true;
   {
@@ -190,6 +205,7 @@ int Session::run(std::atomic<bool> &stop) {
   hooks_.stream_close = &Session::hookStreamClose;
   hooks_.mic_start = &Session::hookMicStart;
   hooks_.mic_stop = &Session::hookMicStop;
+  hooks_.host_ui_request = &Session::hookHostUiRequest;
 
   platform_.setMicCallback(
       [this](const uint8_t *data, size_t size) { mic_->feed(data, size); });

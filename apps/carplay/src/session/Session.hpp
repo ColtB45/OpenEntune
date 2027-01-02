@@ -44,6 +44,8 @@ class Session {
                           const unsigned char key[32], int codec, int rate,
                           int channels, int payloadType, int framesPerPacket);
   static void hookMicStop(void *ctx);
+  static void hookHostUiRequest(void *ctx);
+  void requestNativeFocus();
   void focusLoop();
   void activateProjectionVideo();
   void deactivateProjectionVideo();

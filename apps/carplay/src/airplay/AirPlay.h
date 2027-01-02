@@ -22,6 +22,7 @@ extern "C" {
 #define AIRPLAY_HID_MEDIA 0x2a2a2a2cu
 #define AIRPLAY_HID_PHONE 0x2a2a2a2du
 #define AIRPLAY_HID_TOUCH 0x2a2a2a2eu
+#define AIRPLAY_OEM_ICON_LABEL "Exit"
 
 struct airplay_hooks {
     void *ctx;
@@ -38,6 +39,9 @@ struct airplay_hooks {
                      const unsigned char key[32], int codec, int rate,
                      int channels, int payload_type, int frames_per_packet);
     void (*mic_stop)(void *ctx);
+    /* iPhone pressed the head unit's CarPlay OEM "Return to Car" icon
+     * (inbound AirPlay event command type "requestUI"). */
+    void (*host_ui_request)(void *ctx);
 };
 
 struct airplay_request {
@@ -68,6 +72,9 @@ unsigned char *airplay_build_response(const struct airplay_request *q,
                                       const struct airplay_response *a,
                                       unsigned *n);
 struct bp *airplay_build_info_plist(void);
+/* Decode and dispatch an inbound AirPlay command plist (event/control
+ * POST /command).  Exported for host tests. */
+void airplay_handle_command_plist(const unsigned char *body, unsigned n);
 
 /* TLV8 helpers used by pair-setup / pair-verify. */
 int airplay_tlv_get(const unsigned char *b, unsigned n, unsigned type,

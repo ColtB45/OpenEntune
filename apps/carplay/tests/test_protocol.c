@@ -311,17 +311,61 @@ static void test_airplay(void) {
                       bp_text(back, "sourceVersion") &&
                       !strcmp(bp_text(back, "sourceVersion"), "950.7.1"),
                   "/info sourceVersion and drive side");
+            {
+                const struct bp *icons = bp_get(back, "oemIcons");
+                const struct bp *ic0 = icons && icons->n > 0 ? icons->items[0] : 0;
+                const struct bp *ic1 = icons && icons->n > 1 ? icons->items[1] : 0;
+                const struct bp *img = ic0 ? bp_get(ic0, "imageData") : 0;
+                check(bp_num_or(back, "oemIconVisible", 0) == 1 &&
+                          bp_text(back, "oemIconLabel") &&
+                          !strcmp(bp_text(back, "oemIconLabel"),
+                                  AIRPLAY_OEM_ICON_LABEL),
+                      "/info advertises OEM car icon and label");
+                check(icons && icons->n == 2 && ic0 && ic1 &&
+                          bp_num_or(ic0, "widthPixels", 0) == 120 &&
+                          bp_num_or(ic1, "widthPixels", 0) == 180 &&
+                          img && img->n > 8 &&
+                          !memcmp(img->d, "\x89PNG\r\n\x1a\n", 8),
+                      "/info OEM icons are 120/180 PNGs");
+            }
         }
         bp_free(back);
         free(enc);
         bp_free(info);
     }
 
+    /* Inbound CarPlay OEM car-icon requestUI command reaches the host hook. */
+    {
+        static int ui_requests;
+        struct airplay_hooks hooks;
+        struct bp *cmd = bp_dict();
+        unsigned char *body;
+        unsigned n = 0;
+        auto void on_ui(void *ctx);
+        void on_ui(void *ctx) { (void)ctx; ++ui_requests; }
+        memset(&hooks, 0, sizeof(hooks));
+        hooks.host_ui_request = &on_ui;
+        bp_set(cmd, "type", bp_str("requestUI"));
+        bp_set(cmd, "params", bp_dict());
+        body = bp_encode(cmd, &n);
+        bp_free(cmd);
+        check(body && airplay_start(17322, &hooks) == 0,
+              "AirPlay requestUI test listener starts");
+        if (body) airplay_handle_command_plist(body, n);
+        check(ui_requests == 1,
+              "inbound requestUI invokes host native-UI hook");
+        free(body);
+        g_stop = 1;
+        airplay_stop();
+        sleep_ms(50);
+    }
+
     /* Full loopback /info request through the AirPlay listener. */
     {
         struct net_addr addr;
-        unsigned char resp[8192];
-        int n, fd;
+        static unsigned char resp[65536];
+        int n, fd, total = 0, have_hdr = 0;
+        unsigned need = 0;
         unsigned short port = 17321;
         g_opt.state_dir = "/tmp/opencode/cp-test-state";
         g_stop = 0;
@@ -337,7 +381,25 @@ static void test_airplay(void) {
                 "GET /info RTSP/1.0\r\nCSeq: 42\r\n\r\n";
             check(net_send(fd, get, sizeof(get) - 1) == 0,
                   "AirPlay loopback request sent");
-            n = net_recv(fd, resp, sizeof(resp) - 1, 2000);
+            for (;;) {
+                n = net_recv(fd, resp + total,
+                             (int)sizeof(resp) - 1 - total, 1000);
+                if (n <= 0) break;
+                total += n;
+                resp[total] = 0;
+                if (!have_hdr) {
+                    char *h = strstr((char *)resp, "\r\n\r\n");
+                    if (h) {
+                        char *cl = strstr((char *)resp, "Content-Length:");
+                        have_hdr = 1;
+                        if (cl)
+                            need = (unsigned)atoi(cl + 15) +
+                                   (unsigned)(h + 4 - (char *)resp);
+                    }
+                }
+                if (have_hdr && (unsigned)total >= need) break;
+            }
+            n = total;
             if (n > 0) {
                 resp[n] = 0;
                 check(strstr((char *)resp, "200 OK") &&
