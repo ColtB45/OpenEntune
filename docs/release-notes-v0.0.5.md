@@ -129,8 +129,8 @@ through v0.0.4 remain available; this release does not withdraw them.
 ## SHA-256
 
 ```text
-SHA256_PLACEHOLDER  openentune-j5-diag-v0.0.5.img.bmap.zip
-SHA256_PLACEHOLDER  openentune-j5-diag-v0.0.5.files.tar.gz
+ea94a32609a7083b4b8dc7f05ade16145c7a9d275eb8453fc34617d9e36b9082  openentune-j5-diag-v0.0.5.img.bmap.zip
+12c8d6e6f6d76409ec053900ff5932340347e30c6b542f66aa72664519769169  openentune-j5-diag-v0.0.5.files.tar.gz
 ```
 
 ## License
