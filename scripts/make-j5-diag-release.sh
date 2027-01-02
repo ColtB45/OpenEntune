@@ -68,7 +68,7 @@ if tar -tzf "$USB_TARBALL" | grep -E '(^|/)(authorized_keys|openentune\.conf)$|\
     echo "ERROR: diagnostic archive contains private/config/dump/log content" >&2
     exit 1
 fi
-for f in "$REQUIRED_FILES"; do
+for f in $REQUIRED_FILES; do
     if ! tar -tzf "$USB_TARBALL" | grep -qx "./$f"; then
         echo "ERROR: diagnostic archive is missing required file ./$f" >&2
         exit 1
