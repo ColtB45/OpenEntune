@@ -25,27 +25,27 @@ backup-camera app remains a placeholder only.
 
 ## First release
 
-**v0.2.0** is the current Entune 2.0 pre-release with separate USB assets for
+**v0.2.1** is the current Entune 2.0 pre-release with separate USB assets for
 both hardware families.  For end users:
 
 - [Installation guide](docs/install.md)
-- [v0.2.0 release notes](docs/release-notes-v0.2.0.md)
+- [v0.2.1 release notes](docs/release-notes-v0.2.1.md)
 - [Entune 2.0 DRA74x model ID list](docs/entune-2.0-models.md)
 
 Jacinto 6 / DRA74x (J6) full pre-release (not DEV-TESTING):
-- [`openentune-j6-entune-2.0-usb-v0.2.0.img.bmap.zip`](https://github.com/ColtB45/OpenEntune/releases/download/v0.2.0/openentune-j6-entune-2.0-usb-v0.2.0.img.bmap.zip)
-- [`openentune-j6-entune-2.0-usb-v0.2.0.files.tar.gz`](https://github.com/ColtB45/OpenEntune/releases/download/v0.2.0/openentune-j6-entune-2.0-usb-v0.2.0.files.tar.gz)
+- [`openentune-j6-entune-2.0-usb-v0.2.1.img.bmap.zip`](https://github.com/ColtB45/OpenEntune/releases/download/v0.2.1/openentune-j6-entune-2.0-usb-v0.2.1.img.bmap.zip)
+- [`openentune-j6-entune-2.0-usb-v0.2.1.files.tar.gz`](https://github.com/ColtB45/OpenEntune/releases/download/v0.2.1/openentune-j6-entune-2.0-usb-v0.2.1.files.tar.gz)
 
 Jacinto 5 / DM814x (J5) first full USB DEV-TESTING pre-release (installation
 and boot-slot management disabled in the menu):
-- [`openentune-j5-entune-2.0-usb-v0.2.0.img.bmap.zip`](https://github.com/ColtB45/OpenEntune/releases/download/v0.2.0/openentune-j5-entune-2.0-usb-v0.2.0.img.bmap.zip)
-- [`openentune-j5-entune-2.0-usb-v0.2.0.files.tar.gz`](https://github.com/ColtB45/OpenEntune/releases/download/v0.2.0/openentune-j5-entune-2.0-usb-v0.2.0.files.tar.gz)
+- [`openentune-j5-entune-2.0-usb-v0.2.1.img.bmap.zip`](https://github.com/ColtB45/OpenEntune/releases/download/v0.2.1/openentune-j5-entune-2.0-usb-v0.2.1.img.bmap.zip)
+- [`openentune-j5-entune-2.0-usb-v0.2.1.files.tar.gz`](https://github.com/ColtB45/OpenEntune/releases/download/v0.2.1/openentune-j5-entune-2.0-usb-v0.2.1.files.tar.gz)
 
 Download the `.img.bmap.zip` matching your platform, then in balenaEtcher
 choose **Flash from file** and select it.  Do not use **Flash from URL**,
 because it does not use the bmap sparse mode.  v0.1.7 and the J5 diagnostic
-releases v0.0.1–v0.0.5 remain available for history; v0.2.0 adds the first
-full Jacinto 5 OpenEntune USB runtime alongside the latest Jacinto 6 release.
+releases v0.0.1–v0.0.5 and v0.2.0 remain available for history; v0.2.1 adds
+the microphone and audio-queue fixes alongside the latest Jacinto 6 release.
 Source tags and build instructions remain in
 [docs/building.md](docs/building.md).
 

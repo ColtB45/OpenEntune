@@ -387,7 +387,7 @@ A separate Jacinto 5 pipeline targets the TI Jacinto 5 / DM814x
 `openentuned`, `aa-app`, `cp-app`, Dropbear and tools (`ENTUNE_ARCHFLAGS`
 override in the component build scripts and a separate `OPENENTUNE_BUILD`).
 `scripts/package-j5-usb.sh` assembles that USB runtime (no `boot.sh`, no
-installer/boot-slot management); `scripts/make-v0.2-release.sh v0.2.0`
+installer/boot-slot management); `scripts/make-v0.2-release.sh v0.2.1`
 produces both the J6 and J5 release assets with `PLATFORM.txt` markers.
 The display launcher runs `entune-menu-j5 --no-touch --diag-seconds 90`;
   the touch launcher runs `touch_diag-j5 90 0x7f05 3000000 -N -v`.  Both
