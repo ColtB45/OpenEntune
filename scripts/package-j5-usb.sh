@@ -46,7 +46,7 @@ rm -rf "$OUT"
 mkdir -p "$OUT/ssh" "$OUT/licenses"
 
 cp "$ROOT/targets/entune-2.0/payload/J5-MENU-README.txt" "$OUT/USB-README.txt"
-printf 'platform=j5\nplatform_name=Jacinto 5 (J5) / DM814x\ntarget=13TDDANA-DA10\nopenentune_version=%s\n' \
+printf 'platform=j5\nplatform_name=Jacinto 5 (J5) / DM814x\ntarget=13TDDANA-DA10\nopenentune_version=%s\nrelease_channel=pre-release\ndev_testing=yes\n' \
     "$VERSION" > "$OUT/PLATFORM.txt"
 cp "$ROOT/targets/entune-2.0/payload/backup.sh" "$OUT/backup.sh"
 cp "$LAUNCHER_TI" "$OUT/HfofshbSnnk.ti"

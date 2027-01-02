@@ -57,8 +57,10 @@ if tar -tzf "$J6_TAR" | grep -E '(^|/)(authorized_keys|openentune\.conf)$|\.(dum
     echo "ERROR: J6 archive contains private/config/dump/log content" >&2
     exit 1
 fi
-if tar -xOzf "$J6_TAR" ./PLATFORM.txt | grep -q '^platform=j6$'; then :; else
-    echo "ERROR: J6 PLATFORM.txt missing platform=j6" >&2
+if tar -xOzf "$J6_TAR" ./PLATFORM.txt | grep -q '^platform=j6$' &&
+   tar -xOzf "$J6_TAR" ./PLATFORM.txt | grep -q '^release_channel=pre-release$' &&
+   tar -xOzf "$J6_TAR" ./PLATFORM.txt | grep -q '^dev_testing=no$'; then :; else
+    echo "ERROR: J6 PLATFORM.txt has wrong platform/status" >&2
     exit 1
 fi
 
@@ -78,16 +80,18 @@ if tar -tzf "$J5_TAR" | grep -E '(^|/)(authorized_keys|openentune\.conf)$|\.(dum
     echo "ERROR: J5 archive contains private/config/dump/log content" >&2
     exit 1
 fi
-if tar -xOzf "$J5_TAR" ./PLATFORM.txt | grep -q '^platform=j5$'; then :; else
-    echo "ERROR: J5 PLATFORM.txt missing platform=j5" >&2
+if tar -xOzf "$J5_TAR" ./PLATFORM.txt | grep -q '^platform=j5$' &&
+   tar -xOzf "$J5_TAR" ./PLATFORM.txt | grep -q '^release_channel=pre-release$' &&
+   tar -xOzf "$J5_TAR" ./PLATFORM.txt | grep -q '^dev_testing=yes$'; then :; else
+    echo "ERROR: J5 PLATFORM.txt has wrong platform/status" >&2
     exit 1
 fi
 
-USB_IMAGE_NAME="OpenEntune Jacinto 6 (J6) Entune 2.0 USB (DEV-TESTING)" \
+USB_IMAGE_NAME="OpenEntune Jacinto 6 (J6) Entune 2.0 USB (Pre-release)" \
 USB_REQUIRED_FILES="$J6_REQUIRED" \
     sh "$ROOT/scripts/make-usb-image.sh" "$J6_OUT" "$J6_IMG" 6960 "$VERSION"
 
-USB_IMAGE_NAME="OpenEntune Jacinto 5 (J5) Entune 2.0 USB (DEV-TESTING)" \
+USB_IMAGE_NAME="OpenEntune Jacinto 5 (J5) Entune 2.0 USB (DEV-TESTING Pre-release)" \
 USB_REQUIRED_FILES="$J5_REQUIRED" \
     sh "$ROOT/scripts/make-usb-image.sh" "$J5_OUT" "$J5_IMG" 6960 "$VERSION"
 

@@ -2,8 +2,9 @@ OpenEntune Entune 2.0 USB menu — Jacinto 6 (J6 / DRA74x)
 =========================================================
 
 This image is the Jacinto 6 / DRA74x (13TDANNA-DA11 family) OpenEntune
-USB pre-release (v0.2.0 DEV-TESTING).  For the Jacinto 5 / DM814x target
-use the separate J5 release asset.
+USB pre-release (v0.2.0).  It is the normal full OpenEntune pre-release for
+J6.  For the Jacinto 5 / DM814x target use the separate J5 DEV-TESTING
+release asset.
 
 1. Copy the contents of this folder to the root of a FAT32 USB flash drive.
 2. Insert the drive into the head unit and boot it (stock /prog2 is fine).

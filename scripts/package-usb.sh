@@ -77,7 +77,7 @@ rm -rf "$OUT"
 mkdir -p "$OUT/ssh"
 
 cp "$ROOT/targets/entune-2.0/payload/USB-README.txt" "$OUT/USB-README.txt"
-printf 'platform=%s\nplatform_name=%s\ntarget=entune-2.0-dra74x\nopenentune_version=%s\n' \
+printf 'platform=%s\nplatform_name=%s\ntarget=entune-2.0-dra74x\nopenentune_version=%s\nrelease_channel=pre-release\ndev_testing=no\n' \
     "$PLATFORM_ID" "$PLATFORM_NAME" "$VERSION" > "$OUT/PLATFORM.txt"
 cp "$ROOT/targets/entune-2.0/payload/backup.sh" "$OUT/backup.sh"
 cp "$ROOT/targets/entune-2.0/payload/boot.sh" "$OUT/boot.sh"

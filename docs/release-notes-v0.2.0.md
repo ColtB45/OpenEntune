@@ -1,22 +1,24 @@
-# OpenEntune v0.2.0 — Entune 2.0 J6 + J5 pre-release (DEV-TESTING)
+# OpenEntune v0.2.0 — Entune 2.0 J6 + J5 pre-release
 
 This pre-release provides separate, clearly identified USB assets for both
-Entune 2.0 hardware families:
+Entune 2.0 hardware families.  **Both platforms are pre-release builds, but
+only the Jacinto 5 (J5) asset is DEV-TESTING:**
 
-- **Jacinto 6 (J6 / DRA74x)** — full OpenEntune USB release for the verified
-  `13TDANNA-DA11` family.
-- **Jacinto 5 (J5 / DM814x)** — first full OpenEntune USB pre-release for the
-  `13TDDANA-DA10` unit with stock firmware `13TDDANA-DA10_0127.kwi`,
-  CPU-safe for Cortex-A8.
+- **Jacinto 6 (J6 / DRA74x)** — normal full OpenEntune USB pre-release for the
+  verified `13TDANNA-DA11` family.
+- **Jacinto 5 (J5 / DM814x)** — first full OpenEntune USB **DEV-TESTING**
+  pre-release for the `13TDDANA-DA10` unit with stock firmware
+  `13TDDANA-DA10_0127.kwi`, CPU-safe for Cortex-A8.
 
-> **J5 is DEV-TESTING.** The first J5 release runs OpenEntune from the USB
-> drive only.  **MANAGE INSTALLATION** and **BOOT SLOT** are disabled in the
-> J5 menu; this release does not install to `/fs/sd0`, modify `/prog1` or
-> `/prog2`, or change boot slots.  J6 remains the verified full-install target.
+> **J5 is DEV-TESTING; J6 is not.** The first J5 release runs OpenEntune from
+> the USB drive only.  **MANAGE INSTALLATION** and **BOOT SLOT** are disabled
+> in the J5 menu; this release does not install to `/fs/sd0`, modify `/prog1`
+> or `/prog2`, or change boot slots.  J6 remains the verified full-install
+> target.
 
 ## Platform assets
 
-### Jacinto 6 / J6 (DRA74x)
+### Jacinto 6 / J6 (DRA74x) — pre-release (not DEV-TESTING)
 - Full OpenEntune runtime: `openentuned`, `aa-app`, `cp-app`, `entune-term`,
   `touch_diag`, `entune-bootslot`, SSH helper, menu, backup, installer and
   boot-slot support.
@@ -24,7 +26,7 @@ Entune 2.0 hardware families:
   callback-lifetime fix.
 - Uses the existing J6 DRA74x Cortex-A15 build and full installer flow.
 
-### Jacinto 5 / J5 (DM814x / Cortex-A8)
+### Jacinto 5 / J5 (DM814x / Cortex-A8) — DEV-TESTING pre-release
 - Cortex-A8-safe builds (`-mcpu=cortex-a8 -mtune=cortex-a8 -mfpu=neon
   -mfloat-abi=softfp`) of `openentuned`, `aa-app`, `cp-app`, `entune-term`,
   `touch_diag`, `entune-bootslot`, Dropbear and the J5 menu/key helper.
@@ -71,16 +73,17 @@ Entune 2.0 hardware families:
 - [`openentune-j5-entune-2.0-usb-v0.2.0.files.tar.gz`](https://github.com/ColtB45/OpenEntune/releases/download/v0.2.0/openentune-j5-entune-2.0-usb-v0.2.0.files.tar.gz)
   — manual FAT32 copy alternative
 
-Each USB root contains `PLATFORM.txt` (`platform=j6` or `platform=j5`),
-`USB-README.txt`, and the platform-specific binaries.
+Each USB root contains `PLATFORM.txt` with `release_channel=pre-release`,
+`dev_testing=no` for J6 and `dev_testing=yes` for J5, plus `platform=j6` or
+`platform=j5`, `USB-README.txt`, and the platform-specific binaries.
 
 ## SHA-256
 
 ```text
-c7c1502d5fb909a784ee66eac4638211288b444b02d075dc6407b0074ab05ea1  openentune-j6-entune-2.0-usb-v0.2.0.img.bmap.zip
-508bb903484010d74aeb8e2f7ad89f6c8dadacea72b2eae121cce26de98499b7  openentune-j6-entune-2.0-usb-v0.2.0.files.tar.gz
-733ce07ac6ed64c5caadfaf4252919d6c6a72839a353b0283c27634a1ea78a11  openentune-j5-entune-2.0-usb-v0.2.0.img.bmap.zip
-f1e0a19e6d2c32089f83cf7137e85d9c9a2c6337f3701a1d583f4c8ccbc65201  openentune-j5-entune-2.0-usb-v0.2.0.files.tar.gz
+SHA256_PLACEHOLDER  openentune-j6-entune-2.0-usb-v0.2.0.img.bmap.zip
+SHA256_PLACEHOLDER  openentune-j6-entune-2.0-usb-v0.2.0.files.tar.gz
+SHA256_PLACEHOLDER  openentune-j5-entune-2.0-usb-v0.2.0.img.bmap.zip
+SHA256_PLACEHOLDER  openentune-j5-entune-2.0-usb-v0.2.0.files.tar.gz
 ```
 
 ## Previous releases

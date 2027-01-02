@@ -32,11 +32,11 @@ both hardware families.  For end users:
 - [v0.2.0 release notes](docs/release-notes-v0.2.0.md)
 - [Entune 2.0 DRA74x model ID list](docs/entune-2.0-models.md)
 
-Jacinto 6 / DRA74x (J6) full release:
+Jacinto 6 / DRA74x (J6) full pre-release (not DEV-TESTING):
 - [`openentune-j6-entune-2.0-usb-v0.2.0.img.bmap.zip`](https://github.com/ColtB45/OpenEntune/releases/download/v0.2.0/openentune-j6-entune-2.0-usb-v0.2.0.img.bmap.zip)
 - [`openentune-j6-entune-2.0-usb-v0.2.0.files.tar.gz`](https://github.com/ColtB45/OpenEntune/releases/download/v0.2.0/openentune-j6-entune-2.0-usb-v0.2.0.files.tar.gz)
 
-Jacinto 5 / DM814x (J5) first full USB pre-release (DEV-TESTING; installation
+Jacinto 5 / DM814x (J5) first full USB DEV-TESTING pre-release (installation
 and boot-slot management disabled in the menu):
 - [`openentune-j5-entune-2.0-usb-v0.2.0.img.bmap.zip`](https://github.com/ColtB45/OpenEntune/releases/download/v0.2.0/openentune-j5-entune-2.0-usb-v0.2.0.img.bmap.zip)
 - [`openentune-j5-entune-2.0-usb-v0.2.0.files.tar.gz`](https://github.com/ColtB45/OpenEntune/releases/download/v0.2.0/openentune-j5-entune-2.0-usb-v0.2.0.files.tar.gz)
