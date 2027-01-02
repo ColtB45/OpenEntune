@@ -44,8 +44,8 @@ if find "$SRC" \( -name authorized_keys -o -name openentune.conf -o -name '*.dum
     echo "ERROR: USB tree contains private/config/dump/log content" >&2
     exit 1
 fi
-for f in boot.sh openentuned aa-app cp-app touch_diag entune-term entune-bootslot \
-         ssh/start_ssh.sh ssh/dropbearmulti; do
+REQUIRED_FILES=${USB_REQUIRED_FILES:-"boot.sh openentuned aa-app cp-app touch_diag entune-term entune-bootslot ssh/start_ssh.sh ssh/dropbearmulti"}
+for f in $REQUIRED_FILES; do
     if [ ! -f "$SRC/$f" ]; then
         echo "ERROR: required USB payload file missing: $f" >&2
         exit 1

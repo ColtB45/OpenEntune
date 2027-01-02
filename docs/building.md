@@ -361,6 +361,23 @@ licenses/
 drive, or install/update the persistent `/fs/sd0/p6/openentune/` payload and
 hooked passive boot image through **MANAGE INSTALLATION**.
 
+### Jacinto 5 diagnostic bundle (`scripts/make-j5-diag-release.sh`)
+
+A separate diagnostic-only pipeline targets the TI Jacinto 5 / DM814x
+(13TDDANA-DA10) display bring-up test:
+
+* `scripts/build-j5-diag.sh` builds `entune-menu-j5` with Cortex-A8-safe
+  flags (`-mcpu=cortex-a8 -mfpu=neon -mfloat-abi=softfp`) and encodes
+  `targets/entune-2.0/payload/HfofshbSnnk-j5-diag.ti.sh`.
+* `scripts/package-j5-diag.sh` assembles a minimal USB tree containing only
+  the launcher, `entune-menu-j5`, `README-J5-DIAG.txt`, and license files.
+* `scripts/make-j5-diag-release.sh v0.0.1` produces
+  `openentune-j5-diag-v0.0.1.files.tar.gz` and
+  `openentune-j5-diag-v0.0.1.img.bmap.zip` from a clean tagged tree.  The
+  launcher runs `entune-menu-j5 --no-touch --diag-seconds 90`, displays a
+  90-second countdown without ACUA touch takeover, logs to
+  `/fs/U0/openentune-j5.log`, and exits back to the native UI.
+
 ### `scripts/build-ifs.sh`
 
 Builds a hooked `secondary.ifs` from the stock image:

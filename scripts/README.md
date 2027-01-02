@@ -28,6 +28,9 @@ with `--gc-sections`) where applicable.
 | `build-tools.sh` | Cross-build `b64recv`, `b64send`, `touch_diag`, `screen_watch`, `entune-menu`, `entune-term`, `entune-bootslot`. |
 | `package-payload.sh` | Assemble `payload/{openentune,map}` tree and tar.gz (no SSH key files). |
 | `package-usb.sh` | Assemble the stock-unit USB flash-drive tree (`usb-stick/`) with `HfofshbSnnk.ti`, `entune-menu`, backup script, OpenEntune binaries and SSH files. |
+| `build-j5-diag.sh` | Cross-build the Cortex-A8-safe Jacinto 5 `entune-menu-j5` diagnostic binary and encode its 90-second launcher. |
+| `package-j5-diag.sh` | Assemble the minimal Jacinto 5 diagnostic USB tree and files tarball. |
+| `make-j5-diag-release.sh` | Build the clean tagged Jacinto 5 diagnostic files tarball and balenaEtcher image and write `SHA256SUMS`. |
 | `make-usb-image.sh` | Build a balenaEtcher extended `.img.zip` (raw MBR/FAT32 USB image plus `.meta/image.bmap` and `.meta/manifest.json`); requires `bmap-tools`, `dosfstools`, and loop-mount privileges. |
 | `make-release.sh` | Build the clean tagged USB tarball and balenaEtcher image and write their combined `SHA256SUMS`. |
 | `build-ifs.sh` | Build a hooked stock `secondary.ifs` with the generic fail-closed persistent boot hooker and checksum verification. |

@@ -463,6 +463,8 @@ bits (`755`) on the scripts/binaries where the FAT mount honours them.
 | `--root <dir>` | USB payload root (default: directory containing `entune-menu`, else `/fs/U0`). |
 | `--pno <hex>` | ACUA touch node (default `0x7f05`). |
 | `--zorder <n>` | Screen overlay z-order (default `3000000`). |
+| `--no-touch` | Skip ACUA touch initialization/takeover (display-only diagnostic mode). |
+| `--diag-seconds <n>` | Auto-exit after `<n>` seconds with a countdown tile. |
 | `--restore` | Restore missing native touch entries from `/tmp/entune_menu_touch.bak` and exit. |
 | `-h`, `--help` | Usage text. |
 

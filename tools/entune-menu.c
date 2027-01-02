@@ -754,6 +754,10 @@ static void draw_button(canvas_t *cv, int x, int y, int w, int h,
 
 static int g_screen = SCR_MAIN;
 static int g_pressed = BTN_NONE;
+static int g_no_touch;
+static int g_diag_seconds;
+static long g_diag_end_ms;
+static int g_diag_left;
 static char g_root[256];
 static int g_have_backup_script;
 static int g_have_openentuned;
@@ -2802,6 +2806,7 @@ static void draw_main(canvas_t *cv)
         "BOOT\nSLOT"
     };
     char footer[200];
+    char subtitle[128];
     int i;
     int avail[7];
 
@@ -2814,15 +2819,31 @@ static void draw_main(canvas_t *cv)
     avail[6] = 1;
 
     fill_rect(cv, 0, 0, SCR_W, SCR_H, rgb(9, 13, 20));
-    draw_header(cv, "OPENENTUNE USB", "ENTUNE 2.0 STOCK UNIT MENU",
-                rgb(18, 72, 122));
+    if (g_diag_seconds > 0) {
+        snprintf(subtitle, sizeof(subtitle),
+                 "JACINTO 5 DISPLAY TEST - NO TOUCH TAKEOVER");
+        draw_header(cv, "OPENENTUNE USB", subtitle, rgb(18, 72, 122));
+    } else {
+        draw_header(cv, "OPENENTUNE USB", "ENTUNE 2.0 STOCK UNIT MENU",
+                    rgb(18, 72, 122));
+    }
 
     for (i = 0; i < GRID_SLOTS; i++) {
         int x, y, w, h;
         grid_cell_rect(i, &x, &y, &w, &h);
         if (i >= 7) {
-            fill_rect(cv, x, y, w, h, rgb(29, 37, 48));
-            fill_rect(cv, x + 2, y + 2, w - 4, h - 4, rgb(13, 18, 25));
+            if (i == 7 && g_diag_seconds > 0) {
+                char cbuf[48];
+                int left = g_diag_left > 0 ? g_diag_left : 0;
+                snprintf(cbuf, sizeof(cbuf), "CLOSING\nIN %ds", left);
+                fill_rect(cv, x, y, w, h, rgb(150, 110, 60));
+                fill_rect(cv, x + 2, y + 2, w - 4, h - 4, rgb(46, 36, 22));
+                draw_lines_centered(cv, x + 8, y + 8, w - 16, h - 16, 2,
+                                    cbuf, rgb(255, 225, 150));
+            } else {
+                fill_rect(cv, x, y, w, h, rgb(29, 37, 48));
+                fill_rect(cv, x + 2, y + 2, w - 4, h - 4, rgb(13, 18, 25));
+            }
             continue;
         }
         int pressed = (g_pressed == BTN_MAIN_BACKUP + i);
@@ -2848,8 +2869,12 @@ static void draw_main(canvas_t *cv)
                             label, fg);
     }
 
-    snprintf(footer, sizeof(footer), "USB: %s  -  TOUCH TAKEOVER ACTIVE",
-             g_root);
+    if (g_diag_seconds > 0)
+        snprintf(footer, sizeof(footer),
+                 "J5 DIAGNOSTIC  -  NO TOUCH TAKEOVER  -  AUTO EXIT");
+    else
+        snprintf(footer, sizeof(footer),
+                 "USB: %s  -  TOUCH TAKEOVER ACTIVE", g_root);
     draw_text_clipped(cv, 32, 456, 2, 736, footer, rgb(130, 148, 168));
 }
 
@@ -3716,6 +3741,8 @@ static void usage(const char *prog)
 "                     directory of this binary, else /fs/U0)\n"
 "  --pno <hex>        ACUA touch node (default 0x7f05)\n"
 "  --zorder <n>       Screen overlay z-order (default 3000000)\n"
+"  --no-touch         skip ACUA touch initialization/takeover\n"
+"  --diag-seconds <n> auto-exit after <n> seconds with a countdown\n"
 "  --restore          restore the saved native touch snapshot and exit\n"
 "  -h, --help         this help\n", prog);
 }
@@ -3755,6 +3782,11 @@ int main(int argc, char **argv)
             g_pno = (unsigned short)strtoul(argv[++i], NULL, 0);
         } else if (!strcmp(argv[i], "--zorder") && i + 1 < argc) {
             zorder = atoi(argv[++i]);
+        } else if (!strcmp(argv[i], "--no-touch")) {
+            g_no_touch = 1;
+        } else if (!strcmp(argv[i], "--diag-seconds") && i + 1 < argc) {
+            g_diag_seconds = atoi(argv[++i]);
+            if (g_diag_seconds < 0) g_diag_seconds = 0;
         } else if (!strcmp(argv[i], "--restore")) {
             restore_only = 1;
         } else {
@@ -3777,15 +3809,23 @@ int main(int argc, char **argv)
     sigaction(SIGSEGV, &sa, NULL);
     sigaction(SIGBUS, &sa, NULL);
 
-    say("root=%s pno=0x%04x zorder=%d", g_root, g_pno, zorder);
-    if (acua_init((int)g_pno, restore_only) != 0) {
-        say("ACUA initialization failed");
-        acua_cleanup();
-        return 1;
-    }
-    if (restore_only) {
-        say("native touch listeners restored");
-        return 0;
+    say("root=%s pno=0x%04x zorder=%d no_touch=%d diag_seconds=%d",
+        g_root, g_pno, zorder, g_no_touch, g_diag_seconds);
+    if (g_no_touch) {
+        if (restore_only) {
+            say("--restore cannot be combined with --no-touch");
+            return 2;
+        }
+    } else {
+        if (acua_init((int)g_pno, restore_only) != 0) {
+            say("ACUA initialization failed");
+            acua_cleanup();
+            return 1;
+        }
+        if (restore_only) {
+            say("native touch listeners restored");
+            return 0;
+        }
     }
 
     {
@@ -3820,29 +3860,49 @@ int main(int argc, char **argv)
         cleanup_all();
         return 1;
     }
+    if (g_diag_seconds > 0) {
+        g_diag_left = g_diag_seconds;
+        g_diag_end_ms = now_ms() + (long)g_diag_seconds * 1000L;
+        say("diagnostic countdown started: %d seconds", g_diag_seconds);
+    }
     render_ui();
     last_render = now_ms();
 
     while (!g_stop) {
         long now = now_ms();
 
-        if (ACUA_GUARD_BEGIN()) {
-            g_stop = 1;
-            break;
-        }
-        for (i = 0; i < 64; i++) {
-            rc = acua_rcv(g_pno, RCV_SIZE, buf, 1);
-            if (rc != 1) break;
-            handle_touch_msg(buf, &dirty);
-        }
-        ACUA_GUARD_END();
-        if (g_acua_fault) {
-            say("libacua fault in receive loop");
-            g_exit_code = 9;
-            break;
+        if (!g_no_touch) {
+            if (ACUA_GUARD_BEGIN()) {
+                g_stop = 1;
+                break;
+            }
+            for (i = 0; i < 64; i++) {
+                rc = acua_rcv(g_pno, RCV_SIZE, buf, 1);
+                if (rc != 1) break;
+                handle_touch_msg(buf, &dirty);
+            }
+            ACUA_GUARD_END();
+            if (g_acua_fault) {
+                say("libacua fault in receive loop");
+                g_exit_code = 9;
+                break;
+            }
         }
 
         now = now_ms();
+        if (g_diag_seconds > 0) {
+            long left_ms = g_diag_end_ms - now;
+            int left_s;
+            if (left_ms <= 0) {
+                g_stop = 1;
+                break;
+            }
+            left_s = (int)((left_ms + 999L) / 1000L);
+            if (left_s != g_diag_left) {
+                g_diag_left = left_s;
+                dirty = 1;
+            }
+        }
         if (g_screen == SCR_SYSTEM_INFO && g_info_page == 0) {
             if (live_tick(now)) dirty = 1;
         }
