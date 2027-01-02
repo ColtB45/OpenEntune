@@ -99,10 +99,10 @@ Each USB root contains `PLATFORM.txt` with `release_channel=pre-release`,
 ## SHA-256
 
 ```text
-SHA256_PLACEHOLDER  openentune-j6-entune-2.0-usb-v0.2.1.img.bmap.zip
-SHA256_PLACEHOLDER  openentune-j6-entune-2.0-usb-v0.2.1.files.tar.gz
-SHA256_PLACEHOLDER  openentune-j5-entune-2.0-usb-v0.2.1.img.bmap.zip
-SHA256_PLACEHOLDER  openentune-j5-entune-2.0-usb-v0.2.1.files.tar.gz
+a5b4043c4da9036ef885241d4b8c4d0dbfee6de0e55a34928741e3ba8980ee2f  openentune-j6-entune-2.0-usb-v0.2.1.img.bmap.zip
+267bab03903296a7d74ec1fe8efa431a8603ab9ce82adae74a3a20bde2fffce1  openentune-j6-entune-2.0-usb-v0.2.1.files.tar.gz
+dabc2416b64a0eb880a3cd1b0b07294c954df5dbca5bba4230a5d98e57f3cb46  openentune-j5-entune-2.0-usb-v0.2.1.img.bmap.zip
+357da738dfeeda1c686022d09df11f285501ac4cefe8affde3fd14e6b7532764  openentune-j5-entune-2.0-usb-v0.2.1.files.tar.gz
 ```
 
 ## Previous releases
