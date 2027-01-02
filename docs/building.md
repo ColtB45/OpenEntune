@@ -383,7 +383,13 @@ A separate Jacinto 5 pipeline targets the TI Jacinto 5 / DM814x
 * `scripts/make-j5-diag-release.sh v0.0.5` (with
   `J5_DIAG_VARIANT=menu`) produces `openentune-j5-diag-v0.0.5.files.tar.gz`
   and `openentune-j5-diag-v0.0.5.img.bmap.zip` from a clean tagged tree.
-  The display launcher runs `entune-menu-j5 --no-touch --diag-seconds 90`;
+  The first full Jacinto 5 pre-release uses the same Cortex-A8 build profile for
+`openentuned`, `aa-app`, `cp-app`, Dropbear and tools (`ENTUNE_ARCHFLAGS`
+override in the component build scripts and a separate `OPENENTUNE_BUILD`).
+`scripts/package-j5-usb.sh` assembles that USB runtime (no `boot.sh`, no
+installer/boot-slot management); `scripts/make-v0.2-release.sh v0.2.0`
+produces both the J6 and J5 release assets with `PLATFORM.txt` markers.
+The display launcher runs `entune-menu-j5 --no-touch --diag-seconds 90`;
   the touch launcher runs `touch_diag-j5 90 0x7f05 3000000 -N -v`.  Both
   show a 90-second countdown, log to `/fs/U0/openentune-j5.log`, and exit
   back to the native UI without touching native ACUA listeners.  The menu

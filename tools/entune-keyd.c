@@ -54,6 +54,7 @@ static int g_log_fd = -1;
 static sigjmp_buf g_jmp;
 static volatile sig_atomic_t g_guard;
 static volatile sig_atomic_t g_stop_sig;
+static volatile sig_atomic_t g_terminate;
 
 static void klog(const char *fmt, ...)
 {
@@ -85,7 +86,11 @@ static void on_fault(int sig, siginfo_t *si, void *uc)
 
 static void on_stop(int sig)
 {
-    g_stop_sig = sig;
+    if (sig == SIGHUP) {
+        g_stop_sig = sig;
+    } else {
+        g_terminate = 1;
+    }
 }
 
 static int guard_begin(void)
@@ -330,9 +335,13 @@ int main(void)
 
     for (;;) {
         int r = 0;
+        if (g_terminate) {
+            klog("keyd: stopping for handover; key node remains for next owner\n");
+            unlink(LOCK_PATH);
+            return 0;
+        }
         if (g_stop_sig) {
-            klog("keyd: ignoring stop signal %d; key node persists until reboot\n",
-                 (int)g_stop_sig);
+            klog("keyd: ignoring SIGHUP; continuing to drain keys\n");
             g_stop_sig = 0;
         }
         if (guard_begin() != 0) {

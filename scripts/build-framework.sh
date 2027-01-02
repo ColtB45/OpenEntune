@@ -14,7 +14,7 @@ fi
 CXX=${CXX:-ntoarmv7-g++}
 AR=${AR:-ntoarmv7-ar}
 OUT=${FRAMEWORK_OUT:-$OPENENTUNE_BUILD/framework}
-ARCHFLAGS="-mcpu=cortex-a15 -mtune=cortex-a15 -mfpu=neon-vfpv4 -mfloat-abi=softfp"
+ARCHFLAGS=${ENTUNE_ARCHFLAGS:-"-mcpu=cortex-a15 -mtune=cortex-a15 -mfpu=neon-vfpv4 -mfloat-abi=softfp"}
 
 CXXFLAGS="-std=c++17 -O2 -fPIC -include stddef.h -ffunction-sections -fdata-sections $ARCHFLAGS -I$ROOT/framework/include"
 

@@ -49,6 +49,9 @@ BOOTSLOT=${BOOTSLOT:-$OPENENTUNE_BUILD/tools/entune-bootslot.stripped}
 DROPBEAR=${DROPBEAR:-$OPENENTUNE_BUILD/dropbear/dropbearmulti}
 OUT=${USB_OUT:-$OPENENTUNE_BUILD/usb-stick}
 TARBALL=${USB_TARBALL:-$OPENENTUNE_BUILD/openentune-entune-2.0-usb.tar.gz}
+VERSION=${OPENENTUNE_VERSION:-v0.2.0}
+PLATFORM_ID=${USB_PLATFORM_ID:-j6}
+PLATFORM_NAME=${USB_PLATFORM_NAME:-Jacinto 6 (J6) / DRA74x}
 
 for f in "$AA_APP" "$CP_APP" "$PLATFORM_BIN" "$TOUCH_DIAG" "$TERM_BIN" \
          "$MENU_BIN" "$BOOTSLOT" "$DROPBEAR"; do
@@ -74,6 +77,8 @@ rm -rf "$OUT"
 mkdir -p "$OUT/ssh"
 
 cp "$ROOT/targets/entune-2.0/payload/USB-README.txt" "$OUT/USB-README.txt"
+printf 'platform=%s\nplatform_name=%s\ntarget=entune-2.0-dra74x\nopenentune_version=%s\n' \
+    "$PLATFORM_ID" "$PLATFORM_NAME" "$VERSION" > "$OUT/PLATFORM.txt"
 cp "$ROOT/targets/entune-2.0/payload/backup.sh" "$OUT/backup.sh"
 cp "$ROOT/targets/entune-2.0/payload/boot.sh" "$OUT/boot.sh"
 python3 "$ROOT/tools/entune_encode.py" \

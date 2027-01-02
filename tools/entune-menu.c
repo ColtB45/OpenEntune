@@ -187,6 +187,7 @@ static volatile sig_atomic_t g_acua_fault;
 static volatile sig_atomic_t g_stop;
 static int g_touch_registered;
 static int g_native_touched;
+static int g_restore_failed;
 static int g_wait_root_space;
 
 static void on_stop_signal(int sig)
@@ -486,12 +487,18 @@ static void acua_cleanup(void)
                     rr = restore_entries(vpid, snap, nsnap, 0, 1);
                 }
                 ACUA_GUARD_END();
-                if (rr != 0)
+                if (rr != 0) {
+                    g_restore_failed = 1;
                     say("restore: FAILED to restore native touch listeners");
+                } else {
+                    g_restore_failed = 0;
+                }
             } else {
+                g_restore_failed = 1;
                 say("restore: snapshot missing or empty");
             }
         } else {
+            g_restore_failed = 1;
             say("restore: vehicle.exe not found");
         }
         g_native_touched = 0;
@@ -2422,6 +2429,7 @@ static int spawn_openentuned_bg(void)
     setenv("OPENENTUNE_TOUCH_DIAG", diag, 1);
     setenv("OPENENTUNE_TERM_APP", term, 1);
     setenv("OPENENTUNE_CONFIG", cfg, 1);
+    if (g_j5_mode) setenv("AA_VIDEO_CORES", "1", 1);
 
     pid = fork();
     if (pid < 0) return -1;
@@ -2449,6 +2457,35 @@ static int spawn_openentuned_bg(void)
 
 static void cleanup_all(void);
 
+static void stop_keyd_for_openentune(void)
+{
+    FILE *f;
+    int pid = 0;
+    int i;
+
+    if (!g_j5_mode) return;
+    f = fopen("/tmp/entune-j5-keyd.lock", "r");
+    if (!f) return;
+    if (fscanf(f, "%d", &pid) != 1) pid = 0;
+    fclose(f);
+    if (pid <= 0) {
+        unlink("/tmp/entune-j5-keyd.lock");
+        return;
+    }
+    say("stopping J5 keyd pid %d for openentuned key handover", pid);
+    kill(pid, SIGTERM);
+    for (i = 0; i < 50; i++) {
+        if (kill(pid, 0) != 0 && errno == ESRCH) break;
+        usleep(20000);
+    }
+    if (i >= 50 && kill(pid, 0) == 0) {
+        say("J5 keyd pid %d did not exit; forcing", pid);
+        kill(pid, SIGKILL);
+        usleep(50000);
+    }
+    unlink("/tmp/entune-j5-keyd.lock");
+}
+
 static void launch_from_usb(void)
 {
     char ssh1[320], ssh2[320];
@@ -2462,6 +2499,7 @@ static void launch_from_usb(void)
     else if (file_exists(ssh2)) ssh = ssh2;
 
     cleanup_all();
+    stop_keyd_for_openentune();
     g_cleaned = 1;
 
     if (ssh) {
@@ -2957,12 +2995,11 @@ static void term_check_home(void)
 static void activate_button(int btn)
 {
     if (g_j5_mode &&
-        (btn == BTN_MAIN_RUN || btn == BTN_MAIN_INSTALL ||
-         btn == BTN_MAIN_BOOT || btn == BTN_MANAGE_INSTALL ||
-         btn == BTN_MANAGE_UNINSTALL || btn == BTN_BOOT_TOGGLE ||
-         btn == BTN_BOOT_BACKUP1 || btn == BTN_BOOT_BACKUP2 ||
-         btn == BTN_BOOT_RESTORE || btn == BTN_BOOT_BRESTORE1 ||
-         btn == BTN_BOOT_BRESTORE2))
+        (btn == BTN_MAIN_INSTALL || btn == BTN_MAIN_BOOT ||
+         btn == BTN_MANAGE_INSTALL || btn == BTN_MANAGE_UNINSTALL ||
+         btn == BTN_BOOT_TOGGLE || btn == BTN_BOOT_BACKUP1 ||
+         btn == BTN_BOOT_BACKUP2 || btn == BTN_BOOT_RESTORE ||
+         btn == BTN_BOOT_BRESTORE1 || btn == BTN_BOOT_BRESTORE2))
         return;
     if (btn == BTN_MAIN_BACKUP) {
         if (!g_have_backup_script) {
@@ -3188,7 +3225,7 @@ static void draw_main(canvas_t *cv)
     int avail[8];
 
     avail[0] = g_have_backup_script;
-    avail[1] = g_j5_mode ? 0 : g_have_openentuned;
+    avail[1] = g_have_openentuned;
     avail[2] = 1;
     avail[3] = g_j5_mode ? 0 : 1;
     avail[4] = 1;
@@ -3976,6 +4013,7 @@ static void cleanup_all(void)
     live_close();
     stop_backup_child();
     acua_cleanup();
+    if (!g_restore_failed) unlink(MENU_SNAPSHOT);
     destroy_screen();
     g_cleaned = 1;
 }
@@ -3989,7 +4027,7 @@ static int ui_hit(int x, int y)
         int count = (g_j5_mode && g_have_term) ? 8 : 7;
         for (i = 0; i < count; i++) {
             int bx, by, bw, bh;
-            if (g_j5_mode && (i == 1 || i == 3 || i == 6)) continue;
+            if (g_j5_mode && (i == 3 || i == 6)) continue;
             grid_cell_rect(i, &bx, &by, &bw, &bh);
             if (x >= bx && x < bx + bw && y >= by && y < by + bh)
                 return BTN_MAIN_BACKUP + i;

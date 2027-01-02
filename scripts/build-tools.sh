@@ -16,7 +16,7 @@ CC=${CC:-ntoarmv7-gcc}
 AR=${AR:-ntoarmv7-ar}
 OUT=${TOOLS_OUT:-$OPENENTUNE_BUILD/tools}
 PREFIX=$OPENENTUNE_PREFIX
-ARCHFLAGS="-mcpu=cortex-a15 -mtune=cortex-a15 -mfpu=neon-vfpv4 -mfloat-abi=softfp"
+ARCHFLAGS=${ENTUNE_ARCHFLAGS:-"-mcpu=cortex-a15 -mtune=cortex-a15 -mfpu=neon-vfpv4 -mfloat-abi=softfp"}
 
 # Make sure the libscreen link stub exists.
 if [ ! -f "$PREFIX/lib/libscreen.so" ]; then

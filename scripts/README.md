@@ -27,10 +27,12 @@ with `--gc-sections`) where applicable.
 | `build-dropbear.sh` | Cross-build `dropbearmulti` for QNX 6.5. |
 | `build-tools.sh` | Cross-build `b64recv`, `b64send`, `touch_diag`, `screen_watch`, `entune-menu`, `entune-term`, `entune-bootslot`. |
 | `package-payload.sh` | Assemble `payload/{openentune,map}` tree and tar.gz (no SSH key files). |
-| `package-usb.sh` | Assemble the stock-unit USB flash-drive tree (`usb-stick/`) with `HfofshbSnnk.ti`, `entune-menu`, backup script, OpenEntune binaries and SSH files. |
+| `package-usb.sh` | Assemble the stock-unit J6 USB flash-drive tree (`usb-stick/`) with `HfofshbSnnk.ti`, `entune-menu`, backup script, OpenEntune binaries and SSH files. |
+| `package-j5-usb.sh` | Assemble the first full Jacinto 5/J5 USB tree (USB runtime; no installer/boot-slot management). |
 | `build-j5-diag.sh` | Cross-build the Cortex-A8-safe Jacinto 5 `entune-menu-j5` and `touch_diag-j5` diagnostic binaries and encode their 90-second launchers. |
 | `package-j5-diag.sh` | Assemble the minimal Jacinto 5 diagnostic USB tree and files tarball (`J5_DIAG_VARIANT=display` or `touch`). |
 | `make-j5-diag-release.sh` | Build the clean tagged Jacinto 5 diagnostic files tarball and balenaEtcher image and write `SHA256SUMS` (`J5_DIAG_VARIANT=display` or `touch`). |
 | `make-usb-image.sh` | Build a balenaEtcher extended `.img.zip` (raw MBR/FAT32 USB image plus `.meta/image.bmap` and `.meta/manifest.json`); requires `bmap-tools`, `dosfstools`, and loop-mount privileges. |
 | `make-release.sh` | Build the clean tagged USB tarball and balenaEtcher image and write their combined `SHA256SUMS`. |
+| `make-v0.2-release.sh` | Build the dual-platform v0.2.0 J6 and J5 USB tarballs, balenaEtcher images and `SHA256SUMS`. |
 | `build-ifs.sh` | Build a hooked stock `secondary.ifs` with the generic fail-closed persistent boot hooker and checksum verification. |

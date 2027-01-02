@@ -53,7 +53,7 @@ fi
 make -C "$REPO/libs/libusb-shim" >/dev/null
 
 # The DRA74x is a dual Cortex-A15 with NEON + VFPv4.
-ARCHFLAGS="-mcpu=cortex-a15 -mtune=cortex-a15 -mfpu=neon-vfpv4 -mfloat-abi=softfp"
+ARCHFLAGS=${ENTUNE_ARCHFLAGS:-"-mcpu=cortex-a15 -mtune=cortex-a15 -mfpu=neon-vfpv4 -mfloat-abi=softfp"}
 
 CXXFLAGS="-std=c++17 -O2 -fPIC -include stddef.h -DSA_RESTART=0 -Wno-narrowing -ffunction-sections -fdata-sections"
 CXXFLAGS="$CXXFLAGS $ARCHFLAGS"

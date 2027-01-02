@@ -37,8 +37,12 @@ slay -f dumper 2>/dev/null
     if test -x "$MENU"; then
         "$MENU"
         echo "entune-menu exit=$?"
-        "$MENU" --restore
-        echo "restore exit=$?"
+        if test -f /tmp/entune_menu_touch.bak ;then
+            "$MENU" --restore
+            echo "restore exit=$?"
+        else
+            echo "restore skipped (no saved snapshot)"
+        fi
     else
         echo "entune-menu not found or not executable at $MENU"
     fi

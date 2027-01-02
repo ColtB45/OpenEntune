@@ -23,6 +23,7 @@ JOBS=${JOBS:-$(nproc 2>/dev/null || echo 2)}
 
 CC=${CC:-ntoarmv7-gcc}
 STRIP=${STRIP:-ntoarmv7-strip}
+ARCHFLAGS=${ENTUNE_ARCHFLAGS:-"-mcpu=cortex-a15 -mtune=cortex-a15 -mfpu=neon-vfpv4 -mfloat-abi=softfp"}
 
 if [ ! -f "$SRC/configure" ]; then
     echo "ERROR: Dropbear source not found at $SRC (run scripts/fetch-deps.sh)" >&2
@@ -32,7 +33,7 @@ fi
 cp "$ROOT/targets/entune-2.0/dropbear/localoptions.h" "$SRC/localoptions.h"
 
 echo "==> building QNX compatibility object"
-$CC -mcpu=cortex-a15 -mtune=cortex-a15 -mfpu=neon-vfpv4 -mfloat-abi=softfp \
+$CC $ARCHFLAGS \
     -O2 -fno-stack-protector -c "$ROOT/targets/entune-2.0/dropbear/qnx_compat.c" \
     -o "$SRC/qnx_compat.o"
 
@@ -40,7 +41,7 @@ if [ ! -f "$SRC/config.status" ]; then
     echo "==> configuring Dropbear"
     (
         cd "$SRC"
-        CC="$CC -mcpu=cortex-a15 -mtune=cortex-a15 -mfpu=neon-vfpv4 -mfloat-abi=softfp" \
+        CC="$CC $ARCHFLAGS" \
         CFLAGS="-O2 -fno-stack-protector" \
         LDFLAGS="-lsocket" \
         ./configure \

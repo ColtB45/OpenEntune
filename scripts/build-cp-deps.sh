@@ -22,7 +22,7 @@ OUT=${OUT:-$OPENENTUNE_BUILD/cp-deps}
 CC=${CC:-ntoarmv7-gcc}
 AR=${AR:-ntoarmv7-ar}
 JOBS=${JOBS:-$(nproc 2>/dev/null || echo 2)}
-ARCHFLAGS="-mcpu=cortex-a15 -mtune=cortex-a15 -mfpu=neon-vfpv4 -mfloat-abi=softfp"
+ARCHFLAGS=${ENTUNE_ARCHFLAGS:-"-mcpu=cortex-a15 -mtune=cortex-a15 -mfpu=neon-vfpv4 -mfloat-abi=softfp"}
 CFLAGS="-O2 -fPIC -include stddef.h -DSA_RESTART=0 -ffunction-sections -fdata-sections $ARCHFLAGS"
 
 MONO=$OPENENTUNE_TP/monocypher-4.0.2

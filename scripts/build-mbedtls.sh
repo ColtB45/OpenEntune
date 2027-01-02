@@ -18,7 +18,7 @@ fi
 SRC=${MBEDTLS_SRC:-$OPENENTUNE_TP/mbedtls-2.28.8}
 BUILD=${MBEDTLS_BUILD:-$OPENENTUNE_BUILD/mbedtls}
 JOBS=${JOBS:-$(nproc 2>/dev/null || echo 2)}
-ARCHFLAGS="-mcpu=cortex-a15 -mtune=cortex-a15 -mfpu=neon-vfpv4 -mfloat-abi=softfp"
+ARCHFLAGS=${ENTUNE_ARCHFLAGS:-"-mcpu=cortex-a15 -mtune=cortex-a15 -mfpu=neon-vfpv4 -mfloat-abi=softfp"}
 
 if [ ! -f "$SRC/CMakeLists.txt" ]; then
     echo "ERROR: mbedTLS source not found at $SRC (run scripts/fetch-deps.sh)" >&2

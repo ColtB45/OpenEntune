@@ -20,7 +20,7 @@ SRC=${PROTOBUF_SRC:-$OPENENTUNE_TP/protobuf-3.19.6/cmake}
 HOST_BUILD=${PROTOBUF_HOST_BUILD:-$OPENENTUNE_BUILD/protobuf-host}
 TARGET_BUILD=${PROTOBUF_TARGET_BUILD:-$OPENENTUNE_BUILD/protobuf-arm}
 JOBS=${JOBS:-$(nproc 2>/dev/null || echo 2)}
-ARCHFLAGS="-mcpu=cortex-a15 -mtune=cortex-a15 -mfpu=neon-vfpv4 -mfloat-abi=softfp"
+ARCHFLAGS=${ENTUNE_ARCHFLAGS:-"-mcpu=cortex-a15 -mtune=cortex-a15 -mfpu=neon-vfpv4 -mfloat-abi=softfp"}
 
 if [ ! -f "$SRC/CMakeLists.txt" ]; then
     echo "ERROR: protobuf source not found at $SRC (run scripts/fetch-deps.sh)" >&2
