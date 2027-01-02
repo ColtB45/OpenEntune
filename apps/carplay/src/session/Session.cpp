@@ -214,6 +214,7 @@ int Session::run(std::atomic<bool> &stop) {
    * actually starts. */
 
   UsbLink link;
+  struct mux_io io{}; /* lockdown keeps a pointer to it until carkit_close() */
   struct stream *carkit = nullptr;
   bool airplayStarted = false;
   int rc = 0;
@@ -262,7 +263,7 @@ int Session::run(std::atomic<bool> &stop) {
           cp.address ? cp.address : "?", link.muxPacketSize(),
           link.ncmInterface());
 
-    struct mux_io io = link.muxIo();
+    io = link.muxIo();
     cp_step(STEP_PAIRING, "CarPlay: connecting to the iPhone");
     if (carkit_connect(&io, &carkit) != 0 || carkit == nullptr) {
       cpLog("carkit connection failed");
