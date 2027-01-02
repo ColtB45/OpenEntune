@@ -78,8 +78,8 @@ results, verbose touch events, unregister status, and exit code.
 ## SHA-256
 
 ```text
-SHA256_PLACEHOLDER  openentune-j5-diag-v0.0.2.img.bmap.zip
-SHA256_PLACEHOLDER  openentune-j5-diag-v0.0.2.files.tar.gz
+c9c4f3b8c8c1db8397f06850eaf62d3aebeebd9058b7f815e20c46b7a03fb0bc  openentune-j5-diag-v0.0.2.img.bmap.zip
+64b430089be11bab7b385a07443bd336cad3670b098d65a0661d9d0fb42a4082  openentune-j5-diag-v0.0.2.files.tar.gz
 ```
 
 ## License
