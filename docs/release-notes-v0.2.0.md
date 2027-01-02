@@ -23,7 +23,8 @@ only the Jacinto 5 (J5) asset is DEV-TESTING:**
   `touch_diag`, `entune-bootslot`, SSH helper, menu, backup, installer and
   boot-slot support.
 - Includes the latest CarPlay OEM Exit-tile/requestUI handling and carkit
-  callback-lifetime fix.
+  callback-lifetime fix ([#13](https://github.com/ColtB45/OpenEntune/pull/13),
+  contributed by [@parker-woolaver](https://github.com/parker-woolaver)).
 - Uses the existing J6 DRA74x Cortex-A15 build and full installer flow.
 
 ### Jacinto 5 / J5 (DM814x / Cortex-A8) — DEV-TESTING pre-release
@@ -90,6 +91,12 @@ c9ca4a44ada5adf8f25f507b8018be2a31be3a0b4524905fc269c0c158b819e1  openentune-j6-
 
 v0.1.7 (J6 full release) and the J5 diagnostic releases v0.0.1–v0.0.5
 remain available and are not withdrawn.
+
+## Contributors
+
+Thanks to [@parker-woolaver](https://github.com/parker-woolaver) for the
+CarPlay carkit callback-lifetime fix in
+[#13](https://github.com/ColtB45/OpenEntune/pull/13).
 
 ## License
 

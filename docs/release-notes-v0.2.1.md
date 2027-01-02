@@ -18,16 +18,16 @@ only the Jacinto 5 (J5) asset is DEV-TESTING:**
 
 ## Changes in v0.2.1
 
-- **CarPlay 8 kHz microphone resampling (#14):** raised the polyphase filter
+- **CarPlay 8 kHz microphone resampling ([#14](https://github.com/ColtB45/OpenEntune/pull/14), contributed by [@parker-woolaver](https://github.com/parker-woolaver)):** raised the polyphase filter
   tap limit from 96 to 144 so 16 kHz -> 8 kHz microphone conversion initializes
   correctly (it needs 140 taps) instead of sending double-rate PCM.  Added a
   packet-count regression test.
-- **Microphone reply matching (#15):** `PlatformClient` now tracks microphone
+- **Microphone reply matching ([#15](https://github.com/ColtB45/OpenEntune/pull/15), contributed by [@parker-woolaver](https://github.com/parker-woolaver)):** `PlatformClient` now tracks microphone
   open requests by IPC sequence number, ignoring late or duplicate replies and
   clearing pending entries on completion, timeout, disconnect, or send
   failure.  Fixes a late reply after a timeout making the next microphone open
   report the wrong result.  Added socket-level regression tests.
-- **Audio reset queue ordering (#16):** audio reset now drops queued PCM for
+- **Audio reset queue ordering ([#16](https://github.com/ColtB45/OpenEntune/pull/16), contributed by [@parker-woolaver](https://github.com/parker-woolaver)):** audio reset now drops queued PCM for
   the stream being reset under the queue lock and releases its byte budget,
   preventing stale packets from reopening a stopped output.  Other streams and
   video order are preserved.  Added deterministic ordering tests.
@@ -43,7 +43,9 @@ only the Jacinto 5 (J5) asset is DEV-TESTING:**
   `touch_diag`, `entune-bootslot`, SSH helper, menu, backup, installer and
   boot-slot support.
 - Includes the latest CarPlay OEM Exit-tile/requestUI handling and carkit
-  callback-lifetime fix, plus the v0.2.1 microphone/audio fixes above.
+  callback-lifetime fix ([#13](https://github.com/ColtB45/OpenEntune/pull/13),
+  contributed by [@parker-woolaver](https://github.com/parker-woolaver)),
+  plus the v0.2.1 microphone/audio fixes above.
 
 ### Jacinto 5 / J5 (DM814x / Cortex-A8) — DEV-TESTING pre-release
 - Cortex-A8-safe builds (`-mcpu=cortex-a8 -mtune=cortex-a8 -mfpu=neon
@@ -109,6 +111,15 @@ dabc2416b64a0eb880a3cd1b0b07294c954df5dbca5bba4230a5d98e57f3cb46  openentune-j5-
 
 v0.2.0, v0.1.7 (J6 full release) and the J5 releases v0.0.1–v0.0.5 remain
 available and are not withdrawn.
+
+## Contributors
+
+Thanks to [@parker-woolaver](https://github.com/parker-woolaver) for the
+CarPlay/microphone and audio-queue fixes in PRs
+[#13](https://github.com/ColtB45/OpenEntune/pull/13),
+[#14](https://github.com/ColtB45/OpenEntune/pull/14),
+[#15](https://github.com/ColtB45/OpenEntune/pull/15), and
+[#16](https://github.com/ColtB45/OpenEntune/pull/16).
 
 ## License
 
