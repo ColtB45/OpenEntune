@@ -88,10 +88,6 @@ only the Jacinto 5 (J5) asset is DEV-TESTING:**
 - [`openentune-j5-entune-2.0-usb-v0.2.1.files.tar.gz`](https://github.com/ColtB45/OpenEntune/releases/download/v0.2.1/openentune-j5-entune-2.0-usb-v0.2.1.files.tar.gz)
   — manual FAT32 copy alternative
 
-Each USB root contains `PLATFORM.txt` with `release_channel=pre-release`,
-`dev_testing=no` for J6 and `dev_testing=yes` for J5, plus `platform=j6` or
-`platform=j5`, `USB-README.txt`, and the platform-specific binaries.
-
 ## SHA-256
 
 ```text
